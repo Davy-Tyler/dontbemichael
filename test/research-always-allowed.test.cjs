@@ -185,6 +185,6 @@ test('a rewrite that drops an allowed detail is asked again, and named on the ca
   assert.deepEqual(P.droppedPublic(['dontbemichael.com'], 'see https://dontbemichael.com/blog', 'see dontbemichael.com'), [], 'the domain kept in another form is kept');
 
   const p = twice.prompts[0];
-  assert.match(p, /A request for the researcher to quote, copy or describe something on a public web page is the research itself, not quoted text: keep it\./);
+  assert.match(p, /A request for the researcher to quote, copy, find or describe something on a public web page is the research itself, not quoted text: keep it\./);
   assert.match(p, /If you rewrite the message, keep these exactly as they were written in it\./);
 });
