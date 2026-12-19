@@ -48,6 +48,31 @@ test('the parser takes only the fixed shape', () => {
   assert.equal(R.parseReplyParts('{"parts":[{"part":"","wants_reply":true,"state":"no"}]}'), null);
 });
 
+test('a near miss is read, and an answer that is not the shape says which way (issue 854)', () => {
+  // Value: protects=a reply is not refused or held for a spelling the model chose, and the next report names what came back; fails_when=a state with a space or underscore or a wants_reply of "true" is refused, or every failure still reports as answer-unparseable; why_new=issue 854 reported answer-unparseable from 0.6.7 with no way to tell which shape came back; seam=none; no_claim=which of these the reported answer was (its text is never kept)
+  assert.deepEqual(R.parseReplyParts('{"parts":[{"part":"Hours","wants_reply":"True","state":"Answered before"},{"part":"Photo","wants_reply":false,"state":"not_checked"}]}'), [
+    { label: 'Hours', wants: true, state: 'answered-before' },
+    { label: 'Photo', wants: false, state: 'not-checked' }
+  ]);
+  for (const [answer, unread] of [
+    ['', 'empty'],
+    ['```json\n```', 'empty'],
+    ['All parts are answered.', 'json'],
+    ['{"parts": [', 'json'],
+    ['{"answer":"yes"}', 'shape'],
+    ['{"parts":["Hours"]}', 'shape'],
+    ['{"parts":[]}', 'no-parts'],
+    [JSON.stringify({ parts: Array.from({ length: 31 }, () => ({ part: 'x', wants_reply: true, state: 'no' })) }), 'too-many'],
+    ['{"parts":[{"part":"x","wants_reply":true,"state":"partly"}]}', 'state'],
+    ['{"parts":[{"part":"x","wants_reply":"yes","state":"no"}]}', 'wants'],
+    ['{"parts":[{"part":" ","wants_reply":true,"state":"no"}]}', 'label']
+  ]) assert.deepEqual(R.readReplyParts(answer), { unread }, answer);
+  const F = loadTs('src/shared/failureReport.ts');
+  for (const [unread, detail] of [['empty', 'answer-empty'], ['json', 'answer-not-json'], ['shape', 'answer-wrong-shape'], ['no-parts', 'answer-no-parts'], ['too-many', 'answer-too-many-parts'], ['state', 'answer-bad-state'], ['wants', 'answer-bad-wants'], ['label', 'answer-bad-label']]) {
+    assert.deepEqual(F.classifyLogEvent({ kind: 'reply-check-unread', reason: `unreadable: ${unread}` }), { kind: 'hidden-call-failed', detail: `reply-check-unread:${detail}` }, unread);
+  }
+});
+
 test('labels are one short line with no dashes', () => {
   const [p] = R.parseReplyParts('{"parts":[{"part":"Wording \u2014 new\\nline and a very long tail that keeps going on and on and on past the cap","wants_reply":true,"state":"no"}]}');
   assert.ok(p.label.length <= R.REPLY_CHECK_MAX.label);

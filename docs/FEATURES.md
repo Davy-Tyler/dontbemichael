@@ -482,6 +482,9 @@ moving, and brings you only the decisions that need you.
 - On Claude Team, Pulse prices the office's work against your own seat (Standard $25 or Premium
   $125 a month), read from your Claude account. With no known price it shows no dollar figure
   instead of pay per use value as spent (issue 847), and the plan keeps the name Claude gives it.
+- The check that a reply covers every part of a message accepts small differences in how its
+  answer is spelled, and when it still can't read an answer, the failure report says what was
+  wrong with it (issue 854).
 
 ### 0.6.7 (2026-12-19)
 - Antigravity is back as an engine for team members and Michael, written fresh (issue 782): a bridge

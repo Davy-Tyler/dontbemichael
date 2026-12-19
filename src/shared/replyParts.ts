@@ -153,28 +153,57 @@ export function cleanPartLabel(v: string): string {
     .replace(/\s+/g, ' ').trim().slice(0, REPLY_CHECK_MAX.label).trim();
 }
 
-/** The check's answer, or null when it is not the fixed shape: an answer that
- *  can't be read is a check that could not run, never a pass. */
-export function parseReplyParts(answer: string): ReplyPart[] | null {
+/** Why an answer could not be read, in fixed words for the failure report
+ *  (issue 854): never the answer's text. */
+export type ReplyPartsUnread = 'empty' | 'json' | 'shape' | 'no-parts' | 'too-many' | 'state' | 'wants' | 'label';
+
+/** A state as the model may spell it: any case, with spaces or underscores
+ *  for the hyphen ("Answered before", "not_checked"). */
+function readState(v: unknown): PartState | null {
+  const state = typeof v === 'string' ? v.trim().toLowerCase().replace(/[\s_]+/g, '-') : '';
+  return (PART_STATES as readonly string[]).includes(state) ? state as PartState : null;
+}
+
+/** "wants_reply" as true or false, or the words true and false. */
+function readWants(v: unknown): boolean | null {
+  if (typeof v === 'boolean') return v;
+  const w = typeof v === 'string' ? v.trim().toLowerCase() : '';
+  return w === 'true' ? true : w === 'false' ? false : null;
+}
+
+/** The check's answer, or why it is not the fixed shape. An answer that can't
+ *  be read is a check that could not run, never a pass. */
+export function readReplyParts(answer: string): { parts: ReplyPart[] } | { unread: ReplyPartsUnread } {
   const a = answer.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
+  if (!a) return { unread: 'empty' };
   const start = a.indexOf('{');
   const end = a.lastIndexOf('}');
-  if (start < 0 || end <= start) return null;
+  if (start < 0 || end <= start) return { unread: 'json' };
   let raw: unknown;
-  try { raw = JSON.parse(a.slice(start, end + 1)); } catch { return null; }
+  try { raw = JSON.parse(a.slice(start, end + 1)); } catch { return { unread: 'json' }; }
   const list = raw && typeof raw === 'object' ? (raw as { parts?: unknown }).parts : undefined;
-  if (!Array.isArray(list) || !list.length || list.length > 30) return null;
+  if (!Array.isArray(list)) return { unread: 'shape' };
+  if (!list.length) return { unread: 'no-parts' };
+  if (list.length > 30) return { unread: 'too-many' };
   const out: ReplyPart[] = [];
   for (const item of list) {
-    if (!item || typeof item !== 'object') return null;
+    if (!item || typeof item !== 'object') return { unread: 'shape' };
     const o = item as Record<string, unknown>;
-    const state = typeof o.state === 'string' ? o.state.trim().toLowerCase() : '';
-    if (typeof o.part !== 'string' || typeof o.wants_reply !== 'boolean' || !(PART_STATES as readonly string[]).includes(state)) return null;
-    const label = cleanPartLabel(o.part);
-    if (!label) return null;
-    out.push({ label, wants: o.wants_reply, state: state as PartState });
+    const state = readState(o.state);
+    if (!state) return { unread: 'state' };
+    const wants = readWants(o.wants_reply);
+    if (wants === null) return { unread: 'wants' };
+    const label = typeof o.part === 'string' ? cleanPartLabel(o.part) : '';
+    if (!label) return { unread: 'label' };
+    out.push({ label, wants, state });
   }
-  return out;
+  return { parts: out };
+}
+
+/** The check's answer, or null when it is not the fixed shape. */
+export function parseReplyParts(answer: string): ReplyPart[] | null {
+  const read = readReplyParts(answer);
+  return 'parts' in read ? read.parts : null;
 }
 
 /** The parts a reply must still cover: they want a response and the reply

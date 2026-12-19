@@ -77,6 +77,14 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'unreadable: missing-summary': 'answer-missing-summary',
   'unreadable: question': 'answer-bad-question',
   'unreadable: home': 'answer-unasked-home',
+  // The reply parts check's answer, by what it lacked (issue 854); json and
+  // shape use the words above.
+  'unreadable: empty': 'answer-empty',
+  'unreadable: no-parts': 'answer-no-parts',
+  'unreadable: too-many': 'answer-too-many-parts',
+  'unreadable: state': 'answer-bad-state',
+  'unreadable: wants': 'answer-bad-wants',
+  'unreadable: label': 'answer-bad-label',
   // A Work style change that ended with nothing written, or whose call threw
   // (owner, 2026-11-13): a retry never clears either, so the app hears of it.
   'ended without an answer': 'session-ended',
