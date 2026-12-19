@@ -348,7 +348,9 @@ moving, and brings you only the decisions that need you.
   of data you keep private and cleans Pete's answers. Pete is off until you turn them on, and sees
   none of your files. On a Mac nobody else's commands reach the internet.
 - Allowed: in Settings, Research and privacy, list your business's own public names and
-  links, and the privacy check keeps them as written in questions to Research. When the check
+  links, and the privacy check keeps them as written in questions to Research. Words a question
+  says are on your own site's pages (a quote, a heading, figures) count as public too. A question
+  the check could only send in a form Pete can't answer waits for you instead. When the check
   keeps words back, an Ask me card lets you allow each one or keep it private, then asks again. Passwords and
   keys never go through, whatever the list says.
 
@@ -471,6 +473,12 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.8 (not released yet)
+- The privacy check keeps words a question says are on your own website, such as a quote, a
+  heading or results figures to look for, so Pete can check a live page.
+- A question the check would have rewritten into one Pete can't answer ("look for certain
+  text") now waits on an Ask me card instead of going out.
 
 ### 0.6.7 (2026-12-19)
 - Antigravity is back as an engine for team members and Michael, written fresh (issue 782): a bridge

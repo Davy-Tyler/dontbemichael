@@ -280,6 +280,27 @@ test('the office\'s own AI team names reach the check as names to keep; real peo
   assert.match(idx, /teamNames: \(\) => \{\n\s+const reg = hive\.registry\(\);\n\s+return \[\.\.\.Object\.values\(reg\.agents \?\? \{\}\)\.map\(\(a\) => a\?\.name\), resolveGodName\(reg\.agents\?\.\[reg\.godId \?\? 'god'\]\?\.name\), hive\.researchName\(\)\];/);
 });
 
+test('words a question says are on the business\'s own site are public, and a rewrite with nothing left to check is denied', async () => {
+  // Value: protects=owner 2026-12-19 (a check of the business's own case study page lost the quote, heading and figures it was told to look for, and the rewrite asked for "certain text"); fails_when=the own site line is missing, shows with no allowed list, the DENY or CLEAN wording loses the unanswerable case, or a page quote with a contact detail not on the list gets past the recheck; why_new=CEO review fix; seam=fake runner; no_claim=what the real model then keeps (live replay)
+  const s = dataClassSettings(undefined);
+  const own = /Words the message says are on, or are about to be on, a page of a site or an address on this list \(text to look for, a quote, a heading, a name shown there, figures\) are that site's public content, not quoted text or private figures: keep them as written\./;
+  const p = T.inboundPrompt('Check a live page', 'b', s, 'n1', [], [], ['example.com']);
+  assert.match(p, own);
+  assert.ok(p.indexOf('covers the whole site') < p.search(own), 'it follows the list it refers to');
+  assert.doesNotMatch(T.inboundPrompt('a', 'b', s, 'n1', []), /public content/, 'no list, no line');
+  assert.match(p, /- DENY: the question only makes sense with the private data \(for example, looking up a named person\), or a rewrite would leave nothing the researcher can find or check/);
+  assert.match(p, /- CLEAN: the research is still useful without the private parts, and the rewrite still asks something the researcher can find or check\./);
+
+  const body = 'Please read https://example.com/case-study and tell me:\n1. Is there a quote starting "When we opened our second shop"?\n2. Is there a section headed "In Sam\'s words"?\n3. Do the results still read 40 orders shipped, 12 hours saved?';
+  const prompts = [];
+  const l = T.makeTrustLayer({ run: async (x) => { prompts.push(x); return '{"decision":"PASS"}'; }, settings: () => s, publicTerms: () => ['example.com'], retryAfterMs: 1 });
+  assert.deepEqual(await l.inbound({ subject: 'Check a live page', body }), { decision: 'pass', subject: 'Check a live page', body }, 'the page check goes out as written');
+  assert.match(prompts[0], own);
+  const v = await l.inbound({ subject: 'Check a live page', body: `${body}\n4. Does the footer still say "write to sam.lee@gmail.com"?` });
+  assert.equal(v.decision, 'deny', 'a contact detail not on the list is still stopped, whatever the model says');
+  assert.equal(v.by, 'recheck');
+});
+
 test('a check that hit its time limit is never run twice, even when the timer fires a millisecond early', async () => {
   // Value: protects=a slow check never runs twice (the 20 ms case failed in a busy full suite run, 2026-10-16); fails_when=the retry is decided by the clock rather than the timer; why_new=investigate fix; seam=a clock that reads one millisecond short; no_claim=the real timer's drift
   const realNow = Date.now;

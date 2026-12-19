@@ -1,0 +1,105 @@
+# Privacy check: words on the business's own site are public
+
+CEO review, 2026-12-19, mode HOLD SCOPE. Status: built 2026-12-19 (tasks 1 to 5); live replay on Haiku: own site PASS 3 of 3, named customer CLEAN 3 of 3, named person DENY 3 of 3, own site with no list DENY 3 of 3.
+
+## What happened
+
+Nick (Marketing) asked Pete to read `dontbemichael.com/common-thread-ventures-studio`
+after a change went live, and to confirm three things by quoting what should be
+there: the testimonial opening "When we launched a new business", the heading
+"In Brad's words", and the figures "63 emails organized, 33 tasks finished, 4 of
+50 hours".
+
+The privacy check (`src/main/trustLayer.ts` inboundPrompt, Haiku) returned CLEAN
+with kind `quoted` and took all three out (`~/HarnessAgents 2/private/checked.jsonl`,
+2026-12-19). Pete got "is there a quote starting with certain text?", which he
+cannot check. Ask me showed the card.
+
+Why the model did it:
+
+1. Quote marks read as "text from your files and email" (Private by default).
+2. "Brad" is a named person; the prompt says named people count as private when unsure.
+3. The prompt names "the business's own figures" as private.
+4. The carve out at trustLayer.ts:147 covers asking the researcher to quote a
+   public page, not "check the page says X".
+5. dontbemichael.com is on the allowed list (Company profile website), but that
+   covers names and addresses, never the words on the site's pages.
+
+This is the fifth false positive patch to this prompt (2026-10-16 team names,
+2026-11-20 owner name in an address, 2026-11-26 quote from a public page and
+dropped allowed terms, now this).
+
+## Decisions
+
+| ID | Contract and evidence | Approved | Status |
+|---|---|---|---|
+| D1 | Words a question says are on, or about to be on, a page of a site or address on the allowed list (Company profile website, social pages, owner listed domains) are that site's public content and are kept as written | Owner answer, 2026-12-19: "Own site is public" | approved |
+| D2 | When a rewrite would leave nothing the researcher can check or answer, the check DENYs instead of CLEANs, so the card asks the owner before anything is sent | Owner answer, 2026-12-19: "Hold for the owner" | approved |
+| Mode | HOLD SCOPE: a fix to one prompt | Owner standing rule (plan reviews decide small choices) | approved |
+
+## Behavior changes (agents)
+
+| Who | Today | After |
+|---|---|---|
+| Privacy check, questions to Research | Quoted page text, names and figures on the business's own site are taken out | Kept as written when the question says they are on a page of the business's own site |
+| Privacy check, gutted rewrites | Sent to Research; card shows afterwards | Held; the member hears "not sent", Michael hears of it, the card asks the owner first |
+| Owner | Clicks Allow per phrase, which adds it to Always allowed forever | No card for own site checks |
+
+## What already exists (reused)
+
+- `inboundPrompt` public terms block (trustLayer.ts:152) already says a domain covers the whole site. D1 extends it from addresses to page content.
+- `publicSuggestions` (publicTerms.ts:52) already feeds the Company profile website and social links in.
+- The DENY path (hive.ts researchInboundGate): recordKept with `denied: true`, tellSender, tellMichaelNotSent. D2 uses it unchanged.
+- The pattern recheck (trustLayer.ts privatePatternHit) still runs on what goes out.
+
+## NOT in scope
+
+- Verifying the words against the live page (fails on the "after it goes live" case, which is this one).
+- A money amount pattern (already deferred in TODOS.md, "Catch money amounts").
+- Replacing the model check with rules; the recurring patches are noted as a trajectory risk below.
+
+## Flow
+
+```
+member question ──> patterns (secrets? deny) ──> Haiku check
+                                                   │
+           ┌───────────────────────────────────────┼─────────────────────────┐
+           PASS                                  CLEAN                      DENY
+   (D1: own site words kept)          (rewrite still answerable)   (private, or D2: rewrite
+           │                                       │                  would be unanswerable)
+           └──── recheck patterns on output ───────┘                        │
+                  │ hit: deny          │ clean                     card on Ask me,
+                  ▼                    ▼                           member + Michael told
+               card              to Research
+```
+
+## Error and rescue
+
+| Trigger | Handler | Owner sees | Test |
+|---|---|---|---|
+| Model still tags own site words | CLEAN or DENY as today | The card, as today | live replay (task 4) |
+| Page words hold an email or phone shape not on the list | Recheck denies (fail closed) | "Not sent" card | unit: pattern recheck after PASS |
+| D2 over fires on a useful rewrite | DENY path | Card; Michael told | prompt wording test; live replay of a named customer question that should CLEAN |
+| Model answer unreadable | REFUSAL_CHECK_FAILED, as today | Held list in Pulse | existing |
+
+## Failure modes
+
+| Mode | Severity | Mitigation |
+|---|---|---|
+| An agent passes private words by framing them as page text (accepted in D1) | Medium | Patterns still stop secrets, emails, phones, cards; every question is logged as written and as sent (checked.jsonl, Pulse) |
+| D2 makes members wait more often | Low | Wording limits it to rewrites with nothing left to check |
+| Prompt grows with each false positive | Trajectory | Watch: a sixth patch should trigger a review of the check's design |
+
+## Implementation tasks
+
+1. `src/main/trustLayer.ts` inboundPrompt, public terms block: add one line after "covers the whole site": words the message says are on, or about to be on, a page of a site or address on this list (text to look for, a quote, a heading, figures) are that site's public content; keep them as written.
+2. Same function, DENY option: add "or a rewrite would leave nothing the researcher can check or answer"; CLEAN option: "only when the rewrite still asks something the researcher can answer".
+3. `test/trust-layer.test.cjs`: the D1 line appears only when public terms exist; the D2 wording is present; a fake PASS on Nick's exact message goes out unchanged; a fake PASS on a page quote with an email address not on the list is denied by the recheck.
+4. Live replay: run Nick's 2026-12-19 message and one named customer question through the real check (dev office, Ask again) and confirm PASS and CLEAN respectively.
+5. docs/FEATURES.md and the release notes name the change.
+
+## Review coverage
+
+- Sections 1 to 10 reviewed against the two prompt lines; no UI change (Section 11 skipped).
+- Outside voice skipped: the owner allows Codex only for the DeepSeek adversarial pass.
+- Reality rows and review log helpers not run.
