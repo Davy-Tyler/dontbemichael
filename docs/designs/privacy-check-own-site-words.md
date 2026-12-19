@@ -46,6 +46,7 @@ dropped allowed terms, now this).
 | D1 | Words a question says are on, or about to be on, a page of a site or address on the allowed list (Company profile website, social pages, owner listed domains) are that site's public content and are kept as written | Owner answer, 2026-12-19: "Own site is public" | approved |
 | D2 | When a rewrite would leave nothing the researcher can check or answer, the check DENYs instead of CLEANs, so the card asks the owner before anything is sent | Owner answer, 2026-12-19: "Hold for the owner" | approved |
 | Mode | HOLD SCOPE: a fix to one prompt | Owner standing rule (plan reviews decide small choices) | approved |
+| D3 | Thinking stays off for the check (18 to 70 s per check with it on, 60 s limit). D2 is the only thing it would add, and a gutted question costs one wasted web run, not a leak | Owner answer, 2026-12-19: "leave it off" | approved |
 
 ## Behavior changes (agents)
 
@@ -89,7 +90,7 @@ member question ──> patterns (secrets? deny) ──> Haiku check
 |---|---|---|---|
 | Model still tags own site words | CLEAN or DENY as today | The card, as today | live replay (task 4) |
 | Page words hold an email or phone shape not on the list | Recheck denies (fail closed) | "Not sent" card | unit: pattern recheck after PASS |
-| D2 does not fire: Haiku without thinking ignores the "never vague" line | none | The gutted question goes out, and the card, as before | open: needs thinking on, or another backstop |
+| D2 does not fire: Haiku without thinking ignores the "never vague" line | none | The gutted question goes out, and the card, as before | owner 2026-12-19: leave thinking off; accepted as is |
 | Model answer unreadable | REFUSAL_CHECK_FAILED, as today | Held list in Pulse | existing |
 
 ## Failure modes
