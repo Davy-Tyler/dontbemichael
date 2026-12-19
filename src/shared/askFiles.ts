@@ -38,11 +38,30 @@ export function extensionOf(path: string): string {
   return dot > 0 ? name.slice(dot + 1).toLowerCase() : '';
 }
 
+/** Code, patches, logs and config files that read as plain text in an office
+ *  tab (owner, 2026-12-19, docs/designs/ask-me-any-full-path.md D2: an IT ask
+ *  named a `.patch` the owner could not open). Never on OPEN_EXTENSIONS: a
+ *  `.sh` or `.html` launched in its default app can run or open a browser. */
+export const TEXT_CODE_EXTENSIONS: ReadonlySet<string> = new Set([
+  'patch', 'diff', 'log', 'swift', 'kt', 'java', 'js', 'ts', 'tsx', 'jsx', 'py', 'rb', 'go',
+  'rs', 'c', 'h', 'm', 'cpp', 'cs', 'php', 'sh', 'sql', 'yml', 'yaml', 'toml', 'ini', 'xml',
+  'plist', 'html', 'css', 'scss'
+]);
+
+/** Whether a name reads as a file: a full path with any ending (D1: amounts,
+ *  emails and domains never start like a full path), or a known document
+ *  ending. A relative `Node.js` or `main.go` stays code; an ending is letters
+ *  and digits, so a link's title after its path is not one. */
+function isFileName(s: string): boolean {
+  const ext = extensionOf(s);
+  return DETECT_EXTENSIONS.has(ext) || (/^[a-z0-9]{1,10}$/.test(ext) && isAbsolutePathText(s));
+}
+
 /** Whether a code span reads as a file path. */
 export function isFileSpan(span: string): boolean {
   const s = span.trim();
   if (!s || s.startsWith('$') || s.includes('@') || /[\r\n`]/.test(s)) return false;
-  return DETECT_EXTENSIONS.has(extensionOf(s));
+  return isFileName(s);
 }
 
 /** Whether a code span reads as a folder (owner, 2026-11-02: an ask saying
@@ -70,7 +89,7 @@ export function folderTitle(path: string): string {
  *  never launches an app. */
 export const TAB_EXTENSIONS: ReadonlySet<string> = new Set([
   'md', 'markdown', 'txt', 'json', 'csv', 'tsv', 'png', 'jpg', 'jpeg', 'gif', 'webp',
-  'docx', 'xlsx', 'pptx', 'pdf'
+  'docx', 'xlsx', 'pptx', 'pdf', ...TEXT_CODE_EXTENSIONS
 ]);
 
 /** A full path written in plain text (open-file-tab.md, R1): it starts with
@@ -87,13 +106,13 @@ export function isAbsolutePathText(s: string): boolean {
   return /^(?:~[\\/]|\/|[A-Za-z]:[\\/])/.test(s);
 }
 
-/** The full paths with a known file ending that plain text names, with where
- *  each starts and ends in `text`. */
+/** The full paths with a file ending that plain text names, with where each
+ *  starts and ends in `text`. */
 export function plainFilePaths(text: string): Array<{ path: string; start: number; end: number }> {
   const out: Array<{ path: string; start: number; end: number }> = [];
   for (const m of text.matchAll(PLAIN_PATH)) {
     const path = m[0].replace(TRAILING_PUNCTUATION, '');
-    if (!DETECT_EXTENSIONS.has(extensionOf(path))) continue;
+    if (!isFileName(path)) continue;
     out.push({ path, start: m.index ?? 0, end: (m.index ?? 0) + path.length });
   }
   return out;
@@ -115,7 +134,7 @@ export function bracketSpacedPathLinks(text: string): string {
   return text
     .split(/(```[\s\S]*?```|`[^`\n]+`)/)
     .map((part, i) => (i % 2 === 1 ? part : part.replace(SPACED_PATH_LINK, (whole, target: string) =>
-      /\s/.test(target) && DETECT_EXTENSIONS.has(extensionOf(target)) && !/\s$/.test(target) ? `](<${target}>)` : whole)))
+      /\s/.test(target) && isFileName(target) && !/\s$/.test(target) ? `](<${target}>)` : whole)))
     .join('');
 }
 

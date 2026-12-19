@@ -485,6 +485,8 @@ moving, and brings you only the decisions that need you.
 - The check that a reply covers every part of a message accepts small differences in how its
   answer is spelled, and when it still can't read an answer, the failure report says what was
   wrong with it (issue 854).
+- On Ask me, any full path a question names is a file chip, whatever its ending. Patches, diffs,
+  logs and code files read as text in an office tab and are never opened in another app.
 
 ### 0.6.7 (2026-12-19)
 - Antigravity is back as an engine for team members and Michael, written fresh (issue 782): a bridge
