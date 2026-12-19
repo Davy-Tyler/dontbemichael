@@ -290,6 +290,14 @@ test('words a question says are on the business\'s own site are public, and a re
   assert.doesNotMatch(T.inboundPrompt('a', 'b', s, 'n1', []), /public content/, 'no list, no line');
   assert.match(p, /- DENY: the question only makes sense with the private data \(for example, looking up a named person\), or a rewrite would leave nothing the researcher can find or check/);
   assert.match(p, /- CLEAN: the research is still useful without the private parts, and the rewrite still asks something the researcher can find or check\./);
+  // Haiku answers without thinking, and then followed the rule only where it
+  // weighs privacy and where it chooses (2026-12-19, live: 18 of 18 PASS).
+  assert.match(p, /One exception: words the message gives as what to find or check on a page of the business's own site \(a site on the owner's list below\) are already public, because the business published them there\. That holds for a quote, a heading, a person's name and figures, even on a page about a customer\./);
+  assert.ok(p.search(/One exception:/) < p.search(/Quoted text means/), 'the exception sits with the rule it bends');
+  assert.match(p, /- PASS: the message holds no private kind\. Send it as written\.\n  First look for a web address on a site on the owner's list\. .* When that is all it has, choose PASS\.\n  For example, with example\.com on the list: .* is PASS\./);
+  assert.match(p, /  Never rewrite words the researcher has to find or compare into vague words such as "certain text", "a specific heading" or "the same figures"/);
+  const none = T.inboundPrompt('a', 'b', s, 'n1', []);
+  assert.doesNotMatch(none, /One exception:|First look for a web address/, 'no list, no exception');
 
   const body = 'Please read https://example.com/case-study and tell me:\n1. Is there a quote starting "When we opened our second shop"?\n2. Is there a section headed "In Sam\'s words"?\n3. Do the results still read 40 orders shipped, 12 hours saved?';
   const prompts = [];

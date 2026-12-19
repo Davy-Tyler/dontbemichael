@@ -1,6 +1,16 @@
 # Privacy check: words on the business's own site are public
 
-CEO review, 2026-12-19, mode HOLD SCOPE. Status: built 2026-12-19 (tasks 1 to 5); live replay on Haiku: own site PASS 3 of 3, named customer CLEAN 3 of 3, named person DENY 3 of 3, own site with no list DENY 3 of 3.
+CEO review, 2026-12-19, mode HOLD SCOPE. Status: D1 built and working; D2 built, not working in the app.
+
+Measured through the app's own runner (interactive Claude, Haiku, thinking off), the way every
+real check runs: Nick's question PASS 18 of 18; named customer CLEAN 6 of 6; named person lookup
+DENY 6 of 6; a sentence about money owed DENY 6 of 6; own site link plus a private customer's
+facts DENY 5, CLEAN 1 (never PASS). D2 (no list, gutted rewrite): CLEAN 6 of 6, so the gutted
+question still goes out, as before this change.
+
+The first build of this fix was tested with `claude -p`, which thinks by default; the app sets
+MAX_THINKING_TOKENS=0. With thinking off that build failed in the app (Nick's question CLEAN 2 of 2).
+Any later prompt change must be measured on the app's path, thinking off.
 
 ## What happened
 
@@ -79,7 +89,7 @@ member question ──> patterns (secrets? deny) ──> Haiku check
 |---|---|---|---|
 | Model still tags own site words | CLEAN or DENY as today | The card, as today | live replay (task 4) |
 | Page words hold an email or phone shape not on the list | Recheck denies (fail closed) | "Not sent" card | unit: pattern recheck after PASS |
-| D2 over fires on a useful rewrite | DENY path | Card; Michael told | prompt wording test; live replay of a named customer question that should CLEAN |
+| D2 does not fire: Haiku without thinking ignores the "never vague" line | none | The gutted question goes out, and the card, as before | open: needs thinking on, or another backstop |
 | Model answer unreadable | REFUSAL_CHECK_FAILED, as today | Held list in Pulse | existing |
 
 ## Failure modes

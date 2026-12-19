@@ -147,10 +147,11 @@ export function inboundPrompt(subject: string, body: string, settings: DataClass
     ...priv.map(line),
     ...(allowed.length ? ['Allowed kinds (fine to send):', ...allowed.map(line)] : []),
     'Any named person, any named company or brand, the business\'s own figures and anything quoted from its documents or emails count as their private kind when that kind is private. When unsure whether something is private, treat it as private.',
+    ...(publicTerms.length ? ['One exception: words the message gives as what to find or check on a page of the business\'s own site (a site on the owner\'s list below) are already public, because the business published them there. That holds for a quote, a heading, a person\'s name and figures, even on a page about a customer.'] : []),
     // Owner, 2026-11-26: "Quote the summary under the post title exactly",
     // asking the researcher to copy a line from a public page, was taken out
     // as quoted text.
-    'Quoted text means words actually copied into the message from the business\'s own files or email. A request for the researcher to quote, copy or describe something on a public web page is the research itself, not quoted text: keep it.',
+    'Quoted text means words actually copied into the message from the business\'s own files or email. A request for the researcher to quote, copy, find or describe something on a public web page is the research itself, not quoted text: keep it.',
     // The owner, 2026-10-16: the office's own AI team members' names pass (a
     // note to the researcher about itself arrived as "Someone has stopped").
     ...(team.length ? [`These names belong to the business's own AI assistants (its software team, the researcher included), not to people: ${team.join(', ')}. They are not private: keep them as written.`] : []),
@@ -169,7 +170,14 @@ export function inboundPrompt(subject: string, body: string, settings: DataClass
     ...(marked.length ? [`The app already found these private kinds by pattern: ${marked.join(', ')}. They must not appear in your output.`] : []),
     'Choose one:',
     '- PASS: the message holds no private kind. Send it as written.',
+    // The rule above, again where the choice is made: Haiku answers without
+    // thinking (MAX_THINKING_TOKENS 0), and then it followed the rule only here.
+    ...(publicTerms.length ? [
+      '  First look for a web address on a site on the owner\'s list. Everything the message asks the researcher to find, check or compare on that page (a quote, a heading, a name, figures) is that page\'s public content, not a private kind, even when the page is about a customer: the business published it. When that is all it has, choose PASS.',
+      '  For example, with example.com on the list: "Read example.com/acme-story and check the quote starting \'We doubled our orders\', the heading \'In Sam\'s words\' and that the results read 40 orders shipped, 12 hours saved" is PASS.'
+    ] : []),
     '- CLEAN: the research is still useful without the private parts, and the rewrite still asks something the researcher can find or check. Rewrite the message so it keeps the question and drops or generalizes every private part (a named customer becomes "a customer", an exact figure becomes a rough range or is dropped, a quoted email becomes what it asks about). Keep places, topics and timing that are allowed.',
+    '  Never rewrite words the researcher has to find or compare into vague words such as "certain text", "a specific heading" or "the same figures": the researcher cannot check those. If such words are private, choose DENY.',
     // Owner, 2026-12-19: a rewrite asked the researcher to look for "certain
     // text" and went out; nothing in it could be checked.
     '- DENY: the question only makes sense with the private data (for example, looking up a named person), or a rewrite would leave nothing the researcher can find or check (for example, "look for certain text").',
