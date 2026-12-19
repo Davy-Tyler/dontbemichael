@@ -100,8 +100,8 @@ import { makeResearchGoal } from './researchGoal';
 import { ownResearchDir } from './researchNotes';
 import { backfilled, runBackfill, SENT_LOG_KINDS } from './pulseBackfill';
 import { readTeamMemory } from './teamMemory';
-import { readClaudePlan } from './claudeAccount';
-import { planPrice, PLAN_LABELS, PLAN_PRICES } from '../shared/claudePlan';
+import { readClaudeAccount } from './claudeAccount';
+import { listPrice, planPrice, PLAN_LABELS } from '../shared/claudePlan';
 import { claudeProjectsRoot, projectDir, projectDirs, readContextTokens, seedSessionTranscript, resolveSessionCwd } from './transcript';
 import { listIssues } from './github';
 import { AUTO_COMPACT_WINDOW_TOKENS } from '../shared/triggers';
@@ -1181,7 +1181,8 @@ const pulse = new PulseService({
   priceOf: (m) => knownPrice(m),
   applyMissions: (change) => applyMissions(change),
   billing: () => (readConfig().claudeAuth === 'apiKey' ? 'apiKey' : 'account'),
-  plan: () => planPrice(readClaudePlan(), readConfig().planPriceMonthly),
+  plan: () => { const a = readClaudeAccount(); return planPrice(a.plan, readConfig().planPriceMonthly, a); },
+  extraUsage: () => readClaudeAccount().extraUsage,
   memory: () => { const root = hive.root(); return root ? readTeamMemory(root, Object.keys(hive.registry().agents ?? {})) : { notes: [], procedures: {} }; },
   readHeld: () => {
     const home = readConfig().harnessHome;
@@ -7480,9 +7481,11 @@ ipcMain.handle('missions:upsert', (_evt, mission: unknown): MissionOpResult => {
 });
 // ─── IPC: Pulse (docs/designs/team-performance.md) ───────────────────────────
 // The detected Claude plan and its list price, for Settings > Agents.
+// On Team, the seat's price when Claude Code's record names the seat; when it
+// does not, `seatUnknown` asks the owner which seat (Standard or Premium).
 ipcMain.handle('claude:plan', () => {
-  const id = readClaudePlan();
-  return { label: id ? PLAN_LABELS[id] : null, listMonthly: id ? PLAN_PRICES[id] : null };
+  const a = readClaudeAccount();
+  return { label: a.label ?? (a.plan ? PLAN_LABELS[a.plan] : null), listMonthly: listPrice(a.plan, a.seat), seatUnknown: a.plan === 'team' && !a.seat };
 });
 // The held tile's list (owner, 2026-10-16): two times, checked here.
 ipcMain.handle('pulse:held', (_evt, fromMs: unknown, toMs: unknown) =>

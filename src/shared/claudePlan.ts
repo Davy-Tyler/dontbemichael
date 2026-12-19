@@ -51,13 +51,49 @@ export function planFromAccount(acct: { organizationType?: unknown; organization
   return null;
 }
 
+/** A Team seat (claude.com/pricing, 2026-12-19): Premium gives five times a
+ *  Standard seat's use. Team limits are per seat, so the owner's own seat is
+ *  what the office's work is priced against. */
+export type ClaudeSeat = 'standard' | 'premium';
+
+/** A Team seat's monthly list price, billed monthly (billed yearly is less; the
+ *  owner's own figure in Settings wins). */
+export const TEAM_SEAT_PRICES: Record<ClaudeSeat, number> = { standard: 25, premium: 125 };
+
+/** The seat from Claude Code's account record (`seatTier`), or null when the
+ *  record names none or a seat this table does not know. */
+export function seatFromAccount(seatTier: unknown): ClaudeSeat | null {
+  const tier = typeof seatTier === 'string' ? seatTier.toLowerCase() : '';
+  if (tier.includes('premium')) return 'premium';
+  if (tier.includes('standard')) return 'standard';
+  return null;
+}
+
+/** The plan's name as Claude shows it (`planDisplayName`), as a label. */
+export function planLabelFromAccount(displayName: unknown): string | null {
+  const name = typeof displayName === 'string' ? displayName.replace(/\s+/g, ' ').trim() : '';
+  if (!name || name.length > 40) return null;
+  return /^claude\b/i.test(name) ? name : `Claude ${name}`;
+}
+
+/** What Claude Code's account record says about the owner's plan: plan fields
+ *  only, never an identity or a token. */
+export interface ClaudeAccountPlan { plan: ClaudePlanId | null; seat: ClaudeSeat | null; label: string | null; extraUsage: boolean }
+
 /** The plan Pulse prices by: the owner's price first, else the detected plan's list price. */
 export interface PlanPrice { plan: ClaudePlanId | null; label: string | null; monthly: number; source: 'owner' | 'detected' }
 
-export function planPrice(detected: ClaudePlanId | null, ownerMonthly: number | undefined | null): PlanPrice | null {
-  const label = detected ? PLAN_LABELS[detected] : null;
+/** A plan's monthly list price: a Team seat's when the seat is known. */
+export function listPrice(detected: ClaudePlanId | null, seat: ClaudeSeat | null = null): number | null {
+  if (!detected) return null;
+  if (detected === 'team') return seat ? TEAM_SEAT_PRICES[seat] : null;
+  return PLAN_PRICES[detected];
+}
+
+export function planPrice(detected: ClaudePlanId | null, ownerMonthly: number | undefined | null, account?: { seat?: ClaudeSeat | null; label?: string | null }): PlanPrice | null {
+  const label = account?.label ?? (detected ? PLAN_LABELS[detected] : null);
   if (typeof ownerMonthly === 'number' && Number.isFinite(ownerMonthly) && ownerMonthly > 0) return { plan: detected, label, monthly: ownerMonthly, source: 'owner' };
-  const list = detected ? PLAN_PRICES[detected] : null;
+  const list = listPrice(detected, account?.seat ?? null);
   return list ? { plan: detected, label, monthly: list, source: 'detected' } : null;
 }
 

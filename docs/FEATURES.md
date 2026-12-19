@@ -385,7 +385,10 @@ moving, and brings you only the decisions that need you.
   you less; your plan use and your time; and Team at work, how busy each member is next to the
   others, and what their work costs. On a Claude plan, costs are the plan's real price
   (found in your Claude account, or the price you set in Settings) split by each member's share
-  of the work, with the pay per use figure one click away. Pick Today, This week or This month,
+  of the work, with the pay per use figure one click away. On Claude Team, the price is your own
+  seat's (Standard or Premium, read from your Claude account). When the price isn't known, Pulse
+  shows no dollar figure until you set it, and it says when extra usage can bill past the plan.
+  Pick Today, This week or This month,
   and turn on Compare to see each figure next to the same days of the day, week or month
   before. It fills in the weeks before it started from what the office already keeps, so it
   never starts at zero.
@@ -476,6 +479,9 @@ moving, and brings you only the decisions that need you.
 ### 0.6.8 (not released yet)
 - The privacy check keeps words a question says are on your own website, such as a quote, a
   heading or results figures to look for, so Pete can check a live page.
+- On Claude Team, Pulse prices the office's work against your own seat (Standard $25 or Premium
+  $125 a month), read from your Claude account. With no known price it shows no dollar figure
+  instead of pay per use value as spent (issue 847), and the plan keeps the name Claude gives it.
 
 ### 0.6.7 (2026-12-19)
 - Antigravity is back as an engine for team members and Michael, written fresh (issue 782): a bridge

@@ -75,6 +75,12 @@ export interface PulseView {
   /** On a priced plan whose rate the weekly meter has not shown yet: the
    *  dollars above are pay per use value. */
   planLearning?: true;
+  /** On a Claude plan with no known price (a Team seat not named, Enterprise,
+   *  or a plan the app does not know): the dollars above are pay per use
+   *  value, so no dollar figure shows until the owner sets the price. */
+  planUnpriced?: true;
+  /** The owner's Claude account bills work past the plan's limits. */
+  extraUsage?: true;
   /** The span before, when Compare is on and ready; else null. */
   compare: PulseCompare | null;
   /** Whether this period can compare: its span before starts on or after the
