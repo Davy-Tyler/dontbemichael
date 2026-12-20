@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.7). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.8). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -52,7 +52,8 @@ moving, and brings you only the decisions that need you.
   CSV and pictures open in an office tab beside Who talks to whom and refresh when the file
   changes; Word files show in a tab with their headings, lists and tables, and Excel, PowerPoint
   and PDF files show their words, each with Open in app for the file itself. Only files in the
-  office and team folders open. A team folder named on a card opens that folder.
+  office and team folders open. A team folder named on a card opens that folder. Any full path
+  is a chip, whatever its ending; patches, logs and code files read as text in a tab.
 - A document a team member writes from an email or its attachment links its source: the original
   file it saved and the email, both a click away from the file tab.
 - An Ask me card opens what it talks about: the pages, records, posts, emails and files it rests
@@ -349,7 +350,8 @@ moving, and brings you only the decisions that need you.
   none of your files. On a Mac nobody else's commands reach the internet.
 - Allowed: in Settings, Research and privacy, list your business's own public names and
   links, and the privacy check keeps them as written in questions to Research. Words a question
-  says are on your own site's pages (a quote, a heading, figures) count as public too. When the check
+  says are on a page of your own website that it links (a quote, a heading, figures) count as
+  public too; pages on other sites, such as your LinkedIn profile, do not. When the check
   keeps words back, an Ask me card lets you allow each one or keep it private, then asks again. Passwords and
   keys never go through, whatever the list says.
 
@@ -476,9 +478,11 @@ moving, and brings you only the decisions that need you.
 
 ## Part 2: Every change, release by release
 
-### 0.6.8 (not released yet)
-- The privacy check keeps words a question says are on your own website, such as a quote, a
-  heading or results figures to look for, so Pete can check a live page.
+### 0.6.8 (2026-12-20)
+- The privacy check keeps words a question says are on a page of your own website, such as a
+  quote, a heading or results figures to look for, when the question links that page, so Pete can
+  check a live page. Pages on other sites, such as your LinkedIn profile, are checked as before.
+  When cleaning a question would leave Pete nothing to look for, it is held for you instead.
 - On Claude Team, Pulse prices the office's work against your own seat (Standard $25 or Premium
   $125 a month), read from your Claude account. With no known price it shows no dollar figure
   instead of pay per use value as spent (issue 847), and the plan keeps the name Claude gives it.

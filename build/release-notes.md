@@ -1,4 +1,4 @@
-- **Team members and Michael can run on Antigravity, with every office wall in place.**
-- Every part of a message gets an answer before a reply goes out.
-- Reply cards show the customer's last email.
-- Each week the app tells us which businesses run it: name, place and kind.
+- **Pulse prices a Claude Team seat, Standard or Premium.**
+- Pete can check the words on a page of your own website.
+- Any full path on an Ask me card opens; patches, logs and code read as text.
+- The check that a reply covers every part reads small spelling differences.

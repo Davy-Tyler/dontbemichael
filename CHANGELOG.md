@@ -6,6 +6,16 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.8] (2026-12-20)
+
+### Changed
+- **Pete can check your own website.** When a question asks Pete to look for a quote, a heading or results figures on a page of your own website (the question links the page), the privacy check now keeps those words as written, so Pete can find them on the live page. Pages on other sites, such as your profile on LinkedIn, are checked as before. When cleaning a question would leave Pete nothing to look for, the check holds it for you instead of sending a question nobody can answer.
+- **Pulse prices a Claude Team seat.** On Claude Team, Pulse reads your own seat from your Claude account (Standard $25 or Premium $125 a month) and splits that price by each member's share of the work. When the plan's price isn't known, Pulse shows no dollar figure and asks you to set the price, instead of showing pay per use value as money spent. It also says when extra usage is on, since that can bill past the plan, and it uses the name Claude gives your plan (issue 847).
+- **Any full path on an Ask me card opens.** A full path a question names is now a file chip whatever its ending. Patches, diffs, logs and code files open as text in an office tab and are never opened in another app.
+
+### Fixed
+- **The check that a reply covers every part reads near misses.** Small differences in how the check's answer is spelled no longer count as a failed check, and when it still can't read an answer, the failure report says what was wrong with it (issue 854).
+
 ## [0.6.7] (2026-12-19)
 
 ### Added
