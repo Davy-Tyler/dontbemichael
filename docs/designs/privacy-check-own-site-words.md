@@ -46,13 +46,14 @@ dropped allowed terms, now this).
 | D1 | Words a question says are on, or about to be on, a page of a site or address on the allowed list (Company profile website, social pages, owner listed domains) are that site's public content and are kept as written | Owner answer, 2026-12-19: "Own site is public" | approved |
 | D2 | When a rewrite would leave nothing the researcher can check or answer, the check DENYs instead of CLEANs, so the card asks the owner before anything is sent | Owner answer, 2026-12-19: "Hold for the owner" | approved |
 | Mode | HOLD SCOPE: a fix to one prompt | Owner standing rule (plan reviews decide small choices) | approved |
+| D4 | Narrowed at ship review: the own site lines show only when the question gives a page address (https:// or a path) on a whole domain on the list (Company profile website, owner listed domains). A page on someone else's site on the list (linkedin.com/company/acme, github.com/acme) and a bare mention of the domain ("goes up on acme.com next week") bring no exception. Done in code, not wording: every narrower wording tried (four, 2026-12-20) made Haiku with thinking off CLEAN the owner's own case 3 or 4 times out of 4. "About to be on" stays, since the owner's own case was a page change about to go live. Measured 2026-12-20, 4 runs each: own case PASS 4, LinkedIn post with a customer's debt DENY 4, draft line searched online CLEAN 4, customer debt phrase DENY 4, named person DENY 4, own page plus a customer's figures CLEAN 2 DENY 2 | Owner answer, 2026-12-20: "Narrow it first" | approved |
 | D3 | Thinking stays off for the check (18 to 70 s per check with it on, 60 s limit). D2 is the only thing it would add, and a gutted question costs one wasted web run, not a leak | Owner answer, 2026-12-19: "leave it off" | approved |
 
 ## Behavior changes (agents)
 
 | Who | Today | After |
 |---|---|---|
-| Privacy check, questions to Research | Quoted page text, names and figures on the business's own site are taken out | Kept as written when the question says they are on a page of the business's own site |
+| Privacy check, questions to Research | Quoted page text, names and figures on the business's own site are taken out | Kept as written when the question gives a page address on the business's own domain and says they are on it; pages on other sites (LinkedIn, GitHub) are checked as before |
 | Privacy check, gutted rewrites | Sent to Research; card shows afterwards | Held; the member hears "not sent", Michael hears of it, the card asks the owner first |
 | Owner | Clicks Allow per phrase, which adds it to Always allowed forever | No card for own site checks |
 

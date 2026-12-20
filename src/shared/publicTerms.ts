@@ -94,6 +94,35 @@ export function publicKey(term: string): string {
 }
 
 /**
+ * The business's own sites on the list: entries that stand for a whole domain
+ * (its website, or a domain the owner allowed). A page on someone else's site
+ * (https://linkedin.com/company/acme) is not one: the own site rule in the
+ * privacy check covers only these (owner, 2026-12-20).
+ */
+export function ownSites(terms: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const t of terms) {
+    const k = publicKey(t).toLowerCase();
+    if (isDomain(k) && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+
+/**
+ * Whether the text gives a page address on one of the business's own sites:
+ * a web address with https:// or a path (acme.com/case-study), on the site
+ * or a subdomain. A bare mention ("goes up on acme.com next week") is not a
+ * page the researcher can read. The own site rule in the privacy check is
+ * only shown when this holds (owner, 2026-12-20).
+ */
+export function namesOwnPage(text: string, sites: readonly string[]): boolean {
+  return sites.some((site) => {
+    const host = `(?:[\\p{L}\\p{N}-]+\\.)*${escape(site)}`;
+    return new RegExp(`(?:https?:\\/\\/${host}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}@._%+/-])${host}\\/)`, 'iu').test(text);
+  });
+}
+
+/**
  * The pattern for one entry. A domain covers every page, subdomain (D1) and
  * email address (D2) under it: acme.com covers https://acme.com/blog,
  * blog.acme.com and jane@acme.com, never acme.com.evil.io, notacme.com or
