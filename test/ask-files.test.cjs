@@ -287,6 +287,10 @@ test('a link to a full path with spaces and no angle brackets still opens the fi
   assert.equal(bracketSpacedPathLinks('[r](C:\\Shared Files\\Q3 report.xlsx)'), '[r](<C:\\Shared Files\\Q3 report.xlsx>)');
   // A home path, as agents often print it, and two links on one line each get their own brackets.
   assert.equal(bracketSpacedPathLinks('[plan](~/Documents/Q3 notes/plan v2.md) and [r](/Users/me/Q3 report.pdf)'), '[plan](<~/Documents/Q3 notes/plan v2.md>) and [r](</Users/me/Q3 report.pdf>)');
+  // Any full path ending, not only a document one (owner, 2026-12-19: an IT ask named a .patch).
+  assert.equal(bracketSpacedPathLinks('[p](/Users/me/IT notes/fix.patch)'), '[p](</Users/me/IT notes/fix.patch>)');
+  assert.deepEqual(askFilePaths('[p](/Users/me/IT notes/fix.patch)'), ['/Users/me/IT notes/fix.patch']);
+  assert.equal(bracketSpacedPathLinks('[p](/x/IT notes/a.patch "t")'), '[p](/x/IT notes/a.patch "t")', 'a target with a title is left alone');
   for (const same of [
     '[r](/Users/me/report.md)',                          // no space: already a link
     '[r](</Users/me/Q3 report.md>)',                     // already bracketed
