@@ -116,9 +116,13 @@ export function ownSites(terms: readonly string[]): string[] {
  * only shown when this holds (owner, 2026-12-20).
  */
 export function namesOwnPage(text: string, sites: readonly string[]): boolean {
+  // Only a link that starts a word (not one inside another site's address, a
+  // query or a fragment), whose real host is the site: nothing such as
+  // user@ or :port@ after it, which would send the link to another host.
+  const start = `(?<=^|[\\s(\\[<"'\u201c\u2018])`;
   return sites.some((site) => {
     const host = `(?:[\\p{L}\\p{N}-]+\\.)*${escape(site)}`;
-    return new RegExp(`(?:https?:\\/\\/${host}(?![\\p{L}\\p{N}-]|\\.[\\p{L}\\p{N}])|(?<![\\p{L}\\p{N}@._%+/-])${host}\\/)`, 'iu').test(text);
+    return new RegExp(`${start}(?:https?:\\/\\/${host}(?::\\d{1,5})?(?![\\p{L}\\p{N}@:_-]|\\.[\\p{L}\\p{N}])|${host}(?::\\d{1,5})?\\/)`, 'iu').test(text);
   });
 }
 

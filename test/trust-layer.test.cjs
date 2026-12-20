@@ -303,9 +303,9 @@ test('words a question says are on the business\'s own site are public, and a re
   // (a LinkedIn page) or a bare mention of the domain never brings it in.
   const terms = ['https://www.example.com/', 'https://linkedin.com/company/example', 'github.com/example', 'Example Bakery'];
   const rule = /One exception:|public content|First look for a web address/;
-  for (const page of ['Read https://example.com/case-study', 'check blog.example.com/post-1', 'open https://example.com today', 'Read example.com/about.'])
+  for (const page of ['Read https://example.com/case-study', 'check blog.example.com/post-1', 'open https://example.com today', 'Read example.com/about.', '(see https://example.com:443/page)', 'Read "https://example.com/case"'])
     assert.match(T.inboundPrompt('a', page, s, 'n1', [], [], terms), rule, page);
-  for (const other of ['Read https://linkedin.com/posts/jane-rivera-1 and check the quote', 'Read https://linkedin.com/company/example/about', 'check https://github.com/example/site', 'Our page goes up on example.com next week', 'Read https://notexample.com/x', 'Read https://example.com.evil.io/x', 'write to jane@example.com/x'])
+  for (const other of ['Read https://linkedin.com/posts/jane-rivera-1 and check the quote', 'Read https://linkedin.com/company/example/about', 'check https://github.com/example/site', 'Our page goes up on example.com next week', 'Read https://notexample.com/x', 'Read https://example.com.evil.io/x', 'write to jane@example.com/x', 'Read https://example.com@evil.io/x', 'Read https://example.com:8080@evil.io/', 'Read https://evil.io/?u=example.com/x', 'Read https://evil.io/r?to=https://example.com/a', 'Read evil.io#example.com/'])
     assert.doesNotMatch(T.inboundPrompt('a', other, s, 'n1', [], [], terms), rule, other);
   assert.match(T.inboundPrompt('a', 'Read https://linkedin.com/company/example/about', s, 'n1', [], [], terms), /- "https:\/\/linkedin\.com\/company\/example"/, 'the profile is still on the list');
 
