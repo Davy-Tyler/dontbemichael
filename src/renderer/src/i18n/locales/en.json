@@ -349,7 +349,8 @@
       "planPriceTip": "Pulse splits this price across the team by each member's share of the work. Leave it blank to use the plan found in your Claude account.",
       "planUnknown": "Plan not found",
       "planPriceAria": "Plan price a month",
-      "aMonth": "a month"
+      "aMonth": "a month",
+      "planSeatUnknown": "Which Team seat? Standard is $25 a month and Premium $125 (billed monthly)."
     },
     "autonomy": {
       "autonomy": "Autonomy",
@@ -2694,7 +2695,11 @@
       "learning": "learning your plan's rate",
       "learningTip": "Pulse learns what your plan's work costs from the plan's weekly usage meter while the office works, usually within a few days. Until then: {{payPerUse}} at pay per use prices.",
       "memberTip": "What this member's own work cost of your plan in the period.",
-      "ofPlan": "of your {{plan}} ({{monthly}} a month)"
+      "ofPlan": "of your {{plan}} ({{monthly}} a month)",
+      "setPrice": "Set price",
+      "unpriced": "your plan's price isn't known. Set it in Settings.",
+      "unpricedTip": "Pulse shows what the office's work cost of your plan once it knows the plan's price. On Claude Team, that's your own seat: Standard or Premium. The same work would cost {{payPerUse}} at pay per use prices.",
+      "extraUsage": "Extra usage is on in your Claude account, so work past your plan's limits is billed on top of the plan."
     },
     "typicalWait": "typical wait",
     "per100Requests": "per 100 requests",

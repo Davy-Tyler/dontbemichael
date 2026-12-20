@@ -25,7 +25,7 @@ import { runHiddenModel } from './hiddenModel';
 import { quickCheckOptions, type QuickCheckDeps } from './standingCheck';
 import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
 import {
-  decideReply, parseReplyParts, replyCheckTooLong, replyPartsPrompt, sendBackText,
+  decideReply, readReplyParts, replyCheckTooLong, replyPartsPrompt, sendBackText,
   type AnsweredMessage, type CheckedReply, type ReplyPart
 } from '../shared/replyParts';
 
@@ -110,9 +110,11 @@ export class ReplyChecker {
     return this.limited(async () => {
       try {
         const result = await runHiddenModel(replyPartsPrompt(reply, messages, randomBytes(6).toString('hex'), earlier), quickCheckOptions(this.deps));
-        const parts = result.ok && result.text ? parseReplyParts(result.text) : null;
-        if (parts) return { parts };
-        const reason = result.ok ? 'unreadable' : hiddenFailReason(result);
+        // An answer that came back but can't be read names why, in fixed
+        // words, so a report says which shape it was (issue 854).
+        const read = result.ok ? readReplyParts(result.text ?? '') : null;
+        if (read && 'parts' in read) return { parts: read.parts };
+        const reason = read ? `unreadable: ${read.unread}` : hiddenFailReason(result);
         this.deps.log?.({ kind: 'reply-check-unread', reason, ...hiddenFailLog(result) });
         return { failed: reason };
       } catch (e) {

@@ -49,6 +49,8 @@ export interface PulseDeps {
   billing: () => 'account' | 'apiKey';
   /** The owner's plan and its monthly price (Settings first, else detected); null on an API key. */
   plan: () => PlanPrice | null;
+  /** Whether the owner's Claude account bills work past the plan's limits. */
+  extraUsage?: () => boolean;
   /** Members' memory notes (id, date, source and the line itself) and procedure counts. */
   memory: () => { notes: NoteFact[]; procedures: Record<string, number> };
   /** The held list's private record as text (private/held.jsonl), '' when none. */
@@ -314,6 +316,10 @@ export class PulseService {
       foundations: this.foundations(office),
       plan,
       ...(price && rate === null ? { planLearning: true } : {}),
+      // On a plan with no price, the dollars are pay per use value, never what
+      // was spent (issue 847): no dollar figure until the owner sets the price.
+      ...(billing === 'account' && !price ? { planUnpriced: true } : {}),
+      ...(billing === 'account' && this.extraUsageOn() ? { extraUsage: true } : {}),
       compare: prev ? { snapshot: prev.snapshot, keptSafe: prev.keptSafe } : null,
       compareReady,
       compareFrom: readyFrom,
@@ -348,6 +354,10 @@ export class PulseService {
     // The first kept row says from when emails are named.
     const since = all.reduce<number | null>((m, r) => (m === null || r.at < m ? r.at : m), null);
     return { rows: all.filter((r) => r.at >= fromMs && r.at <= toMs && (!agentId || r.agentId === agentId)).sort((a, b) => b.at - a.at), since };
+  }
+
+  private extraUsageOn(): boolean {
+    try { return this.d.extraUsage?.() === true; } catch { return false; }
   }
 
   private planPrice(): PlanPrice | null {

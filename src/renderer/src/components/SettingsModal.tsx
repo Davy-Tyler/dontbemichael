@@ -238,7 +238,7 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
   // The Claude plan's price a month, for Pulse's split by share of the work.
   // Blank uses the plan found in the owner's Claude account.
   const [planPriceVal, setPlanPriceVal] = useState<string>(cfgX.planPriceMonthly != null ? String(cfgX.planPriceMonthly) : '');
-  const [detectedPlan, setDetectedPlan] = useState<{ label: string | null; listMonthly: number | null } | null>(null);
+  const [detectedPlan, setDetectedPlan] = useState<{ label: string | null; listMonthly: number | null; seatUnknown?: boolean } | null>(null);
   useEffect(() => { void window.cth.claudePlan().then(setDetectedPlan).catch(() => setDetectedPlan(null)); }, []);
   const planPricePatch = (): Partial<HarnessConfig> => {
     const n = planPriceVal.trim() === '' ? undefined : Number(planPriceVal);
@@ -920,6 +920,11 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                               />
                               <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.agentsModels.aMonth')}</span>
                             </div>
+                            {/* On Team with no seat in Claude Code's record, the one line a
+                                new owner needs to pick a price (issue 847). */}
+                            {detectedPlan?.seatUnknown && planPriceVal.trim() === '' && (
+                              <div style={{ fontSize: 12, color: 'var(--cth-ink-500)', marginTop: 6 }}>{t('settings.agentsModels.planSeatUnknown')}</div>
+                            )}
                           </div>
                         </>
                       )}

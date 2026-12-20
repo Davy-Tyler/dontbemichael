@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.7: run your team on Antigravity.** Team members and Michael can now use
-> Google's Antigravity CLI, with every office wall still in place.
+> **New in 0.6.8: Pulse prices a Claude Team seat.** On Claude Team, Pulse reads your Standard
+> or Premium seat, and Pete can check the words on your own website's pages.
 
 ## Contents
 
