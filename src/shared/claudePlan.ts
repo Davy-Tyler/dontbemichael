@@ -90,6 +90,12 @@ export function listPrice(detected: ClaudePlanId | null, seat: ClaudeSeat | null
   return PLAN_PRICES[detected];
 }
 
+/** What Settings shows for the detected plan: Claude's own name for it, its
+ *  list price, and on Team with no seat named, that the owner should say which. */
+export function detectedPlanView(a: ClaudeAccountPlan): { label: string | null; listMonthly: number | null; seatUnknown: boolean } {
+  return { label: a.label ?? (a.plan ? PLAN_LABELS[a.plan] : null), listMonthly: listPrice(a.plan, a.seat), seatUnknown: a.plan === 'team' && !a.seat };
+}
+
 export function planPrice(detected: ClaudePlanId | null, ownerMonthly: number | undefined | null, account?: { seat?: ClaudeSeat | null; label?: string | null }): PlanPrice | null {
   const label = account?.label ?? (detected ? PLAN_LABELS[detected] : null);
   if (typeof ownerMonthly === 'number' && Number.isFinite(ownerMonthly) && ownerMonthly > 0) return { plan: detected, label, monthly: ownerMonthly, source: 'owner' };

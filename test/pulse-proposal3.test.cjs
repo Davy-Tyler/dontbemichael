@@ -431,3 +431,18 @@ test('a step stopped from the floor counts as paused in the backfill, as hooks.t
   assert.equal(gateOfTool('Write', paused.reason), 'paused');
   assert.equal(gateOfTool('Bash', gated.reason), 'paused', 'a gated tool is a floor control, not the sandbox rule');
 });
+
+test('Settings reads the detected plan, and a Team seat reaches Pulse through the account record', () => {
+  // Value: protects=the Settings seat line shows only on Team with no seat named, and a named seat prices Pulse (issue 847); fails_when=seatUnknown shows on Pro or with a seat, Claude's own plan name is ignored, or index.ts prices Pulse without the account; why_new=the claude:plan handler and Pulse deps had no test; seam=pure helper plus a source pin; no_claim=the ten minute cache
+  const { detectedPlanView } = loadTs('src/shared/claudePlan.ts');
+  assert.deepEqual(detectedPlanView({ plan: 'team', seat: null, label: null, extraUsage: false }), { label: 'Claude Team', listMonthly: null, seatUnknown: true });
+  assert.deepEqual(detectedPlanView({ plan: 'team', seat: 'premium', label: 'Claude Team', extraUsage: false }), { label: 'Claude Team', listMonthly: 125, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: 'team', seat: 'standard', label: null, extraUsage: false }), { label: 'Claude Team', listMonthly: 25, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: 'pro', seat: null, label: null, extraUsage: false }), { label: 'Claude Pro', listMonthly: 20, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: 'max-20x', seat: null, label: 'Claude Ultra', extraUsage: false }), { label: 'Claude Ultra', listMonthly: 200, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: null, seat: null, label: null, extraUsage: false }), { label: null, listMonthly: null, seatUnknown: false });
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(main, /ipcMain\.handle\('claude:plan', \(\) => detectedPlanView\(readClaudeAccount\(\)\)\);/);
+  assert.match(main, /plan: \(\) => \{ const a = readClaudeAccount\(\); return planPrice\(a\.plan, readConfig\(\)\.planPriceMonthly, a\); \}/);
+  assert.match(main, /extraUsage: \(\) => readClaudeAccount\(\)\.extraUsage/);
+});

@@ -101,7 +101,7 @@ import { ownResearchDir } from './researchNotes';
 import { backfilled, runBackfill, SENT_LOG_KINDS } from './pulseBackfill';
 import { readTeamMemory } from './teamMemory';
 import { readClaudeAccount } from './claudeAccount';
-import { listPrice, planPrice, PLAN_LABELS } from '../shared/claudePlan';
+import { detectedPlanView, planPrice } from '../shared/claudePlan';
 import { claudeProjectsRoot, projectDir, projectDirs, readContextTokens, seedSessionTranscript, resolveSessionCwd } from './transcript';
 import { listIssues } from './github';
 import { AUTO_COMPACT_WINDOW_TOKENS } from '../shared/triggers';
@@ -7483,10 +7483,7 @@ ipcMain.handle('missions:upsert', (_evt, mission: unknown): MissionOpResult => {
 // The detected Claude plan and its list price, for Settings > Agents.
 // On Team, the seat's price when Claude Code's record names the seat; when it
 // does not, `seatUnknown` asks the owner which seat (Standard or Premium).
-ipcMain.handle('claude:plan', () => {
-  const a = readClaudeAccount();
-  return { label: a.label ?? (a.plan ? PLAN_LABELS[a.plan] : null), listMonthly: listPrice(a.plan, a.seat), seatUnknown: a.plan === 'team' && !a.seat };
-});
+ipcMain.handle('claude:plan', () => detectedPlanView(readClaudeAccount()));
 // The held tile's list (owner, 2026-10-16): two times, checked here.
 ipcMain.handle('pulse:held', (_evt, fromMs: unknown, toMs: unknown) =>
   (typeof fromMs === 'number' && typeof toMs === 'number' && Number.isFinite(fromMs) && Number.isFinite(toMs) ? pulse.held(fromMs, toMs) : []));
