@@ -633,7 +633,8 @@ Michael's panel, and in Edit agent's header (`expand`, then `minimize`; tooltip 
 "Open wide" / "Back to the side"), moves the panel to the center of the window: 10% in
 from each side, 12 px under the top bar and above the bottom edge, at every window size.
 The choice is remembered on this computer and applies to every panel that can open wide;
-it is never set by the window's size. The Needs you board and Ask me cards never go wide.
+it is never set by the window's size. The Needs you board never goes wide; a long Needs you
+card can, one at a time and never remembered (§7.8, Wide card).
 The column keeps its slot, so the office does not reflow, and dims under the top bar
 (`--cth-backdrop`), so the coral pill stays bright and live; only one thing holds the center,
 whichever the owner opened last, this or the wide 1:1 (§7.19), the other back to the side for now
@@ -729,6 +730,25 @@ Owner, 2026-09-30: a plain card, and a board you can scan. No side rule, no "Fro
 person's memory and routed to whoever asked), no underlined titles. The cards sit straight
 on the stage, 12 px apart, each with a `line` ring and a soft two layer shadow so it
 stands on its own.
+
+**Wide card** (owner, 2026-12-20; `docs/designs/needs-you-card-wide.md`). Only the long kinds
+(an email or WhatsApp draft, a Work style update, a Report card) carry Open wide (`expand`,
+the wide panel's button) beside the chevron, folded or open. It moves that one card to the
+center beside the live Needs you column, in the wide 1:1's frame (24 px in, the column's width
+plus 28 px from the other side, 12 px from top and bottom), with the office dimmed. Where the card
+was, the column shows an indigo row (`indigo-soft`, a 1.5 px `indigo` ring): "Open wide:
+{title}" and Back to the side, one button. Wide, the card is one page that scrolls: its header
+(title, person and department, the time) pinned at the top, its own buttons pinned at the
+bottom, the text at `t-read` 14 / 22 in one column at most 720 px across, and no cap on the
+message box; a failed send shows right above the buttons. Back to the side, the row, Esc (a
+field with text first lets go of the field) or the column's strip bring it back open with focus
+on it; deciding it sends it back folded. With under 560 px beside the column, the column folds
+to its strip with the coral count while the card is wide. A card that leaves the board while
+wide (taken back, or answered in the 1:1) keeps the owner's edits on screen with a coral line
+saying why, its buttons off, and Copy text and Close; with nothing typed it closes and a polite
+live line says why. Never remembered: each card opens wide only when the owner asks. One thing
+in the center: a wide card yields to the wide 1:1, a wide panel or another view, and steps aside
+for a file the way the wide 1:1 does.
 
 Departments (owner, 2026-11-05; `docs/designs/ask-me-department-colors.md`): cards stay
 plain `card`. Coloring whole cards by department was built, seen in the app and set aside
@@ -3145,6 +3165,7 @@ Needs you rework on `design/studio-v2`, through 2026-10-01). Each row is **Fix**
 | 2026-12-06 | Web: WhatsApp in words only (§9.24, §9.22). D21 closed after the owner read Meta's WhatsApp brand resources: no WhatsApp logo, no `wa-green`, the bubble on `card`, and no Meta trademark or not-endorsed line, since the app reaches WhatsApp through Bird. The site already shipped this way. |
 | 2026-12-07 | First launch (`docs/designs/first-launch-setup.md`): the opening card's setup mode, a checklist of what a new office really does, ending on "All set" (§7.24); the clock pill reads "Setting up" until it ends (§7.3); the first day tour bubble (§7.23); the opening card is opaque in both themes; Needs you keeps one waiting line during the launch lock; a Michael whose engine never started gets his own card, not "Your office is empty"; the view tabs give way first in a short top bar. |
 | 2026-12-12 | Web: app 0.4.4 to 0.6.0 on the site, for owners. Nav: Features (WhatsApp, Calendar, Email) replaces What it does, one shared `nav.js`, the full nav on /404 (§9.1); the hero link goes (§9.3). New `/email` and `/calendar` feature pages from the `/whatsapp` layout, §9.24 renamed Feature pages; their social cards from two new reference screens (§9.7, §20). Linux beta in testing with a testers link in place of Linux to follow (§9.6, §9.8). Home FAQ, job cards and Google link, cap 1281 (§9.19, §9.21); /security the Allowed list, Keep mail in the inbox and key files (§9.16); How it works eight tiles on a six column track, new lines and the app's current labels, /download Your first launch, fallback v0.6.0, llms.txt (§9.8, §9.22). Site CEO, design and eng reviews, owner D1 to D16 and DR1 to DR9. |
+| 2026-12-20 | Wide card: a long Needs you card (email or WhatsApp draft, Work style update, Report card) opens wide in the center beside the column, the indigo row where it was, header and buttons pinned, `t-read`; strip under 560 px; edits kept when it leaves; never remembered (§7.6, §7.8). |
 
 ---
 

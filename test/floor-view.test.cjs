@@ -119,7 +119,7 @@ test('Tasks and Who talks to whom take the whole window: the right column hides 
   // Pulse hides it like Tasks (owner, 2026-10-15).
   assert.match(app, /const columnView = floorView === 'office' \|\| floorView === 'file';\s*const columnShown = columnOpen && columnView;/);
   assert.match(app, /\{columnFull && \(\n\s+<SidebarSplitter/);
-  assert.match(app, /display: columnView && !minimized \? 'flex' : 'none', flexDirection: 'column'/);
+  assert.match(app, /display: columnView && !(minimized|railed) \? 'flex' : 'none', flexDirection: 'column'/);
   assert.match(app, /\{\(columnOpen \|\| exiting\) && \(/, 'the column stays mounted while hidden');
   const store = read('src/renderer/src/store/store.ts');
   assert.match(store, /function officeView\(view: FloorView\): \{ floorView\?: FloorView \} \{\n\s+if \(view === 'office' \|\| view === 'file'\) return \{\};\n\s+try \{ window\.localStorage\.setItem\(LS_FLOOR_VIEW, 'office'\); \}/);

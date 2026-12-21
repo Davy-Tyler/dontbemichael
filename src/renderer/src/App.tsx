@@ -43,8 +43,8 @@ import { watchReturningBindings } from '@/shell/releaseBindings';
 import { NEEDS_YOU_PILL_ID, columnEscAction, columnLocked, focusNeedsYouPill } from '@/shell/rightColumn';
 import { useTodayHasEvents } from '@/shell/useToday';
 import { BottomBar } from '@/shell/BottomBar';
-import { DOCK_CENTER_ID, panelCentered } from '@/shell/wideCenter';
-import { useDockCentered } from '@/hooks/useCenter';
+import { CARD_CENTER_ID, DOCK_CENTER_ID, cardStrip, panelCentered } from '@/shell/wideCenter';
+import { useCardCentered, useDockCentered } from '@/hooks/useCenter';
 import { PANEL_MOVE_EVENT, PANEL_MOVE_MS } from '@/shell/Dialog';
 import { afterLeave } from '@/store/leaveGuard';
 
@@ -334,12 +334,21 @@ export function App() {
   // Minimized (docs/designs/needs-you-minimize.md): the column stays mounted but
   // hidden, and a slim rail with the count takes its place, so the office or
   // the tab gets nearly the whole width. Never while a panel is wide (E4).
+  // A long Needs you card open wide (needs-you-card-wide.md): it takes the
+  // center beside the live column; with too little room beside the column it
+  // folds to its strip for the while (6A), never the owner's minimize.
+  const cardWide = useCardCentered();
+  const cardStripOn = cardWide && cardStrip(vpWidth, sidebarWidth);
   const minimized = columnMinimized && !wide;
-  const columnFull = columnShown && !minimized;
-  const columnW = minimized ? RAIL_W : sidebarWidth;
+  // The strip shows for the owner's minimize, or while a wide card needs the room (6A).
+  const railed = minimized || cardStripOn;
+  const columnFull = columnShown && !railed;
+  const columnW = railed ? RAIL_W : sidebarWidth;
   // While wide the office and the bottom bar are out of reach (WD13). The
   // wide 1:1 leaves the right column live beside it (owner, 2026-10-17).
   useEffect(() => { stageRef.current?.toggleAttribute('inert', wide || dockWide); }, [wide, dockWide]);
+  // A wide Needs you card puts the office out of reach the same way.
+  useEffect(() => { if (cardWide && !wide && !dockWide) stageRef.current?.toggleAttribute('inert', true); }, [cardWide, wide, dockWide]);
   // The floor and the right column wait while the office opens at launch
   // (owner, 2026-10-30). The floor alone, not stageRef: the Clocking in card
   // lives beside it there, and inert would hide it from a screen reader. Top
@@ -411,7 +420,8 @@ export function App() {
       if (!target || columnRef.current?.contains(target)) return;
       // The minimized rail opens the column again (needs-you-minimize.md).
       // The next event chip opens the column on the Today card: never a close first.
-      if (target.closest(`#${NEEDS_YOU_PILL_ID}, .cth-splitter, [data-needs-you-rail], [data-today-chip]`)) return;
+      // A wide card that left the board (2A) is still the owner's: a click in it is not outside.
+      if (target.closest(`#${NEEDS_YOU_PILL_ID}, #${CARD_CENTER_ID}, .cth-splitter, [data-needs-you-rail], [data-today-chip]`)) return;
       useStore.getState().setRightColumn('closed');
     };
     window.addEventListener('pointerdown', onDown, true);
@@ -619,7 +629,7 @@ export function App() {
             className={columnOpen ? 'cth-col-in' : 'cth-col-out'}
             style={{
               width: wide ? 'auto' : sidebarWidth, flexShrink: 0, minHeight: 0, zIndex: wide ? 200 : 60,
-              display: columnView && !minimized ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden',
+              display: columnView && !railed ? 'flex' : 'none', flexDirection: 'column', overflow: 'hidden',
               ...(wide
                 // 10% of the window in from each side, under the top bar (WD2).
                 ? { position: 'absolute', top: 12, bottom: 12, left: '10%', right: '10%', margin: 0 }
@@ -640,13 +650,16 @@ export function App() {
             )}
           </div>
         )}
-        {columnShown && minimized && <NeedsYouRail />}
+        {columnShown && railed && <NeedsYouRail />}
         {/* While wide: the office dims under the top bar, so the coral pill
             stays bright, and a click on it does nothing (WD4, WD8); the
             column's slot stays, so the office keeps its size (eng 2). */}
         {(wide || dockWide) && <div aria-hidden className="cth-wide-scrim" style={{ position: 'absolute', inset: 0, zIndex: 190, background: 'var(--cth-backdrop)',
           // The wide 1:1 dims the office only; the column (and its splitter) stay bright.
           ...(dockWide && columnShown ? { insetInlineEnd: columnW + 16 } : {}) }} />}
+        {/* A wide Needs you card dims the office the same way (needs-you-card-wide.md). */}
+        {cardWide && !wide && !dockWide && <div aria-hidden className="cth-wide-scrim" style={{ position: 'absolute', inset: 0, zIndex: 190, background: 'var(--cth-backdrop)',
+          ...(columnShown ? { insetInlineEnd: columnW + 16 } : {}) }} />}
         {/* The wide 1:1 is drawn here, outside the stage that goes inert
             (eng review R1, D14): the wide panel's frame, or with the right
             column open the office's width beside it, never over Needs you
@@ -657,6 +670,15 @@ export function App() {
           ...(columnShown ? { insetInlineStart: 24, insetInlineEnd: columnW + 28 } : { insetInlineStart: '10%', insetInlineEnd: '10%' }),
           display: dockWide ? 'flex' : 'none', flexDirection: 'column', pointerEvents: 'none'
         }} />
+        {/* A long Needs you card open wide is drawn here (needs-you-card-wide.md,
+            E1): the wide 1:1's frame beside the column, or the wide panel's
+            when the column is its strip (6A). Its node moves in and out. */}
+        <div id={CARD_CENTER_ID} style={{
+          position: 'absolute', top: 12, bottom: 12, zIndex: 200,
+          ...(columnShown && !cardStripOn ? { insetInlineStart: 24, insetInlineEnd: columnW + 28 } : { insetInlineStart: '10%', insetInlineEnd: cardStripOn ? `max(10%, ${columnW + 28}px)` : '10%' }),
+          display: cardWide ? 'flex' : 'none', flexDirection: 'column', pointerEvents: 'none'
+        }} />
+        <WideCardNote />
         {wide && <div aria-hidden style={{ width: sidebarWidth + 6, flexShrink: 0 }} />}
       </div>
 
@@ -665,7 +687,7 @@ export function App() {
       {tourIsOn && (
         <FirstDayTour
           hasTeam={(config.businessTeam?.length ?? 0) > 0 || !!config.research?.on}
-          paused={floorView !== 'office' || wide || dockWide || settingsOpen || addAgentOpen || !!addBusiness || closingOpen || launchLock}
+          paused={floorView !== 'office' || wide || dockWide || cardWide || settingsOpen || addAgentOpen || !!addBusiness || closingOpen || launchLock}
         />
       )}
       {addAgentOpen && (
@@ -689,4 +711,11 @@ export function App() {
       <TaskDetailOverlay />
     </div>
   );
+}
+
+/** Why a wide card closed by itself (needs-you-card-wide.md, 2A): it left the
+ *  board with nothing typed in it. Polite, and read once per line. */
+function WideCardNote() {
+  const note = useStore((s) => s.wideCardNote);
+  return <div role="status" aria-live="polite" className="cth-sr-only">{note?.text ?? ''}</div>;
 }

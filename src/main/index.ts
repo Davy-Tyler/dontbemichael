@@ -7809,6 +7809,14 @@ ipcMain.handle('scheduleRequests:decide', (_evt, id: unknown, approve: unknown):
 // ─── IPC: Send on approval (an agent proposed an email, the owner decides) ───
 // A member no longer on the team has no card on Ask me: nobody would send it.
 ipcMain.handle('mailProposals:list', () => mailApprovals.waiting().filter((p) => memberPresent(p.agentId)));
+/** Where one email card went once it left the list, so a card open wide can
+ *  say why (needs-you-card-wide.md, 2A, eng review E3): its state, or null
+ *  when it is gone or its member left the team. Read only. */
+ipcMain.handle('mailProposals:state', (_evt, id: unknown) => {
+  if (typeof id !== 'string') return null;
+  const p = mailApprovals.get(id);
+  return p && memberPresent(p.agentId) ? p.state : null;
+});
 ipcMain.handle('mailProposals:decide', (_evt, id: unknown, decision: unknown, edit: unknown, note: unknown, standing: unknown) => {
   if (typeof id !== 'string' || (decision !== 'approve' && decision !== 'changes' && decision !== 'decline')) return { ok: false, error: 'invalid' };
   const e = (edit && typeof edit === 'object' ? edit : {}) as { subject?: unknown; body?: unknown; files?: unknown; people?: unknown };

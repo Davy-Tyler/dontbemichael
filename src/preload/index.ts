@@ -1492,6 +1492,8 @@ const api = {
     return () => ipcRenderer.removeListener('githubHeld:updated', listener);
   },
   listMailProposals: (): Promise<MailProposal[]> => ipcRenderer.invoke('mailProposals:list'),
+  /** One email card's state now, or null when gone (needs-you-card-wide.md, 2A). */
+  mailProposalState: (id: string): Promise<string | null> => ipcRenderer.invoke('mailProposals:state', id),
   decideMailProposal: (id: string, decision: ProposalDecision, edit: { subject?: string; body?: string; files?: number[]; people?: number[] }, note?: string, standing?: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('mailProposals:decide', id, decision, edit, note, standing),
   /** One file on an email card, opened in its own app from the copy the app kept (agent-attach-files.md). */

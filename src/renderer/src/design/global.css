@@ -431,6 +431,8 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* The wide 1:1 (design review 2026-10-17): text at t-read 14 / 22 (5A);
    tables as wide as their columns need, up to the bubble, 24 px apart (4A). */
 .cth-dock-wide .cth-dock-reply { font-size: 14px; line-height: 22px; }
+/* A long Needs you card open wide reads at t-read too (needs-you-card-wide.md, M2). */
+.cth-askme-wide input.cth-input, .cth-askme-wide textarea.cth-input { font-size: 14px !important; line-height: 22px !important; }
 .cth-dock-wide .cth-dock-reply .cth-md-card table { width: auto; }
 .cth-dock-wide .cth-dock-reply .cth-md-card th, .cth-dock-wide .cth-dock-reply .cth-md-card td {
   font-size: 14px; padding-block: 6px; padding-inline: 24px 0;

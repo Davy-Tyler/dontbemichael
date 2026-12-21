@@ -46,7 +46,10 @@ import { foundationDepartment, hiddenKeys, departmentsOnBoard, memberDepartment,
 import { AskMeDepartmentRow } from './AskMeDepartmentRow';
 import { attachmentsFromPaste, type PastedFile } from './pasteAttachments';
 import { withAttachments } from '@shared/ownerRequests';
-import type { FoldControl } from './AskCardFold';
+import { WideMeta, foldActionsStyle, foldCardStyle, type FoldControl, type FoldWide } from './AskCardFold';
+import { WideButton } from '@/shell/PanelChrome';
+import { WideGone, WideSlot } from '@/shell/wideCard';
+import { cardCentered, longCard } from '@/shell/wideCenter';
 
 /**
  * ASK ME — first-class human feedback through the task system.
@@ -281,10 +284,42 @@ export function AskMeTab() {
   const cardsSig = cards.map((c) => `${c.key}=${c.dept ?? ''}`).join('|');
   const [filter, setFilter] = useState<FilterState | null>(null);
   const picked = filter?.picked ?? null;
+  // A card open wide (needs-you-card-wide.md): the department filter never hides it.
+  const wideKey = useStore((s) => s.wideCard?.key ?? null);
+  const wideOnKey = useStore((s) => (cardCentered(s) ? s.wideCard?.key ?? null : null));
   const hidden = hiddenKeys(cards, picked);
+  if (wideKey) hidden.delete(wideKey);
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
   const hiddenOf = (prefix: string): Set<string> => new Set([...hidden].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
+  // A Report card open wide that left the board (2A): kept from its last copy
+  // while the owner's reply is in it, with a line saying why; closed, with the
+  // line read out, when nothing was typed. Email cards keep their own copy
+  // (MailProposalCards); a Work style update leaves only by the owner's choice.
+  const keptRows = useRef(new Map<string, AskRow>());
+  for (const r of waiting) if (isReport(r.ask)) keptRows.current.set(r.key, r);
+  for (const k of [...keptRows.current.keys()]) if (k !== wideKey && !waiting.some((r) => r.key === k)) keptRows.current.delete(k);
+  const goneRow = wideKey && !waiting.some((r) => r.key === wideKey) ? keptRows.current.get(wideKey) : undefined;
+  const goneEdited = !!goneRow && (!!(drafts[goneRow.key] ?? '').trim() || (answerFiles[goneRow.key]?.length ?? 0) > 0);
+  const goneWords = goneRow
+    ? (isAnswered(tasks.find((x) => x.id === goneRow.task.id)?.humanQA?.[goneRow.index])
+      ? translate('askMe.wideGoneAnswered', { godName })
+      : translate('askMe.wideGoneTook', { name: nameFor(assigneeOf(goneRow.task)) ?? godName }))
+    : '';
+  const shownRows = goneRow && goneEdited ? [...waiting, goneRow] : waiting;
+  useEffect(() => {
+    if (!wideKey || wideKey.startsWith('mail:')) return;
+    const st = useStore.getState();
+    if (goneRow) { if (!goneEdited) { st.setWideCard(null); st.setWideCardNote(goneWords); } return; }
+    if (!cards.some((c) => c.key === wideKey)) st.setWideCard(null);
+    // The board's own lists decide; the words are read for the note only.
+  }, [wideKey, !!goneRow, goneEdited, cardsSig]);
+  /** Open wide, or back to the side by the owner's hand (M7). Going wide opens
+   *  the card on the board too, so it comes back open. */
+  const wideFor = (key: string): FoldWide => {
+    const on = wideOnKey === key;
+    return { key, on, toggle: () => { if (on) useStore.getState().setWideCard(null, { back: true }); else { setOpenId(key); useStore.getState().setWideCard(key); } } };
+  };
   const shownCount = Math.max(0, needsCount - hidden.size);
   const deptCounts: Partial<Record<OfficeDepartment, number>> = {};
   for (const c of cards) if (c.dept) deptCounts[c.dept] = (deptCounts[c.dept] ?? 0) + 1;
@@ -338,7 +373,14 @@ export function AskMeTab() {
   };
   const foldFor = (prefix: string) => (id: string): FoldControl => {
     const key = `${prefix}${id}`;
-    return { open: openKey === key, toggle: () => setOpenId(openKey === key ? null : key), pin: () => setOpenId(key) };
+    const on = wideOnKey === key;
+    return {
+      open: openKey === key || on,
+      // Wide, the header does not fold the card.
+      toggle: () => { if (!on) setOpenId(openKey === key ? null : key); },
+      pin: () => setOpenId(key),
+      ...(longCard(prefix) ? { wide: wideFor(key) } : {})
+    };
   };
   // The whole board, whatever is picked: All clear and the answered list read it.
   const boardEmpty = !engineCard && !updateWaiting && !caseShown && !silentShown && !cliShown && waiting.length === 0 && scheduleRequests.length === 0 && researchKept.length === 0 && offers.length === 0 && proposals.length === 0 && githubHeld.length === 0 && calendarHeld.length === 0;
@@ -444,6 +486,8 @@ export function AskMeTab() {
           ...(m.requires_reply !== undefined ? { requires_reply: m.requires_reply } : {})
         }, 'human');
       }
+      // Answered: a wide card goes back with no fuss (M6).
+      if (useStore.getState().wideCard?.key === row.key) useStore.getState().setWideCard(null);
       setAnswerDraft(row.key, '');
       setAnswerPick(row.key, {});
       setAnswerFiles(row.key, []);
@@ -535,7 +579,7 @@ export function AskMeTab() {
           still waiting). Then one tip from Michael from this office. */}
       {boardEmpty && <AnswersSent answers={answeredHere} godName={godName} />}
       {showAllClear && <AllClearTipCard godName={godName} />}
-      {waiting.map((row) => {
+      {shownRows.map((row) => {
         const { task: t, ask: open } = row;
         const foundationId = foundationAsk(open);
         const isHidden = hidden.has(row.key);
@@ -626,16 +670,22 @@ export function AskMeTab() {
         // The newest is open by default, and after the open card is answered
         // (it leaves the list) the newest opens again.
         // One open card for the whole board (openKey above).
-        const expanded = openKey === row.key;
-        const toggle = () => setOpenId(expanded ? null : row.key);
+        // A Report card opens wide (needs-you-card-wide.md, 1A); one that
+        // left the board while wide shows why, its reply kept (2A).
+        const rowWide = isReport(open) && longCard('', true) ? wideFor(row.key) : undefined;
+        const wideOn = !!rowWide?.on;
+        const rowGone = goneRow?.key === row.key;
+        const expanded = openKey === row.key || wideOn;
+        const toggle = () => { if (!wideOn) setOpenId(expanded ? null : row.key); };
         const ago = askedAgo(open.askedAt, Date.now(), i18n.language, translate('askMe.justNow'));
         return (
           // Design v2 (DESIGN.md 7.8; owner, 2026-09-30): folded cards read as a
           // list (title, who, when, the ask in a line or two); one opens to the
           // full question, a one row reply and what it holds up.
-          <section key={row.key} data-askme-id={t.id} data-askme-hidden={isHidden || undefined} aria-label={dept ? `${rowLabel(row)}, ${deptName(dept)}` : rowLabel(row)}
-            style={{ ...(expanded ? cardOpen : card), ...(isHidden ? { display: 'none' } : {}) }}
-            className={expanded ? 'cth-askme-card is-open' : 'cth-askme-card'}
+          <WideSlot key={row.key} wide={rowWide} title={askTitle(t.title)} pin={() => setOpenId(row.key)}>
+          <section data-askme-id={t.id} data-askme-hidden={isHidden || undefined} aria-label={dept ? `${rowLabel(row)}, ${deptName(dept)}` : rowLabel(row)}
+            style={wideOn ? foldCardStyle(true, false, true) : { ...(expanded ? cardOpen : card), ...(isHidden ? { display: 'none' } : {}) }}
+            className={wideOn ? 'cth-askme-card is-open cth-askme-wide' : expanded ? 'cth-askme-card is-open' : 'cth-askme-card'}
             // Files dropped on the card go with the answer (ask-me-answer-box.md).
             onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
             onDrop={(e) => {
@@ -645,8 +695,10 @@ export function AskMeTab() {
               addFiles(row.key, dropped);
               setOpenId(row.key);
             }}>
-            {/* The header folds and unfolds the card. */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+            {/* The header folds and unfolds the card; wide, it is pinned at the top. */}
+            <div style={wideOn
+              ? { position: 'sticky', top: 0, zIndex: 1, display: 'flex', alignItems: 'center', gap: 8, padding: '14px 0 12px', background: 'var(--cth-card)', boxShadow: '0 1px 0 var(--cth-line)' }
+              : { display: 'flex', alignItems: 'flex-start', gap: 8 }}>
               <div
                 role="button"
                 tabIndex={0}
@@ -656,10 +708,11 @@ export function AskMeTab() {
                 className="cth-askme-head"
                 style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
               >
-                <div className="cth-askme-title" style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, lineHeight: '18px', letterSpacing: '-0.01em', color: 'var(--cth-ink)' }}>
+                <div className="cth-askme-title" style={{ fontFamily: 'var(--cth-font-ui)', fontSize: wideOn ? 14 : 13, fontWeight: 600, lineHeight: wideOn ? '20px' : '18px', letterSpacing: '-0.01em', color: 'var(--cth-ink)' }}>
                   {askTitle(t.title)}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 6, flexWrap: 'wrap' }}>
+                  {wideOn && !who && <WideMeta who={godName} at={typeof open.askedAt === 'string' ? open.askedAt : undefined} />}
                   {who && (
                     <span style={chipLook(fam)} title={dept ? translate('askMe.personDept', { name: who, dept: deptName(dept) }) : undefined}>
                       <AgentAvatar id={assigneeOf(t)} name={who} size={16} />
@@ -681,7 +734,8 @@ export function AskMeTab() {
               </div>
               {/* An ask is cleared by answering it, never dismissed (owner,
                   2026-10-01). The chevron shows the card folds and opens. */}
-              <div style={{ flexShrink: 0, marginTop: -3, marginInlineEnd: -5 }}>
+              {wideOn && rowWide ? <WideButton size={28} on onToggle={rowWide.toggle} /> : (
+              <div style={{ flexShrink: 0, marginTop: -3, marginInlineEnd: -5, display: 'flex', alignItems: 'center' }}>
                 {/* Folded or open, at a glance: a chevron that turns as the card opens. */}
                 <span
                   aria-hidden="true"
@@ -694,11 +748,13 @@ export function AskMeTab() {
                     <path d="M6 9l6 6 6-6" />
                   </svg>
                 </span>
+                {rowWide && <WideButton size={24} on={false} onToggle={rowWide.toggle} />}
               </div>
+              )}
             </div>
-            {expanded && <>
+            {expanded && <div style={wideOn ? { width: '100%', maxWidth: 720, alignSelf: 'center', flex: '1 0 auto', display: 'flex', flexDirection: 'column', paddingTop: 6 } : { display: 'contents' }}>
             {/* The question, as markdown: Michael writes lists, emphasis and code. */}
-            <div className="cth-askme-q" style={{ margin: '10px 0 12px', fontSize: 12.5, lineHeight: '18px', color: 'var(--cth-ink)' }}>
+            <div className="cth-askme-q" style={{ margin: '10px 0 12px', fontSize: wideOn ? 14 : 12.5, lineHeight: wideOn ? '22px' : '18px', color: 'var(--cth-ink)' }}>
               {/* Files the question names are chips that open them (docs/designs/open-file-tab.md). */}
               <FileText source={open.q} who={{ raisedBy: open.raisedBy, assignee: typeof t.assignee === 'string' ? t.assignee : undefined }} />
             </div>
@@ -722,6 +778,8 @@ export function AskMeTab() {
                 who={{ raisedBy: open.raisedBy, assignee: typeof t.assignee === 'string' ? t.assignee : undefined }}
               />
             )}
+            {/* A row that left the board keeps its reply; its buttons go off (2A). */}
+            <fieldset disabled={rowGone} style={{ display: 'contents', border: 0, margin: 0, padding: 0, minWidth: 0 }}>
             {shape.kind !== 'plain' ? <>
             {/* With options or questions (A1): the box full width, then Reply on
                 its own row, so picking never reads as sending. A picked option's
@@ -759,8 +817,8 @@ export function AskMeTab() {
               </PixelButton>
             </div>
             </> : (
-            /* One row: the answer, and Reply. */
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+            /* One row: the answer, and Reply; wide, pinned to the bottom (M3). */
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, ...(wideOn ? { ...foldActionsStyle(true), order: 99 } : {}) }}>
               <GrowingTextarea
                 className="cth-input"
                 value={draft}
@@ -781,7 +839,7 @@ export function AskMeTab() {
               {/* A report is cleared with Got it; nothing goes to Michael (14A). */}
               {isReport(open) && (
                 <PixelButton variant="secondary" size="sm" disabled={sending === row.key} style={{ height: 34, flexShrink: 0 }}
-                  onClick={() => { void window.cth.ackReport(t.id, row.index).then(() => refreshNeedsYou()); }}>
+                  onClick={() => { if (useStore.getState().wideCard?.key === row.key) useStore.getState().setWideCard(null); void window.cth.ackReport(t.id, row.index).then(() => refreshNeedsYou()); }}>
                   {translate('askMe.gotIt')}
                 </PixelButton>
               )}
@@ -795,6 +853,7 @@ export function AskMeTab() {
               </PixelButton>
             </div>
             )}
+            </fieldset>
             {shape.kind === 'plain' && <AttachedFiles files={files} onRemove={(path) => setAnswerFiles(row.key, files.filter((f) => f.path !== path))} />}
             {/* A notice (a report with a kind) can teach its member to stop
                 filing that kind (owner-items-reach-ask-me.md D2). */}
@@ -809,6 +868,7 @@ export function AskMeTab() {
             {failed === row.key && (
               <div role="alert" style={{ marginTop: 6, fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>{translate('askMe.mailFailed')}</div>
             )}
+            {rowGone && <div style={{ marginTop: 6 }}><WideGone line={goneWords} copy={() => draft} /></div>}
             {filesFailed?.key === row.key && (
               <div role="alert" style={{ marginTop: 6, fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>
                 {translate('askMe.filesNotCopied', { files: filesFailed.names.join(', ') })}
@@ -859,8 +919,9 @@ export function AskMeTab() {
               )}
             </div>
             )}
-            </>}
+            </div>}
           </section>
+          </WideSlot>
         );
       })}
       {/* A report, after the questions like every Report card (DESIGN.md 7.8). */}

@@ -6,7 +6,8 @@ import { fieldLabel } from './fieldText';
 import { useStore, type Agent } from '@/store/store';
 import { AgentAvatar } from './AgentAvatar';
 import type { MemberLook } from './askMeFilter';
-import { ALWAYS_OPEN, FoldBody, FoldHeader, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { ALWAYS_OPEN, FoldBody, FoldHeader, WideMeta, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { WideSlot } from '@/shell/wideCard';
 import { splitAgentRole } from '@shared/agentRole';
 import { jobBase } from '@shared/jobChange';
 import { lineChanges, noLineChanges, roleLabel, roleLineChange, sentenceParts, sentences, updateCardFacts, wordDiff, type WordPart } from '@shared/workStyleText';
@@ -101,18 +102,22 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
         const run = runs[id] ?? 0;
         const from = agent ? jobBase(agent) : '';
         const headline = dutyHeadline(offer.duties ?? []) || t(offer.whyKey);
+        // Open wide (needs-you-card-wide.md): the same card, in the reading layout.
+        const wide = !!f.wide?.on;
         const keepMine = <PixelButton variant="secondary" size="sm" disabled={busy === id} onClick={() => void keep(offer)}>{t('askMe.workStyleKeep')}</PixelButton>;
         return (
-          <section key={id} data-work-style-offer data-askme-hidden={hide || undefined}
+          <WideSlot key={id} wide={f.wide} title={t('jobChange.packTitle', { name })} pin={f.pin}>
+          <section data-work-style-offer data-askme-hidden={hide || undefined}
             aria-label={lk ? `${t('jobChange.packTitle', { name })}, ${lk.dept}` : t('jobChange.packTitle', { name })}
-            className={foldCardClass(f.open)} style={foldCardStyle(f.open, hide)}>
-            <FoldHeader open={f.open} toggle={f.toggle} summary={headline} title={
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, lineHeight: '17px', color: 'var(--cth-ink)' }}>
-                <AgentAvatar id={offer.agentId} name={name} size={17} />
+            className={foldCardClass(f.open, wide)} style={foldCardStyle(f.open, hide, wide)}>
+            <FoldHeader open={f.open} toggle={f.toggle} wide={f.wide} summary={headline} title={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: wide ? 14 : 12.5, fontWeight: 600, lineHeight: wide ? '20px' : '17px', color: 'var(--cth-ink)' }}>
+                <AgentAvatar id={offer.agentId} name={name} size={wide ? 20 : 17} />
                 {t('jobChange.packTitle', { name })}
+                {wide && <WideMeta who={name} dept={lk?.dept} />}
               </div>
             } />
-            <FoldBody open={f.open} pin={f.pin}>
+            <FoldBody open={f.open} pin={f.pin} wide={wide}>
             {failed === id && (
               <div role="alert" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>{t('schedulesSection.saveFailed')}</div>
             )}
@@ -151,6 +156,7 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
             )}
             </FoldBody>
           </section>
+          </WideSlot>
         );
       })}
     </>

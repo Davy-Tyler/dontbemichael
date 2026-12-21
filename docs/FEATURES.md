@@ -67,6 +67,10 @@ moving, and brings you only the decisions that need you.
   and Michael fixes any card that doesn't. A card that points to a file is a short summary: the
   result in bold, at most three figures, one to a line, what needs you, then the file. Amounts
   read as plain text.
+- A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in
+  the middle of the window, beside the rest of Needs you, so you can read and edit it at full size.
+  Back to the side, Esc or the row where it was brings it back; if it is taken back meanwhile, your
+  edits stay on screen to copy.
 - Speak instead of typing: the mic button in Talk to Michael opens your Mac's own Dictation in the
   box (Windows shows the Win+H shortcut for its voice typing). The app never uses the microphone
   itself.
