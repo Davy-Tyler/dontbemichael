@@ -91,6 +91,11 @@ test('the card moves as one DOM node, so typed edits survive both ways (E1)', ()
   assert.match(src, /createPortal\(<div onKeyDown=\{onKey\}[^]*?, node\)/, 'always portaled into that node');
   assert.match(src, /document\.getElementById\(CARD_CENTER_ID\) : holderRef\.current/, 'the node moves between the center and the card\'s place');
   assert.match(src, /prefers-reduced-motion: reduce/, 'no motion when reduced');
+  // Removed in the layout phase, before the move puts it back: a passive
+  // cleanup ran after a re-run move and left the card drawn nowhere (seen
+  // live after a hot reload, 2026-12-21).
+  assert.match(src, /useLayoutEffect\(\(\) => \(\) => node\.remove\(\), \[node\]\);\s*useLayoutEffect\(\(\) => \{\s*const host = wide\.on/, 'taken out in the same phase, just before the move');
+  assert.doesNotMatch(src, /useEffect\(\(\) => \(\) => node\.remove\(\)/, 'never in a later passive cleanup');
 });
 
 test('Esc in a wide card lets go of a field with text first, then sends it back (E6)', () => {

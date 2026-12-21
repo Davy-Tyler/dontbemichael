@@ -48,6 +48,9 @@ function WideSlotOn({ wide, title, pin, children }: { wide: FoldWide; title: str
   const pinRef = useRef(pin);
   pinRef.current = pin;
 
+  // Taken out in the same phase that puts it in: a cleanup run later (an
+  // effect re-run by a hot reload, say) would leave the card nowhere.
+  useLayoutEffect(() => () => node.remove(), [node]);
   useLayoutEffect(() => {
     const host = wide.on ? document.getElementById(CARD_CENTER_ID) : holderRef.current;
     if (!host || node.parentNode === host) return;
@@ -104,7 +107,6 @@ function WideSlotOn({ wide, title, pin, children }: { wide: FoldWide; title: str
     if (wide.on && row) row.animate([{ height: `${first.height}px` }, { height: `${row.offsetHeight}px` }], { duration: MOVE_MS, easing: EASE });
   }, [wide.on, wide.key, node, t, title]);
 
-  useEffect(() => () => node.remove(), [node]);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>): void => {
     if (!wide.on || e.key !== 'Escape' || e.defaultPrevented || isComposingKey(e)) return;
