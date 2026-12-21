@@ -207,10 +207,14 @@ test('#837: a failed background call reports how Claude was started and which co
   const runner = read('src/main/hiddenClaude.ts');
   assert.match(runner, /if \(!r\.ok\) \{\s*const missing = r\.exitCause === 'command-not-found' \? missingCommand\(tail\) : null;\s*r = \{ \.\.\.r, exitContext: \{ launch, \.\.\.\(missing \? \{ missing \} : \{\}\) \} \};\s*\}\s*tail = '';/, 'read before the tail is cleared');
   const sites = {
-    'src/main/fileFitCheck.ts': 1, 'src/main/hireCheck.ts': 1, 'src/main/runCompare.ts': 1, 'src/main/standingCheck.ts': 1, 'src/main/workStyleConvert.ts': 2
+    'src/main/fileFitCheck.ts': 1, 'src/main/standingCheck.ts': 1, 'src/main/workStyleConvert.ts': 2
   };
   for (const [file, n] of Object.entries(sites)) {
     assert.equal((read(file).match(/\.\.\.hiddenFailLog\(result\) \}\);/g) ?? []).length, n, file);
+  }
+  // The JSON checks carry it beside how the reply was laid out (issue 863).
+  for (const file of ['src/main/hireCheck.ts', 'src/main/runCompare.ts', 'src/main/replyCheck.ts']) {
+    assert.match(read(file), /const failed = hiddenFailLog\(result\);\s*const context = (result\.ok|read) \? \{ \.\.\.\(failed\.context \?\? \{\}\), reply: replyShape\(result\.text \?\? ''\) \} : failed\.context;/, file);
   }
   // The job rewrite's log carries it beside how the reply was laid out (2026-12-17).
   assert.match(read('src/main/workStyleConvert.ts'), /const failed = hiddenFailLog\(result\);\s*const shape = result\.ok \? replyShape\(result\.text \?\? ''\) : null;\s*const context = shape \? \{ \.\.\.\(failed\.context \?\? \{\}\), reply: shape \} : failed\.context;/);

@@ -25,6 +25,7 @@ import { INSTRUCTIONS_MODEL } from './workStyleConvert';
 import { inClaudeProjects } from './transcript';
 import { openNoFollowAsync } from './noFollow';
 import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
+import { replyShape } from '../shared/jsonReply';
 
 export interface WentWrongRequest {
   runId: number;
@@ -44,8 +45,9 @@ export interface RunCompareDeps {
   /** A member's session files, as the private session record has them. */
   transcriptsOf: (agentId: string) => string[];
   projectsRoot: () => string;
-  /** The one comparison call (isolated, no tools; index.ts sets it up). */
-  runModel: (prompt: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  /** The one comparison call (isolated, no tools; index.ts sets it up).
+   *  `ready` says when a text is the whole answer (issue 863). */
+  runModel: (prompt: string, ready?: (text: string) => boolean) => Promise<{ ok: boolean; text?: string; error?: string }>;
   memberName: (agentId: string) => string;
   mission: (missionId: string) => { label: string; focus?: string } | null;
   /** A held suggestion: Michael is told, as a note from the app. */
@@ -228,10 +230,13 @@ export class RunCompare {
       good: { when: new Date(good.start).toISOString(), text: goodText },
       bad: { when: new Date(bad.start).toISOString(), text: badText }
     });
-    const result = await this.d.runModel(prompt);
+    const result = await this.d.runModel(prompt, (text) => parseCompare(extractJson(text)) !== null);
     const parsed = result.ok && result.text ? parseCompare(extractJson(result.text)) : null;
     if (!parsed) {
-      this.d.log?.({ kind: 'run-compare-failed', runId: bad.id, reason: result.ok ? 'unreadable' : hiddenFailReason(result), ...hiddenFailLog(result) });
+      // ...and how the answer was laid out, when one came back (issue 863).
+      const failed = hiddenFailLog(result);
+      const context = result.ok ? { ...(failed.context ?? {}), reply: replyShape(result.text ?? '') } : failed.context;
+      this.d.log?.({ kind: 'run-compare-failed', runId: bad.id, reason: result.ok ? 'unreadable' : hiddenFailReason(result), ...(context ? { context } : {}) });
       return { ...base, state: 'failed', goodRunId: good.id };
     }
     if (!parsed.change) return { ...base, state: 'none', reason: 'no-difference', goodRunId: good.id, why: parsed.why };

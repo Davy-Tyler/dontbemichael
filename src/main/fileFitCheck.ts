@@ -35,6 +35,11 @@ export function fileFitCheck(deps: { cwd: () => string; command: () => string; m
         thinking: false,
         env: deps.env?.(),
         timeoutMs: TIMEOUT_MS,
+        // Taken early only once it reads as the answer: Claude can write a
+        // sentence as its own block first, and the first block was read as the
+        // whole answer (issue 863). Otherwise the quiet screen after the turn
+        // takes the last text.
+        answerReady: (text) => parseFileFit(text) !== null,
         // The file may be private (the financial statement picked by mistake):
         // nothing of it stays in a transcript after the check.
         dropTranscript: true,

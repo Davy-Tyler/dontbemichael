@@ -19,6 +19,7 @@ import {
   type JobProfile
 } from '../shared/hireTemplates';
 import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
+import { replyShape } from '../shared/jsonReply';
 
 const CHECK_MODEL = 'claude-haiku-4-5';
 const CHECK_TIMEOUT_MS = 60_000;
@@ -93,7 +94,12 @@ export async function checkDistinct(job: JobProfile, teamIn: JobProfile[], deps:
       settingsJson: JSON.stringify({ disableAllHooks: true }),
       env: deps.env,
       timeoutMs: CHECK_TIMEOUT_MS,
-      signal: deps.signal
+      signal: deps.signal,
+      // Taken early only once it reads as the answer: Claude can write a
+      // sentence as its own block first, and the first block was read as the
+      // whole answer (issue 863). Otherwise the quiet screen after the turn
+      // takes the last text.
+      answerReady: (text) => 'verdict' in readDistinctAnswer(text, team.map((m) => m.name))
     });
     // Stopped because the owner picked another job: nobody reads this answer.
     if (!result.ok && result.error === 'cancelled') return rulesVerdict(job, team);
@@ -106,7 +112,10 @@ export async function checkDistinct(job: JobProfile, teamIn: JobProfile[], deps:
       return { ...verdict, distinct: overlapsWith.length === 0, overlapsWith };
     }
     // Which check failed, as a fixed word the failure report can carry (issue 677).
-    deps.log?.({ kind: 'hire-check-fallback', reason: !result.ok ? hiddenFailReason(result) : read && 'fail' in read ? `no verdict: ${read.fail}` : 'empty', ...hiddenFailLog(result) });
+    // ...and how the answer was laid out, when one came back (issue 863).
+    const failed = hiddenFailLog(result);
+    const context = result.ok ? { ...(failed.context ?? {}), reply: replyShape(result.text ?? '') } : failed.context;
+    deps.log?.({ kind: 'hire-check-fallback', reason: !result.ok ? hiddenFailReason(result) : read && 'fail' in read ? `no verdict: ${read.fail}` : 'empty', ...(context ? { context } : {}) });
   } catch (e) {
     deps.log?.({ kind: 'hire-check-fallback', reason: String(e).slice(0, 200) });
   }
