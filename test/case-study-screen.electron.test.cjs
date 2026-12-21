@@ -57,7 +57,7 @@ test('the case study screen shows the page and mailboxes under StrictMode, and n
     assert.match(state.text, /Why get featured/);
     assert.match(state.text, /Your own story page on dontbemichael\.com, next to our other customers/);
     assert.match(state.text, /Seen by thousands of Don't Be Michael users/);
-    assert.match(state.text, /Featured by GAACC, the Greater Austin Asian Chamber of Commerce/);
+    assert.match(state.text, /A chance to be featured by GAACC, the Greater Austin Asian Chamber of Commerce/);
     assert.match(state.text, /Free, and already written for you/);
     assert.match(state.text, /Sending lets us publish it on our website\. Ask any time and we take it down\./);
     assert.doesNotMatch(state.text, /will take it down if I ask/, 'no consent tick on screen');

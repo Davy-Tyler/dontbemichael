@@ -407,9 +407,9 @@ moving, and brings you only the decisions that need you.
   comes from Pulse. It opens as a tab beside your other tabs, and the page is the app's own,
   written from your office's figures for the last 30 days, with nothing to change by hand. Send it
   to us from your own mailbox as a web page with a PDF copy, or save both. The panel beside it says
-  why to get featured: your own story page on our site, a link to your website, and being featured
-  by GAACC. Pressing Send is your permission to publish; ask any time and we take it down. After a
-  month of work, Pulse invites you once.
+  why to get featured: your own story page on our site, a link to your website, and a chance to be
+  featured by GAACC. Pressing Send is your permission to publish; ask any time and we take it down.
+  After a month of work, Pulse invites you once.
 
 ### 8. Built for small business owners
 - Setup by kind of business: restaurant and food, retail, professional services, home services,

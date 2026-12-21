@@ -28,6 +28,9 @@ then a long empty space above Send and Save.
 | D3 (owner) | The audience line. Measured: 3,331 app downloads [measured: GitHub release assets, 2026-12-21]; 30 businesses in the weekly count [measured: dbm_users-2026-12-21 export] | "Seen by thousands of Don't Be Michael users" | "over 3,000 downloads"; no number | approved | Owner chose "Thousands of users", D3, 2026-12-21, after seeing that downloads are not users |
 | S1 (reviewer) | Small mechanics decided under the owner's standing rule (plan reviews decide small choices, 2026-10-27) | Reason order R1 to R7; the take down line sits under Save; `no-permission` outcome kind removed; mailto fallback no longer waits for a tick | none | approved | Standing rule; no behavior beyond A1 to A3 |
 
+D2 changed by the owner, 2026-12-21, after the build: GAACC is a possibility, not a commitment;
+reason4 now reads "A chance to be featured by GAACC, the Greater Austin Asian Chamber of Commerce".
+
 Approval readiness: PASS. Checked A1, A2, A3 against the owner's ask of 2026-12-21; D1, D2, D3 against
 the owner's answers of 2026-12-21; S1 against the standing rule of 2026-10-27. No pending rows.
 
@@ -129,7 +132,7 @@ Strings (en.json, the only locale; no dashes):
 | caseStudy.reason1 | Your own story page on dontbemichael.com, next to our other customers |
 | caseStudy.reason2 | Seen by thousands of {{app}} users |
 | caseStudy.reason3 | A link from our site to yours, which helps your search ranking |
-| caseStudy.reason4 | Featured by GAACC, the Greater Austin Asian Chamber of Commerce |
+| caseStudy.reason4 | A chance to be featured by GAACC, the Greater Austin Asian Chamber of Commerce |
 | caseStudy.reason5 | Proof your business runs on AI, with your office's real hours, emails and tasks |
 | caseStudy.reason6 | A page and PDF to share with your customers and on social media |
 | caseStudy.reason7 | Free, and already written for you |
