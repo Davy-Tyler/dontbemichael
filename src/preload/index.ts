@@ -1374,8 +1374,8 @@ const api = {
   /** Main builds the page and the PDF from its own draft (no words from the
    *  screen, case-study-tab.md D2); `openMailApp` opens the mail app after saving. */
   caseStudySavePdf: (input: CaseInput, openMailApp: boolean): Promise<CaseSaveResult> => ipcRenderer.invoke('caseStudy:savePdf', input, openMailApp),
-  /** Sends to the fixed address only; the screen names the mailbox and ticks permission. */
-  caseStudySend: (input: CaseInput, mailbox: string, permission: boolean): Promise<CaseSendOutcome> => ipcRenderer.invoke('caseStudy:send', input, mailbox, permission),
+  /** Sends to the fixed address only; the screen names the mailbox, and pressing Send is the consent. */
+  caseStudySend: (input: CaseInput, mailbox: string): Promise<CaseSendOutcome> => ipcRenderer.invoke('caseStudy:send', input, mailbox),
   caseStudyDismissInvite: (): Promise<boolean> => ipcRenderer.invoke('caseStudy:dismissInvite'),
   /** Starts preparing the case study in the background (or says where it stands). */
   caseStudyPrepare: (input: CaseInput): Promise<CasePrep> => ipcRenderer.invoke('caseStudy:prepare', input),

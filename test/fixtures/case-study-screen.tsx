@@ -36,14 +36,17 @@ const slow = <T,>(v: T, name = ''): Promise<T> => { calls.push(name); return new
       headline: frame?.contentDocument?.querySelector('.headline')?.textContent ?? null,
       mailbox: document.body.innerText.includes('ceo@x.example'),
       editableOnPage: !!frame?.contentDocument?.querySelector('[contenteditable], [data-part]'),
-      // Every control outside the page but the mailbox and the permission tick
-      // (case-study-tab.md, D2 and D3): none may change the page.
+      // Every control outside the page but the mailbox (case-study-tab.md, D2
+      // and D3): none may change the page, and no consent tick (get-featured-panel.md A1).
       controls: [...document.querySelectorAll('textarea, select, input')]
-        .filter((el) => !((el as HTMLInputElement).name === 'cs-mailbox' || (el as HTMLInputElement).type === 'checkbox')).length,
+        .filter((el) => (el as HTMLInputElement).name !== 'cs-mailbox').length,
+      text: document.body.innerText,
+      sendDisabled: [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('Send to'))?.disabled ?? null,
       buttons: [...document.querySelectorAll('button')].map((b) => b.textContent?.trim() ?? ''),
       about: frame?.contentDocument?.querySelector('.ch-before .prose')?.textContent ?? null,
       calls
     };
-  }
+  },
+  pick: () => { (document.querySelector('input[name="cs-mailbox"]') as HTMLInputElement | null)?.click(); }
 };
 createRoot(document.getElementById('root')!).render(<StrictMode><div style={{ position: 'fixed', inset: 0, display: 'flex' }}><CaseStudyScreen /></div></StrictMode>);

@@ -128,8 +128,9 @@ memory.
   office's own figures for the last 30 days, and its words can't be changed by hand, so nothing on it
   is typed in beside the counts. If you don't want it published, don't send it.
   Send goes from one of your own connected mailboxes to hello@dontbemichael.com, with the page
-  attached as a web page (HTML) and a PDF copy, and only after you tick that Don't Be Michael may publish it on its website and
-  will take it down if you ask. The email is in your Sent folder like any other.
+  attached as a web page (HTML) and a PDF copy. Pressing Send is your permission for Don't Be Michael
+  to publish it on its website; the panel and the email both say so, and that we take it down if you
+  ask. The email is in your Sent folder like any other.
 - **Your logo is read from your own website.** When you press Get featured, the app reads the home page
   of the website in your company profile and the logo image it names, once, over HTTPS, from public
   addresses only, and keeps the logo in your office's private folder. That website sees an ordinary

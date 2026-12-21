@@ -90,7 +90,7 @@ test('no measured work: no draft call, and Save and Send refuse (D19)', async ()
   const { svc, calls } = deps({ figures: () => ({ snapshot: empty, days: [] }) });
   assert.deepEqual(await svc.draft(input), { ok: false, reason: 'no-work' });
   assert.equal(calls.model, 0);
-  assert.deepEqual(await svc.send(input, 'ceo', true), { ok: false, kind: 'no-work' });
+  assert.deepEqual(await svc.send(input, 'ceo'), { ok: false, kind: 'no-work' });
   assert.equal(svc.open(input).hasWork, false);
 });
 
@@ -107,7 +107,7 @@ test('the draft runs a second time only for parts the first left out', async () 
 
 test('Send goes to our address only, logs its own kind with no member, and ends the invitation', async () => {
   const { svc, calls } = deps();
-  assert.deepEqual(await svc.send(input, 'ceo', true), { ok: true });
+  assert.deepEqual(await svc.send(input, 'ceo'), { ok: true });
   assert.equal(calls.sends[0].mailbox, 'ceo');
   assert.equal(calls.sends[0].input.to, 'hello@dontbemichael.com');
   assert.deepEqual(calls.sends[0].input.files.map((x) => [x.filename, x.contentType]), [['case-study.html', 'text/html'], ['case-study.pdf', 'application/pdf']], 'the web page to publish and its PDF copy (D28)');
@@ -123,21 +123,21 @@ test('Send goes to our address only, logs its own kind with no member, and ends 
   assert.deepEqual(logPoints([{ ...line, ts: NOW }], 0, NOW + 1, new Set(['pam'])), []);
 });
 
-test('Send refuses without the tick or from a mailbox that cannot send', async () => {
+test('Send refuses from a mailbox that cannot send; pressing Send is the consent, with no tick', async () => {
   const { svc, calls } = deps();
-  assert.deepEqual(await svc.send(input, 'ceo', false), { ok: false, kind: 'no-permission' });
-  assert.deepEqual(await svc.send(input, 'old', true), { ok: false, kind: 'no-mailbox' });
+  assert.deepEqual(await svc.send(input, 'old'), { ok: false, kind: 'no-mailbox' });
+  assert.deepEqual(await svc.send(input, 'nobody'), { ok: false, kind: 'no-mailbox' });
   assert.equal(calls.sends.length, 0);
   assert.equal(calls.invite, 0);
 });
 
 test('a timeout or an interrupted send may have gone out; a refusal shows the mailbox reason', async () => {
-  const fail = (err) => deps({ mailSend: async () => { throw err; } }).svc.send(input, 'ceo', true);
+  const fail = (err) => deps({ mailSend: async () => { throw err; } }).svc.send(input, 'ceo');
   assert.deepEqual(await fail(new MailError('timeout', 'This email may already have gone out ... tell Michael', true)), { ok: false, kind: 'maybe-sent' });
   assert.deepEqual(await fail(new MailError('refused', 'This email may already have gone out ... tell Michael', false, true)), { ok: false, kind: 'maybe-sent' });
   assert.deepEqual(await fail(new MailError('auth', 'Not sent. The password was not accepted.')), { ok: false, kind: 'failed', reason: 'The password was not accepted.' });
   const broken = deps({ makePdf: async () => ({ ok: false, reason: 'failed' }) });
-  assert.deepEqual(await broken.svc.send(input, 'ceo', true), { ok: false, kind: 'failed', reason: '' });
+  assert.deepEqual(await broken.svc.send(input, 'ceo'), { ok: false, kind: 'failed', reason: '' });
 });
 
 test('the mail app link carries our address, the subject and the permission line', () => {
@@ -187,7 +187,7 @@ test('after Send the next Get featured prepares a fresh case study', async () =>
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
   assert.equal(svc.status().state, 'ready');
-  assert.deepEqual(await svc.send(input, 'ceo', true), { ok: true });
+  assert.deepEqual(await svc.send(input, 'ceo'), { ok: true });
   assert.deepEqual(svc.status(), { state: 'idle' });
 });
 
@@ -201,8 +201,8 @@ test('the page is the app\'s own draft: the first headline choice and the drafte
   svc.prepare(input);
   await new Promise((r) => setImmediate(r));
   await new Promise((r) => setImmediate(r));
-  assert.equal(svc.send.length, 3, 'send takes the input, the mailbox and the tick: no words');
-  assert.deepEqual(await svc.send(input, 'ceo', true), { ok: true });
+  assert.equal(svc.send.length, 2, 'send takes the input and the mailbox: no words, no tick');
+  assert.deepEqual(await svc.send(input, 'ceo'), { ok: true });
   assert.match(page, /<span>Harbor Bakery handled<\/span> <span class="lock"[^>]*>1,284<\/span> <span>emails<\/span>/, 'the first headline choice, in the drafted words');
   assert.match(page, /A bakery on Don(&#39;|')t Be Michael/);
   assert.match(page, /Sorts the inbox/);
@@ -258,10 +258,26 @@ test('a case study prepared in the background waits on Ask me until it is opened
   const sent = deps();
   sent.svc.prepare(input);
   await settle();
-  assert.deepEqual(await sent.svc.send(input, 'ceo', true), { ok: true });
+  assert.deepEqual(await sent.svc.send(input, 'ceo'), { ok: true });
   assert.deepEqual(sent.svc.status(), { state: 'idle' }, 'a sent one waits for nothing');
 
   const empty = snapshot({ outcomes: [{ kind: 'email', total: 0 }, { kind: 'sent', total: 0 }, { kind: 'task', total: 0 }, { kind: 'check', total: 0 }] });
   const none = deps({ figures: () => ({ snapshot: empty, days: [] }) });
   assert.equal(none.svc.prepare(input).waiting, undefined, 'ready at once, on the screen already: no card');
+});
+
+test('the Get Featured panel: its header, seven reasons and take down line, no consent tick (get-featured-panel.md A1 to A3)', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const root = path.join(__dirname, '..');
+  const cs = JSON.parse(fs.readFileSync(path.join(root, 'src/renderer/src/i18n/locales/en.json'), 'utf8')).caseStudy;
+  assert.equal(cs.title, 'Get Featured');
+  assert.equal(cs.permission, undefined, 'no tick text left');
+  const reasons = [1, 2, 3, 4, 5, 6, 7].map((n) => cs[`reason${n}`]);
+  assert.ok(reasons.every((r) => typeof r === 'string' && r.length > 0), 'seven reasons');
+  for (const line of [cs.title, cs.whyTitle, cs.takeDown, ...reasons]) assert.doesNotMatch(line, /[\u2013\u2014]| - /, `no dashes: ${line}`);
+  const screen = fs.readFileSync(path.join(root, 'src/renderer/src/components/pulse/CaseStudyScreen.tsx'), 'utf8');
+  assert.doesNotMatch(screen, /type="checkbox"|permission/, 'no tick and nothing gated on one');
+  assert.match(screen, /caseStudySend\(input, mailbox\)/);
+  assert.match(screen, /t\('caseStudy\.takeDown'\)/);
 });

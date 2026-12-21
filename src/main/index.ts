@@ -7736,9 +7736,9 @@ ipcMain.handle('caseStudy:savePdf', async (_evt, input: unknown, openMailApp: un
   if (openMailApp === true) { const url = caseStudy.mailto(i); if (url) void shell.openExternal(url).catch(() => undefined); }
   return { ok: true, path: paths.pdf };
 });
-ipcMain.handle('caseStudy:send', (_evt, input: unknown, mailbox: unknown, permission: unknown) => {
+ipcMain.handle('caseStudy:send', (_evt, input: unknown, mailbox: unknown) => {
   const i = caseInput(input);
-  return i ? caseStudy.send(i, mailbox, permission) : { ok: false, kind: 'failed', reason: '' };
+  return i ? caseStudy.send(i, mailbox) : { ok: false, kind: 'failed', reason: '' };
 });
 ipcMain.handle('caseStudy:dismissInvite', () => pulse.caseStudyInviteDone());
 ipcMain.handle('runCompare:lastRuns', (_evt, agentId: unknown) => (typeof agentId === 'string' ? runCompare.lastRuns(agentId) : []));

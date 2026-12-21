@@ -293,13 +293,13 @@ export class CaseStudyService {
 
   /**
    * Sends the page to us as the owner's own action (D1, D9): from the chosen
-   * mailbox, to the fixed address, with the publish permission ticked. Not a
+   * mailbox, to the fixed address. Pressing Send is the consent (owner,
+   * 2026-12-21, get-featured-panel.md A1); the email states it. Not a
    * member's send: it never counts in Pulse, and the office log gets its own
    * kind (eng A2). A timeout or an interrupted earlier send may have gone out,
    * and says so in the screen's words, never the mail text that names Michael.
    */
-  async send(input: CaseInput, mailbox: unknown, permission: unknown): Promise<CaseSendOutcome> {
-    if (permission !== true) return { ok: false, kind: 'no-permission' };
+  async send(input: CaseInput, mailbox: unknown): Promise<CaseSendOutcome> {
     const box = this.d.senders().find((s) => s.id === mailbox && s.canSend);
     if (!box) return { ok: false, kind: 'no-mailbox' };
     const page = await this.pdf(input);
