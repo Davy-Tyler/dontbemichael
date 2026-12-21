@@ -111,6 +111,9 @@ import { mcpIntegrationId } from '../shared/integrations';
 import { localGitContext } from '../shared/localGit';
 import { cleanGitHubCapability, githubAccess, githubContext, githubToolName, isGitHubConnectorUrl, namesGitHub, type VisibilityNow } from '../shared/github';
 import type { GitHubHeldStore } from './githubConnector';
+import type { MemberAskStore } from './memberAsks';
+import * as nodePath from 'node:path';
+import { HELD_TEXT, NEVER_HELD_TOOLS, allowAnswer, denyAnswer, isOwnPlumbing, storeFailText } from '../shared/memberAsks';
 import { accessLine, unheldMailboxesLine, agentAccessSummary, whatsappLineDelivery, whatsappSetupLine, type WhatsAppLineDelivered } from '../shared/agentAccess';
 import { MAIL_TOOL_OPS, mailAccess } from '../shared/mailboxes';
 import { WHATSAPP_TOOL_OPS, whatsappAccess } from '../shared/whatsapp';
@@ -298,6 +301,10 @@ export class HookServer {
 
   /** GitHub modes: the visibility cache and the held writes (set by the app). */
   github?: { visibility(repo: string): VisibilityNow; held: GitHubHeldStore };
+  /** A member's held asks (docs/designs/member-asks-to-run.md), set by the app. */
+  memberAsks?: MemberAskStore;
+  /** The store could not hold an ask: the app's failure report. */
+  onAskFailed?: (agentId: string) => void;
   /** Local git (docs/designs/github-local-git.md): where a member's working copies
    *  live, or null when local git is off or git is missing. */
   localGitCodeDir?: (agentId: string) => string | null;
@@ -577,6 +584,11 @@ export class HookServer {
       // point it at a file an agent wrote.
       if (event === 'SessionStart' && this.isGod(agentId) && isClaudeTranscript(p.transcript_path)) this.godSessionTranscript = p.transcript_path;
     }
+
+    // Claude Code is about to ask "may I run this?" in the member's terminal
+    // (docs/designs/member-asks-to-run.md, owner 2026-12-21): the app answers
+    // instead, so a member never stalls on a question the owner can't see.
+    if (event === 'PermissionRequest') return this.permissionRequest(agentId, p);
 
     // Status-line payloads carry the session's EXACT context accounting —
     // current tokens AND the real window size (200k vs 1M, which nothing else
@@ -1376,6 +1388,46 @@ export class HookServer {
   /** Hands a signal to the office break; it never breaks the hook. */
   private plan(signal: PlanSignal): void {
     try { this.onPlan?.(signal); } catch (e) { console.error('[office break]', e); }
+  }
+
+  /**
+   * The answer to one PermissionRequest. No answer ({}) lets the terminal ask
+   * as before: the owner is in 1:1 with the member, Michael with auto mode off
+   * (the owner is driving him), the question tools, or no store yet. The app's
+   * own tools and plumbing run. Anything else runs if the owner allowed it, or
+   * is held on a Needs you card and the member told to carry on.
+   */
+  private permissionRequest(agentId: string | undefined, p: HookPayload): unknown {
+    const tool = p.tool_name ?? '';
+    const store = this.memberAsks;
+    if (!agentId || !tool || !store || NEVER_HELD_TOOLS.has(tool)) return {};
+    if (this.onHold(agentId)) return {};
+    if (this.isGod(agentId) && !this.autoModeOn()) return {};
+    const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : '';
+    // A cut down frame can't be matched to what the owner saw: ask as before.
+    if (!cwd || p.tool_input_trimmed) return {};
+    const input = p.tool_input;
+    if (isMcpCall(tool)) {
+      let cfg: HarnessConfig | undefined;
+      try { cfg = this.getConfig(); } catch { /* not the app's own */ }
+      if (cfg && mcpTarget(cfg, tool, input).kind === 'app') return allowAnswer();
+    }
+    // A GitHub write the owner approved, already let through by its own gate.
+    try { if (this.github?.held.isRunning(agentId, tool, input)) return allowAnswer(); } catch { /* falls to a card */ }
+    const root = this.hive.root();
+    if (root && isOwnPlumbing(tool, input, cwd, { agentDir: join(root, 'agents', agentId), triageDir: join(root, 'triage'), home: homedir() }, nodePath)) return allowAnswer();
+    try {
+      const v = store.answer(agentId, tool, input, cwd);
+      if (v.kind === 'allow') return allowAnswer();
+      return denyAnswer(HELD_TEXT);
+    } catch (e) {
+      try { this.hive.appendLog({ kind: 'member-ask-failed', agentId, reason: 'store-unsaved' }); } catch { /* best effort */ }
+      try { this.onAskFailed?.(agentId); } catch { /* the member is still refused */ }
+      console.error('[asks] store', e);
+      let michael = 'Michael';
+      try { michael = resolveGodName(this.hive.registry().agents[this.hive.registry().godId ?? 'god']?.name); } catch { /* default name */ }
+      return denyAnswer(storeFailText(michael));
+    }
   }
 
   /** Is the owner in 1:1 with this agent (registry `onHold`)? */

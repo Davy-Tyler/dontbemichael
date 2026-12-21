@@ -2286,7 +2286,10 @@ export class HiveManager {
         PostCompact: [entry()],
         // A turn cut off by the usage limit, no credit or a sign in that no
         // longer works stops the office (issue 124, office-stopped-account.md).
-        StopFailure: [entry(STOP_FAILURE_MATCHER)]
+        StopFailure: [entry(STOP_FAILURE_MATCHER)],
+        // "May I run this?" comes to Needs you, not the member's terminal
+        // (docs/designs/member-asks-to-run.md, owner 2026-12-21).
+        PermissionRequest: [entry('*')]
       }, cliVersion)
     };
   }

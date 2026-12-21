@@ -20,6 +20,7 @@ import { InfoTip } from './InfoTip';
 import { SHOW_GOOGLE, SHOW_MAILBOXES, SHOW_WHATSAPP } from '@shared/buildFeatures';
 import { WhatsAppAccessCard } from './WhatsAppAccessCard';
 import { GoogleAccessCard } from './GoogleAccessCard';
+import { AlwaysAllowedCard } from './AlwaysAllowedCard';
 import type { AccessSection } from '@shared/settingsPlaces';
 import { useResearchName } from '@/shell/research';
 import { fieldLabel } from './fieldText';
@@ -463,6 +464,8 @@ export function CapabilitiesTab({ agent }: { agent: Agent }) {
         {SHOW_WHATSAPP && <WhatsAppAccessCard agent={agent} name={name} />}
         {/* Google (docs/designs/google-workspace.md): accounts and a level per service. */}
         {SHOW_GOOGLE && agent.id !== RESEARCH_ID && <GoogleAccessCard agent={agent} name={name} />}
+        {/* Commands the owner always allows (member-asks-to-run.md). */}
+        <AlwaysAllowedCard agent={agent} />
 
         <div ref={connectorsRef} data-connectors-group style={{ scrollMarginTop: 8 }}>
         <TriggerCard

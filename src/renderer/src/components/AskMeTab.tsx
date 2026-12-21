@@ -19,6 +19,7 @@ import { ResearchKeptCards } from './ResearchKeptCards';
 import { WorkStyleUpdateCards } from './WorkStyleUpdateCards';
 import { MailProposalCards } from './MailProposalCards';
 import { GitHubHeldCards } from './GitHubHeldCards';
+import { MemberAskCards } from './MemberAskCards';
 import { CalendarHeldCards } from './CalendarHeldCards';
 import { EngineSetupCard } from './EngineSetupCard';
 import { NEEDS_YOU_COLUMN_ID, TodayCard, TodayPressStatus } from './TodayCard';
@@ -100,7 +101,7 @@ export function AskMeTab() {
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
   // One shared read with the pill, the strip and the chips (D3, eng R4).
-  const { tasks, requests: scheduleRequests, researchKept, offers, proposals, githubHeld, calendarHeld, engineSetup, stop, researchNotice, knowledgeNotice, setupNotice, degraded, silent, foundations, ontology, update, updateLater, cliUpdate, cliUpdateLater, caseStudyWaiting, count: needsCount, reports: noticeCount } = useNeedsYou();
+  const { tasks, requests: scheduleRequests, researchKept, offers, proposals, githubHeld, memberAsks, calendarHeld, engineSetup, stop, researchNotice, knowledgeNotice, setupNotice, degraded, silent, foundations, ontology, update, updateLater, cliUpdate, cliUpdateLater, caseStudyWaiting, count: needsCount, reports: noticeCount } = useNeedsYou();
   // Michael's team upgrade card (docs/designs/team-upgrade-card.md) keeps All clear away too.
   const cliShown = cliUpdateToastVisible(cliUpdate, cliUpdateLater);
   // Michael's card for a new version (UpdateCard) keeps All clear away too.
@@ -276,6 +277,7 @@ export function AskMeTab() {
     ...offers.map((o) => ({ key: `offer:${decisionId(o.key, o.agentId)}`, dept: deptOf(o.agentId) })),
     ...proposals.map((p) => ({ key: `mail:${p.id}`, dept: deptOf(p.agentId) })),
     ...githubHeld.map((h) => ({ key: `github:${h.id}`, dept: deptOf(h.agentId) })),
+    ...memberAsks.map((a) => ({ key: `ask:${a.id}`, dept: deptOf(a.agentId) })),
     ...calendarHeld.map((h) => ({ key: `calendar:${h.id}`, dept: deptOf(h.agentId) })),
     ...waiting.map((r) => ({ key: r.key, dept: rowDept(r), keep: isReport(r.ask) }))
   ];
@@ -383,7 +385,7 @@ export function AskMeTab() {
     };
   };
   // The whole board, whatever is picked: All clear and the answered list read it.
-  const boardEmpty = !engineCard && !updateWaiting && !caseShown && !silentShown && !cliShown && waiting.length === 0 && scheduleRequests.length === 0 && researchKept.length === 0 && offers.length === 0 && proposals.length === 0 && githubHeld.length === 0 && calendarHeld.length === 0;
+  const boardEmpty = !engineCard && !updateWaiting && !caseShown && !silentShown && !cliShown && waiting.length === 0 && scheduleRequests.length === 0 && researchKept.length === 0 && offers.length === 0 && proposals.length === 0 && githubHeld.length === 0 && memberAsks.length === 0 && calendarHeld.length === 0;
   // All clear shows, and with it Michael's one tip (owner, 2026-11-10).
   const showAllClear = boardEmpty && !onBreak && !researchNotice && !knowledgeNotice && !setupNotice && degraded.length === 0;
 
@@ -558,6 +560,8 @@ export function AskMeTab() {
       <WorkStyleUpdateCards offers={offers} look={memberLook} hiddenIds={hiddenOf('offer:')} fold={foldFor('offer:')} />
       <MailProposalCards proposals={proposals} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('mail:')} fold={foldFor('mail:')} />
       <GitHubHeldCards held={githubHeld} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('github:')} fold={foldFor('github:')} />
+      {/* A member's "may I run this?" (docs/designs/member-asks-to-run.md). */}
+      <MemberAskCards asks={memberAsks} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('ask:')} fold={foldFor('ask:')} />
       <CalendarHeldCards held={calendarHeld} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('calendar:')} fold={foldFor('calendar:')} />
       {/* Always mounted, so screen readers announce the line when it fills. */}
       <div key={foundationSaved?.at} role={foundationSaved?.how === 'failed' ? 'alert' : 'status'} className={foundationSaved ? undefined : 'cth-sr-only'}

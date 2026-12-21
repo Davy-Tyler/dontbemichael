@@ -19,7 +19,8 @@ export const FAILURE_KINDS = [
   'main-uncaught', 'main-rejection', 'screen-crash', 'renderer-error', 'agent-exit',
   'router-throw', 'loop-messages', 'loop-agent', 'outbox-bad', 'research-inbox',
   'canary', 'proxy-degraded', 'owner-outbox-unrouted', 'hook-server', 'cmd-fallback',
-  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup', 'agent-stuck'
+  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup', 'agent-stuck',
+  'member-ask-failed'
 ] as const;
 
 /** What a member still stuck after the app's restart was trying to do
@@ -48,7 +49,9 @@ export const HIDDEN_CALL_KINDS = [
   'hire-check-fallback', 'work-style-fallback', 'work-style-revise-failed', 'focus-check-skipped',
   'standing-check-unread', 'foundation-file-check-unread', 'run-compare-failed',
   // The reply parts check (docs/designs/mixed-topic-messages.md).
-  'reply-check-unread'
+  'reply-check-unread',
+  // The plain words on a member's ask (docs/designs/member-asks-to-run.md).
+  'member-ask-words-unread'
 ] as const;
 
 /** Every literal error a background check can end with, and its code side
@@ -226,6 +229,9 @@ export const DROP_REASON_CLASS: Readonly<Record<string, FailureClass>> = {
 export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'agent-exit': 'repo', 'drop': 'repo', 'proxy-degraded': 'repo', 'hook-server-error': 'repo',
   'trust-check-failed': 'repo',
+  // A member's ask the app could not hold (reported as member-ask-failed);
+  // member-asked is the ordinary count of asks and answers.
+  'member-ask-failed': 'repo', 'member-asked': 'none',
   ...Object.fromEntries(HIDDEN_CALL_KINDS.map((k) => [k, 'repo'])),
   // The office break is the owner's account (credit, sign in, limit).
   'office-break': 'owner',
@@ -283,6 +289,9 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
     return (STUCK_REPORT_TOOLS as readonly string[]).includes(tool) && (how === 'restarted' || how === 'no-window');
   },
   'bridge-install': (d) => ERROR_CODE.test(d),
+  // A member's "may I run this?" the app could not hold for the owner: its
+  // store could not be saved (docs/designs/member-asks-to-run.md).
+  'member-ask-failed': (d) => d === 'store-unsaved',
   'hook-server': (d) => ERROR_CODE.test(d),
   'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|command-not-found|file-not-found|not-found|engine-crash|stopped|other))?$/.test(d),
   'loop-messages': (d) => d === 'hop-cap',
@@ -667,6 +676,7 @@ export const KIND_SOURCE: Readonly<Record<FailureKind, string>> = {
   'router-throw': 'src/main/hive.ts (routeOnce)',
   'hive-setup': 'src/main/index.ts (bootstrapHiveServices)',
   'agent-stuck': 'src/main/hooks.ts (escalateStuck), reported from src/main/index.ts',
+  'member-ask-failed': 'src/main/hooks.ts (permissionRequest), reported from src/main/index.ts',
   'loop-messages': 'src/main/hive.ts (hop-cap drop)',
   'loop-agent': 'src/main/breaker.ts (evaluate), reported from src/main/index.ts',
   'outbox-bad': 'src/main/hive.ts (outbox drop)',

@@ -160,6 +160,9 @@ import { terminalOverflowEvent } from '../shared/terminalOverflow';
 import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, mailboxNeedsAttention, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
 import { levelFor } from '../shared/agentDefinition';
 import { claudeBinFor, readClaudeMcpList } from './claudeMcpList';
+import { MemberAskStore } from './memberAsks';
+import { plainWordsCheck } from './memberAskWords';
+import { toolKind } from '../shared/stuckCause';
 import { GIT_MCP_SERVER, GOOGLE_MCP_SERVER, INTEGRATIONS_MCP_SERVER, WHATSAPP_MCP_SERVER, connectorCarryOver, emailCalendarAllowed, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey, renamedKeys, spawnConnectorPlan, usableConnectors, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { quickbooksAccessToSave } from '../shared/quickbooks';
 import { cleanGitHubCapability, githubAccess, isGitHubConnectorUrl, normalizeRepo, reposFromListing } from '../shared/github';
@@ -1680,6 +1683,24 @@ const githubHeld = new GitHubHeldStore({
   changed: () => { try { liveWebContents()?.send('githubHeld:updated'); } catch { /* window gone */ } }
 });
 hookServer.github = { visibility: (repo) => repoVisibility.get(repo), held: githubHeld };
+// A member's "may I run this?" on Needs you (docs/designs/member-asks-to-run.md,
+// owner 2026-12-21): the hook holds it here, the owner answers on a card.
+const memberAsks = new MemberAskStore({
+  path: officeDataPath('member-asks.json'),
+  // The owner's answer is the owner's own message; a lapse is the app's notice.
+  tell: (to, msg, fromOwner) => { if (hive.enabled()) hive.send({ to, ...msg }, fromOwner ? 'human' : 'system', undefined, fromOwner); },
+  changed: () => { try { liveWebContents()?.send('memberAsks:updated'); } catch { /* window gone */ } },
+  filed: (ask) => {
+    void askWords({ key: ask.key, tool: ask.tool, command: ask.command, says: ask.says, name: foundationsNameOf(ask.agentId) })
+      .then((w) => { if (w) memberAsks.setWords(ask.id, w.plain, w.risk); })
+      .catch(() => { /* the card keeps Claude's words */ });
+  },
+  count: (agentId, tool, outcome) => {
+    console.log(`[asks] ${outcome} ${agentId} ${toolKind(tool)}`);
+    try { hive.appendLog({ kind: 'member-asked', agentId, tool: toolKind(tool), outcome }); } catch { /* best effort */ }
+  }
+});
+hookServer.memberAsks = memberAsks;
 
 /** What the md-google tools run with. */
 function googleRequestDeps(): GoogleRequestDeps {
@@ -1757,6 +1778,7 @@ setInterval(() => {
   try { repoVisibility.refreshAll(listedRepos()); } catch (e) { console.error('[github] refresh', e); }
   try { githubHeld.sweep(); } catch (e) { console.error('[github] sweep', e); }
   try { calendarHeld.sweep(); } catch (e) { console.error('[calendar] sweep', e); }
+  try { memberAsks.sweep(); } catch (e) { console.error('[asks] sweep', e); }
 }, VISIBILITY_REFRESH_MS).unref?.();
 setTimeout(() => { try { repoVisibility.refreshAll(listedRepos()); githubHeld.sweep(); } catch { /* next tick */ } }, 15_000).unref?.();
 
@@ -1823,6 +1845,24 @@ const fileFit = fileFitCheck({
     const dir = officeDataPath(STANDING_CHECK_DIR);
     mkdirSync(dir, { recursive: true });
     try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails closed */ }
+    return dir;
+  },
+  command: () => readConfig().defaultCommand ?? 'claude',
+  modelEngine: () => {
+    const cfg = readConfig();
+    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+  },
+  env: () => memory.env(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
+});
+
+/** The plain words on a member's ask (D1): the same folder, runner and engine
+ *  as the file check above. */
+const askWords = plainWordsCheck({
+  cwd: () => {
+    const dir = officeDataPath(STANDING_CHECK_DIR);
+    mkdirSync(dir, { recursive: true });
+    try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails, the card keeps Claude's words */ }
     return dir;
   },
   command: () => readConfig().defaultCommand ?? 'claude',
@@ -5967,6 +6007,16 @@ ipcMain.handle('calendarHeld:decide', async (evt, id: unknown, decision: unknown
   try { return await calendarHeld.decide(id, decision); } catch (e) { console.error('[calendar] decide', e); return { ok: false }; }
 });
 ipcMain.handle('githubHeld:list', () => githubHeld.waiting().filter((h) => memberPresent(h.agentId)));
+ipcMain.handle('memberAsks:list', () => memberAsks.waiting().filter((a) => memberPresent(a.agentId)));
+ipcMain.handle('memberAsks:decide', (evt, id: unknown, decision: unknown, note: unknown) => {
+  if (!fromAppPage(evt) || typeof id !== 'string' || (decision !== 'once' && decision !== 'always' && decision !== 'deny')) return { ok: false };
+  try { return { ok: memberAsks.decide(id, decision, typeof note === 'string' ? note : undefined) }; } catch (e) { console.error('[asks] decide', e); return { ok: false }; }
+});
+ipcMain.handle('memberAsks:rules', (_evt, agentId: unknown) => (typeof agentId === 'string' ? memberAsks.rulesOf(agentId) : []));
+ipcMain.handle('memberAsks:removeRule', (evt, agentId: unknown, words: unknown) => {
+  if (!fromAppPage(evt) || typeof agentId !== 'string' || typeof words !== 'string') return { ok: false };
+  try { return { ok: memberAsks.removeRule(agentId, words) }; } catch (e) { console.error('[asks] remove rule', e); return { ok: false }; }
+});
 ipcMain.handle('githubHeld:decide', (_evt, id: unknown, decision: unknown, note: unknown) => {
   if (typeof id !== 'string' || (decision !== 'approve' && decision !== 'decline' && decision !== 'changes')) return { ok: false };
   try { return { ok: githubHeld.decide(id, decision, typeof note === 'string' ? note : undefined) }; } catch (e) { console.error('[github] decide', e); return { ok: false }; }
@@ -7198,6 +7248,7 @@ hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
 // A member still stuck after the app's restart is almost always the app's
 // fault (auto mode should never stop on a prompt): one report per episode,
 // fixed fields only, never what the member was doing (eng review 2026-12-16, D3).
+hookServer.onAskFailed = (agentId) => failures.reportFailure('member-ask-failed', undefined, { agentId, detail: 'store-unsaved' });
 hookServer.onStuckReport = (agentId, facts) =>
   failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}`, context: { asked: facts.asked } });
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
@@ -7950,6 +8001,8 @@ ipcMain.handle('agent:deleted', (_evt, id: unknown): { withdrawn: number; cards:
   const agentCapabilities = { ...(readConfig().agentCapabilities ?? {}) };
   delete agentCapabilities[id];
   writeConfig({ agentCapabilities });
+  // Its always allowed commands and held asks go too (member-asks-to-run.md).
+  try { memberAsks.dropMember(id); } catch (e) { console.error('[asks] drop member', e); }
   if (!hive.enabled()) return { withdrawn: 0, cards: 0 };
   try { return hive.memberDeleted(id); } catch (e) { console.error('[hive] memberDeleted failed:', e); return { withdrawn: 0, cards: 0 }; }
 });

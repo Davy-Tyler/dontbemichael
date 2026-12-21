@@ -50,6 +50,14 @@ nothing and is not rendered.
 
 ### 3A. An agent stuck on a question routes to Michael, then ASK ME (owner, 2026-09-25)
 
+**Changed (owner, 2026-12-21, docs/designs/member-asks-to-run.md):** a permission question
+Claude Code is about to ask in a member's terminal is answered by the app through the
+`PermissionRequest` hook. The app's own tools and the member's own messages and notes run; a
+call the owner allowed runs once; anything else is held on a Needs you card with plain words
+and the exact command, and the member is told to carry on. The stuck path below stays the
+fallback for what the hook cannot answer (an older Claude Code, a sign in, a 1:1, the app not
+reachable).
+
 Owner's direction: "explore if this can be routed to Michael and to ASK ME if Michael can't
 help either."
 

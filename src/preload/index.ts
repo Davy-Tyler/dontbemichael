@@ -28,6 +28,7 @@ import type { WhatsAppAccount } from '../shared/whatsapp';
 import type { GoogleAccount, HeldCalendarChange } from '../shared/google';
 import type { TodayGetArgs, TodayView } from '../shared/todayEvents';
 import type { GitHubCapability, HeldWrite } from '../shared/github';
+import type { MemberAsk } from '../shared/memberAsks';
 import type { OwnerDock } from '../shared/ownerRequests';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { EngineSetupStatus } from '../shared/engineSetup';
@@ -1485,6 +1486,16 @@ const api = {
     return () => ipcRenderer.removeListener('calendarHeld:updated', listener);
   },
   listGitHubHeld: (): Promise<HeldWrite[]> => ipcRenderer.invoke('githubHeld:list'),
+  // A member's "may I run this?" (docs/designs/member-asks-to-run.md).
+  listMemberAsks: (): Promise<MemberAsk[]> => ipcRenderer.invoke('memberAsks:list'),
+  decideMemberAsk: (id: string, decision: 'once' | 'always' | 'deny', note?: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('memberAsks:decide', id, decision, note),
+  memberAskRules: (agentId: string): Promise<string[]> => ipcRenderer.invoke('memberAsks:rules', agentId),
+  removeMemberAskRule: (agentId: string, words: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('memberAsks:removeRule', agentId, words),
+  onMemberAsksUpdated: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('memberAsks:updated', listener);
+    return () => ipcRenderer.removeListener('memberAsks:updated', listener);
+  },
   decideGitHubHeld: (id: string, decision: 'approve' | 'decline' | 'changes', note?: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('githubHeld:decide', id, decision, note),
   onGitHubHeldUpdated: (cb: () => void): (() => void) => {
     const listener = (): void => cb();

@@ -3536,5 +3536,26 @@
   "dictate": {
     "start": "Speak instead of typing",
     "windowsHint": "Press the Windows key and H together, then speak"
+  },
+  "memberAsk": {
+    "titleRun": "{{name}} asks to run a command",
+    "titleTool": "{{name}} asks to use a tool",
+    "outside": "Runs outside {{name}}'s usual limits. You can allow it once only.",
+    "risk": "Could go wrong: {{risk}}",
+    "similar_one": "You allowed a similar command from {{name}} {{count}} minute ago.",
+    "similar_other": "You allowed a similar command from {{name}} {{count}} minutes ago.",
+    "showDetails": "See details",
+    "hideDetails": "Hide details",
+    "folder": "Folder",
+    "claudeSays": "Claude's words",
+    "why": "Why not? Optional",
+    "cancel": "Cancel",
+    "deny": "Don't allow",
+    "always": "Always allow {{rules}}",
+    "once": "Allow once",
+    "failed": "Couldn't save. Try again.",
+    "rulesTitle": "Always allowed",
+    "rulesInfo": "Commands you said this member may always run. Remove one and it asks you again.",
+    "remove": "Remove"
   }
 }

@@ -272,6 +272,11 @@ moving, and brings you only the decisions that need you.
   Company foundations; the dictionary says what the words mean.
 
 ### 6. You stay in charge
+- When a team member's Claude asks "may I run this?", the question comes to Needs you, never a
+  terminal: the card says in plain words what the command does and what could go wrong, with the
+  exact command under it. Allow once, Always allow that kind of command for that member (listed
+  on its Capabilities tab, where you can remove it), or Don't allow, with your reason if you like.
+  The member carries on with other work meanwhile, and its own messages and notes never ask.
 - When you ask for changes to an email, a post or a quote, you see the changed version before it
   goes. The choice reads "Change it, show me again", and a yes covers only the version you saw.
   Michael rewords any choice that would send your changes without showing you again.
@@ -490,6 +495,12 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### Unreleased
+- A team member's "may I run this?" comes to Needs you instead of stalling in its terminal: plain
+  words, the exact command, Allow once, Always allow (shell commands inside its usual limits only,
+  listed on Capabilities with Remove) or Don't allow with an optional reason. Its own messages,
+  filings and notes and the app's own tools go through without asking. A yes lapses after a day.
 
 ### 0.7.0 (2026-12-21)
 - Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member

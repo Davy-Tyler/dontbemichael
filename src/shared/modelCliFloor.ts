@@ -64,7 +64,11 @@ export function modelForCli(model: string, cliVersion: string | null): ModelForC
 export const CLAUDE_HOOK_CLI_FLOOR: Readonly<Record<string, string>> = {
   PostCompact: '2.1.76',
   StopFailure: '2.1.78',
-  PostToolBatch: '2.1.118'
+  PostToolBatch: '2.1.118',
+  // The version the hold and allow answers were checked on, live
+  // (docs/designs/member-asks-to-run.md): an older CLI asks in the terminal
+  // as before.
+  PermissionRequest: '2.1.353'
 };
 
 /** The first Claude Code known to take `permissions.blockWritesOutsideWorkingDirectories`
