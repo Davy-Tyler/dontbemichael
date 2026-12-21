@@ -4,7 +4,7 @@ Owner, 2026-12-20, with a screenshot of Kelly's email draft on the Needs you boa
 situations where responses can be really long and the app can make use of ability to expand these
 cards taking more app space like in other cases such as talk to michael area expand".
 
-Status: design review complete, 2026-12-20 (`/plan-design-review`). Decisions D1, 1A, 2A, 3A
+Status: design review complete, 2026-12-20 (`/plan-design-review`); engineering review complete, 2026-12-20 (`/plan-eng-review`, E1 to E7 below). Decisions D1, 1A, 2A, 3A
 and 6A were made by the owner; the rest are mechanics decided under the owner's rule that plan
 reviews settle small choices. Mockup (option A is the approved one):
 [needs-you-card-wide-mockup.html](needs-you-card-wide-mockup.html).
@@ -34,7 +34,7 @@ itself still never goes wide. §7.6 changes with the build, and §7.8 gains the 
 | The button, icon, labels, pressed state | `WideButton` (`PanelChrome.tsx:80`) with `on` and `onToggle`: `expand` / `minimize`, "Open wide" / "Back to the side", `aria-pressed`; the card passes its own state, never `panelWide` |
 | The frame beside the column | the wide 1:1's frame: 12 px under the top bar and above the bottom edge, 24 px in from the start, ending 28 px before the column (`App.tsx`, `DOCK_CENTER_ID`) |
 | The frame without a column | the wide panel's: 10% in from each side (used with 6A, when the column folds to its strip) |
-| One thing in the center | `wideCenter.ts` rule 8A: what the owner opened last holds the center; `CenterClaim` gains `'card'` |
+| One thing in the center | `wideCenter.ts` rule 8A: what the owner opened last holds the center; the wide card is one store field that the 1:1 and panels yield to (E2), not a new `CenterClaim` value |
 | Dimming and inert | `cth-wide-scrim` with `--cth-backdrop` over the office only; the stage goes `inert` (`App.tsx:342`); the column stays live, as beside the wide 1:1 |
 | Reading type | `t-read` 14 / 22, text at most 720 px across (§4.2, §7.6) |
 | Motion | `dur-slow` 320 ms transform, scrim fades in over 200 ms, reduced motion switches at once (§7.6) |
@@ -101,26 +101,31 @@ None: every finding was settled in this review; nothing is deferred.
 
 ## Implementation Tasks
 
-Synthesized from this review's findings. Each task derives from a specific finding above.
+Synthesized from the design review's decisions and the engineering review's findings (E1 to E7).
+One running branch, one PR at ship; build in this order.
 
-- [ ] **T1 (P1, human: ~1d / CC: ~1h)** Store and center rule: wide card state
-  - Surfaced by: D1, 3A, M6 (`CenterClaim` gains `'card'`; not remembered; cleared on decide, fold, hide, view or business switch; minimize off)
+- [ ] **T1 (P1, human: ~1d / CC: ~1h)** Store and center rule: one wide card field
+  - Surfaced by: D1, 3A, 6A, M6, E2, E7
+  - Do: `wideCard: { key: string; asideForFile: boolean } | null` in the store, never saved. `dockCentered` and `panelCentered` take `cardWide` and yield while it is set (the claim stays `'dock' | 'column' | null`). Opening the 1:1 or setting it wide, setting panels wide, opening a person's panel, a view switch away from office and file, and a business switch clear it. A file tab sets `asideForFile` and closing the last file clears it, as `fileShownPatch` / `fileClosedPatch` do for the 1:1. A pure `cardStrip(windowWidth, columnWidth)` returns true when `windowWidth - columnWidth - 52 < 560`; it never touches `columnMinimized`. Minimize is off while a card is wide
   - Files: `src/renderer/src/store/store.ts`, `src/renderer/src/shell/wideCenter.ts`, `src/renderer/src/hooks/useCenter.ts`
-  - Verify: pure tests for the claim and clear rules in `test/` (wideCenter style)
-- [ ] **T2 (P1, human: ~1.5d / CC: ~1.5h)** The wide frame and the indigo row
-  - Surfaced by: D1, 6A, M7, M8 (frame beside the column or 10% in with the strip; row as one button; focus; motion; scrim over the office only)
-  - Files: `src/renderer/src/App.tsx`, `src/renderer/src/components/AskMeTab.tsx`, `src/renderer/src/shell/NeedsYouRail.tsx`
-  - Verify: Electron screen test with a long mail card: opens wide, column stays, row shows, Esc and the row bring it back
-- [ ] **T3 (P1, human: ~1d / CC: ~1h)** Long kinds get the button; wide layout
-  - Surfaced by: 1A, M1, M2, M3 (button on mail, WhatsApp, Work style update, Report cards; header; order; no inner scroll; pinned buttons)
+  - Verify: new `test/wide-card.test.cjs` (rule table: claims, every clear, file aside and back, strip at 559 and 560 px); `test/wide-dock.test.cjs` and `test/wide-panel.test.cjs` pass unchanged
+- [ ] **T2 (P1, human: ~1.5d / CC: ~1.5h)** The center host, the stable node, the indigo row
+  - Surfaced by: D1, 6A, M7, M8, E1, E6, E7
+  - Do: a card center host beside `DOCK_CENTER_ID` in `App.tsx` with the same frames (beside the column, or 10% in with the strip). A small hook gives each long card one DOM node it always portals into; the node sits in the card's slot in the column and moves to the host while wide (FLIP for the 320 ms move). The scrim leaves the column bright as for the wide 1:1, the stage goes inert, the column stays live. The host has its own Esc handler with the column's order. The indigo row in the slot is one button. A click on the strip sends the card back
+  - Files: `src/renderer/src/App.tsx`, a new `src/renderer/src/shell/wideCard.tsx` (host and hook), `src/renderer/src/shell/NeedsYouRail.tsx`, `src/renderer/src/components/AskMeTab.tsx`
+  - Verify: Electron screen test with a long mail card: typed edits survive going wide and back; column and indigo row show; Esc order; strip click
+- [ ] **T3 (P1, human: ~1d / CC: ~1h)** The wide control on long kinds; the wide layout
+  - Surfaced by: 1A, M1, M2, M3, E4, E5
+  - Do: `FoldControl` gains an optional `wide` (`on`, `toggle`); only the board's `foldFor` sets it, for mail (WhatsApp included), Work style updates and Report rows. A card draws `WideButton` only when given it. One `wide` flag in each card switches to the M1 header, `t-read` type, no cap on `GrowingTextarea`, and a header and button row that are `position: sticky` in the host's scroll box
   - Files: `src/renderer/src/components/AskCardFold.tsx`, `MailProposalCards.tsx`, `WhatsAppSuggestionCard.tsx`, `WorkStyleUpdateCards.tsx`, `AskMeTab.tsx`
-  - Verify: source test that only the four kinds render the button; screen test that the message box has no max height when wide
-- [ ] **T4 (P1, human: ~1d / CC: ~1h)** States while wide
-  - Surfaced by: 2A, M4, M5 (withdrawn with edits, failure line, busy, success return, new asks folded, swap)
-  - Files: `MailProposalCards.tsx`, `WhatsAppSuggestionCard.tsx`, `AskMeTab.tsx`
-  - Verify: screen test: failure keeps it wide with the alert; withdrawal with edits shows Copy text and Close
+  - Verify: a rule test that only the four kinds get the control; the screen test checks no max height and Cmd+Enter in the wide body does not approve
+- [ ] **T4 (P1, human: ~1d / CC: ~1.5h)** States while wide, including a card that leaves
+  - Surfaced by: 2A, M4, M5, E3
+  - Do: while a card is wide its list keeps rendering it from its last copy under the same key, marked gone, so its edits stay. A new read only `mailProposals:state` (id to final state or null, from `mailApprovals.get`) picks the line: cancelled, handed, split or a removed member give "{name} took this back"; approved, sent, declined or changes give "Answered in your chat with {godName}". Report rows read `isWithdrawn` / `isAnswered`; a Work style update that leaves uses the took back line. Each card knows whether it was edited; unedited, it closes and a polite live region says why. Failure line, busy, success return as M4; swap as M5
+  - Files: `src/main/index.ts`, `src/preload/index.ts`, `src/preload/index.d.ts`, `MailProposalCards.tsx`, `WhatsAppSuggestionCard.tsx`, `WorkStyleUpdateCards.tsx`, `AskMeTab.tsx`
+  - Verify: screen test with a stubbed list: a vanished card with edits shows Copy text and Close with the right line; without edits it closes; a failed send stays wide with the alert
 - [ ] **T5 (P2, human: ~2h / CC: ~15min)** Strings
-  - Surfaced by: M9, 2A (row label, region label, took back and answered elsewhere lines, Copy text)
+  - Surfaced by: M9, 2A (row label, region label, took back and answered elsewhere lines, Copy text, the live region line)
   - Files: `src/renderer/src/i18n/locales/en.json`
   - Verify: i18n tests (no dashes, no hard coded god name)
 - [ ] **T6 (P2, human: ~1h / CC: ~10min)** Spec and features
@@ -166,17 +171,158 @@ Unresolved decisions: none.
 |----------------|-------------|-----------|-------|
 | A long card wide beside the board | /Users/moblizeit/Documents/GitHub/personal/dontbemichael/.claude/worktrees/ceo-review-mixed-topics-57ab9a/docs/designs/needs-you-card-wide-mockup.html (option A) | one card in the center, column beside it with the indigo row | HTML/CSS with the app tokens (owner rule: no image generator); updated after the review with M1 to M3 |
 
+## Engineering review (2026-12-20)
+
+Target: this plan, read against the code it names. Scope Challenge: scope accepted as-is. The
+complexity gate tripped (about 15 files with the new lookup and tests); no feature cut was proposed,
+since every part is an owner decision, and the structure is the original arrangement, chosen under
+the owner's rule that code arrangement is never asked (2026-10-27). Pending remedies: none.
+
+### Reality rows
+
+```
+REALITY: premise-table pass 11 claims, unverified=0 (src/renderer/src/components/SidebarSplitter.tsx:21 320..1200; src/renderer/src/components/MailProposalCards.tsx:326 and src/renderer/src/components/WhatsAppSuggestionCard.tsx:96 maxHeight 320; src/renderer/src/shell/PanelChrome.tsx:81 WideButton on/onToggle; src/renderer/src/App.tsx:342 inert; src/renderer/src/App.tsx:655 DOCK_CENTER_ID; src/renderer/src/shell/wideCenter.ts:14 claim; src/renderer/src/components/AskCardFold.tsx:11 hidden cards stay mounted; branding/DESIGN.md:636 never wide; src/main/index.ts:7811 waiting only)
+REALITY: already-done pass origin/main has no commit since 2026-12-19 on src/renderer/src/shell/wideCenter.ts:1, src/renderer/src/components/AskCardFold.tsx:1, src/renderer/src/components/MailProposalCards.tsx:1 or src/renderer/src/App.tsx:1 (last wideCenter commit bcdf02046)
+REALITY: surface-check finding mailProposals:list returns waiting proposals only (src/main/index.ts:7811); the final state lookup 2A needs does not exist yet (E3; mailApprovals.get at src/main/mailApprovals.ts:357 does)
+REALITY: binding-decisions pass D1, 1A, 2A, 3A, 6A kept (docs/designs/needs-you-card-wide.md:50); T1's "CenterClaim gains 'card'" was a mechanic, replaced by E2 (src/renderer/src/shell/wideCenter.ts:28)
+REALITY: numbers pass 320/420/1200 px [measured: src/renderer/src/components/SidebarSplitter.tsx:21]; 320 px cap [measured: src/renderer/src/components/MailProposalCards.tsx:326]; 900 words [estimated: owner's screenshot]; 560 and 52 px [estimated: design mechanic]; task efforts [estimated]
+REALITY: deferred-asks pass the owner asked for long cards to expand like the 1:1 (docs/designs/needs-you-card-wide.md:3); nothing left out
+REALITY: pr-count pass no ship-policy.json; one running branch, one PR at ship (owner rule; plan tasks at docs/designs/needs-you-card-wide.md:104)
+```
+
+### Decision ledger
+
+Every row is a mechanic with one behavior already approved by the owner; each was decided under the
+owner's rule that plan reviews settle small choices (2026-10-27). No question was asked.
+
+| ID | Finding | Decision |
+|---|---|---|
+| E1 | [CRITICAL] (9/10) `MailProposalCards.tsx:89-124`: the mail card keeps about 14 edits in local `useState`. A portal used only while wide remounts the card and drops them. Restyling it in place as the wide panel does fails too: the column is a z-index 60 stacking context under the 190 scrim (`App.tsx:621`, `App.tsx:647`) and is `display: none` while the strip shows (`App.tsx:622`) | Each long card always renders through `createPortal` into one DOM node of its own; the node moves between the slot and the center host. Second shape considered: lift every card's edits into the store like `answerDrafts`; rejected, about 14 fields in three cards versus one small hook that hides where a card is drawn |
+| E2 | [CRITICAL] (8/10) `wideCenter.ts:28-31`, `store.ts:1041`, `store.ts:1120-1126`: a `'card'` claim plus a card id must be kept in step, and opening the board sets the claim to `'column'`, after which today's `dockCentered` puts a wide 1:1 back in the center beside the wide card | One store field, `wideCard`; the 1:1 and panels yield while it is set; anything else that takes the center clears it (T1) |
+| E3 | [CRITICAL] (9/10) `index.ts:7811`: the renderer gets waiting proposals only, so a withdrawn card vanishes, unmounts with its edits (`MailProposalCards.tsx:45-47`), and nothing says which 2A line applies | Keep rendering the wide card from its last copy under the same key; read its final state through a new read only lookup; map states to the two approved lines (T4) |
+| E4 | [INFORMATIONAL] (8/10) `AskCardFold.tsx:14-20`: listing the four long kinds in each card would be a hand kept list | The wide control rides on `FoldControl`, set only by `foldFor` |
+| E5 | [INFORMATIONAL] (7/10) `MailProposalCards.tsx:326`: the wide layout could fork the card | One `wide` flag; sticky header and buttons instead of three regions |
+| E6 | [INFORMATIONAL] (8/10) `rightColumn.ts:35`: `columnEscAction` needs the target inside the column's DOM, so Esc in a portaled card would do nothing | The center host has its own Esc handler with the same order |
+| E7 | [INFORMATIONAL] (7/10) `NeedsYouRail.tsx:20`: the plan does not say what a click on the strip does while a card is wide | It sends the card back, since the column returns exactly when the card does |
+
+Approval readiness: PASS (E1 to E7 decided under the owner's standing rule of 2026-10-27; D1, 1A, 2A, 3A, 6A cite the owner's answers above).
+
+### 1. Architecture
+
+Findings E1, E2, E3, E7 (above). Design twice: E1 records both shapes and the pick. Red flags
+screened on the pick: split ownership (E2 fixed: one field owns the wide card), hand kept list (E4
+fixed), two ways to do one task (the 1:1 portals into its host permanently, the card moves its node;
+both draw into hosts with one frame rule, kept in `App.tsx`). Security: the new lookup is read
+only, takes a string id and returns a state word; no new outside send. Distribution: nothing new to
+build or publish.
+
+```
+  owner clicks Open wide on card K
+        |
+        v
+  store.wideCard = {K}  ---> clears on: 1:1 opened/wide, panel wide, person panel,
+        |                    view switch, business switch; file tab = aside for now
+        v
+  App: dockCentered / panelCentered yield --> card host shown (frame beside column,
+        |                                     or 10% in when cardStrip() is true)
+        v
+  K's node moves slot --> host (FLIP 320 ms)   slot shows the indigo row
+        |
+        +--> decided ----------> node back, card answered, wideCard = null
+        +--> leaves the list --> keep last copy; lookup state; edited? 2A : close
+        +--> Esc / Back / row --> node back, card open, focus its header
+```
+
+Dispositions: E1, E2, E3, E7 accepted (mechanics).
+
+### 2. Code quality
+
+Findings E4, E5, E6 (above). No shared code extraction beyond the one hook in E1, whose callers are
+the three card components and the Report row. Dispositions: E4, E5, E6 accepted (mechanics).
+
+### 3. Tests
+
+Framework: `node --test` over `test/*.test.cjs`, Electron screen tests as `*.electron.test.cjs`.
+Test plan artifact: `~/.gstack/projects/agentvivekkumar-dontbemichael/moblizeit-mit-review-pr-856-86d920-eng-review-test-plan-20261220-233736.md`.
+
+```
+CODE PATHS                                         USER FLOWS
+[+] shell/wideCenter.ts                            [+] Open wide on a long mail card
+  ├── dockCentered/panelCentered, card false         ├── [GAP] [→E2E] (browser) edits survive wide and back
+  │   └── [★★★ TESTED] wide-dock, wide-panel        ├── [GAP] [→E2E] (browser) column live, indigo row
+  ├── [GAP] yield while wideCard set                 └── [GAP] [→E2E] (browser) Esc order, strip click
+  ├── [GAP] clears (1:1, panel, person, view, biz) [+] The card leaves while wide
+  ├── [GAP] file aside and back                      ├── [GAP] [→E2E] (browser) edited: Copy text, right line
+  └── [GAP] cardStrip at 559 / 560 px                └── [GAP] [→E2E] (browser) unedited: closes, live region
+[+] AskCardFold foldFor                            [+] Error states
+  └── [GAP] wide control on the four kinds only      ├── [GAP] [→E2E] (browser) failed send stays wide
+[+] main mailProposals:state                         └── [GAP] [→E2E] (browser) Cmd+Enter never approves
+  └── [GAP] states map to the two lines
+
+COVERAGE: 1/14 paths tested today (the unchanged wide tables)
+GAPS: 13, all planned in T1 to T4 (8 in one Electron screen test, 5 in rule tables)
+```
+
+Regression (iron rule): the wide 1:1 and wide panel rules must not change when no card is wide;
+`test/wide-dock.test.cjs` and `test/wide-panel.test.cjs` run unchanged and get rows with a wide
+card. Tests made obsolete: none. No prompt or LLM change, so no eval.
+
+### 4. Performance
+
+No issues found. One extra node per long card (a board holds tens at most); the move measures two
+boxes once; the uncapped message box measures `scrollHeight` per keystroke as it does today.
+
+### Failure modes
+
+| Path | Realistic failure | Covered by | Owner sees |
+|---|---|---|---|
+| Move to the center | the card remounts and edits vanish | E1, screen test | nothing lost |
+| Center state | a board action puts the wide 1:1 back beside the card | E2, rule table | one thing in the center |
+| Card leaves while wide | edits vanish with the card | E3, screen test | 2A line, Copy text |
+| State lookup fails | no state returned | E3: null maps to the took back line | a line, never silence |
+| Window shrinks while wide | card squeezed beside the column | 6A, `cardStrip` table | strip with the count |
+| Esc in the wide card | nothing happens | E6, screen test | back to the side |
+
+Critical gaps: 0 (E1 and E3 would have been silent losses; both are now in the plan with tests).
+
+### Parallelization
+
+Sequential implementation, no parallelization opportunity: T1 feeds T2 to T4, which share
+`AskMeTab.tsx` and the card files; T5 and T6 are minutes of work.
+
+### NOT in scope (engineering)
+
+- Lifting every card's edits into the store (E1's second shape): the stable node keeps them with less change.
+- A general wide host for any column card: only the four long kinds need it (1A).
+
+### Engineering review completion summary
+
+- Step 0: Scope Challenge: scope accepted as-is
+- Reality rows: 7/7 emitted (PLAN_REALITY recorded below), 0 unverified premises
+- Architecture Review: 4 issues found (E1, E2, E3, E7)
+- Code Quality Review: 3 issues found (E4, E5, E6)
+- Test Review: diagram produced, 13 gaps identified, all planned
+- Performance Review: 0 issues found
+- NOT in scope: written
+- What already exists: written (design review table, row on the center rule corrected)
+- TODOS.md updates: None
+- Failure modes: 0 critical gaps flagged
+- Unresolved decisions: 0 in this review
+- Outside voice: DeepSeek V4 Pro through Codex, unavailable (timed out at the five-minute limit; no substitute reviewer, per the owner's rule)
+- Parallelization: 1 lane, 0 parallel / 6 sequential
+- Lake Score: N/A (no completeness question asked)
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | CEO Review | `/plan-ceo-review` | Scope & strategy | 0 | — | not run for this plan |
-| Outside Review | Claude subagent (design voices) | Independent 2nd opinion | 1 | issues_found | 12 findings, all folded into the decisions |
-| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 0 | — | not run |
+| Outside Review | `codex exec -p deepseek-review` (eng) | Independent 2nd opinion | 1 | unavailable | timed out at five minutes; design phase: Claude subagent, 12 findings folded in |
+| Eng Review | `/plan-eng-review` | Architecture & tests (required) | 1 | issues_open | 20 issues, 0 critical gaps |
 | Design Review | `/plan-design-review` | UI/UX gaps | 1 | clean | score: 2/10 → 9/10, 5 decisions |
 | DX Review | `/plan-devex-review` | Developer experience gaps | 0 | — | not run |
 
-- **OUTSIDE COVERAGE:** design phase: native Claude subagent completed; Codex skipped by the owner's choice (no external provider ran).
-- **VERDICT:** DESIGN CLEARED. Eng review required before building.
+- **OUTSIDE COVERAGE:** design phase: native Claude subagent completed, Codex skipped by the owner's choice. Eng phase: DeepSeek V4 Pro through Codex unavailable (timeout); no native substitute.
+- **VERDICT:** DESIGN CLEARED. ENG REVIEWED: every finding (E1 to E7) is decided and mapped to tasks T1 to T4; status is issues_open only because the findings are mapped work. Ready to implement.
 
 NO UNRESOLVED DECISIONS
