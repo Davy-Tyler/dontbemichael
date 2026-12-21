@@ -348,10 +348,10 @@ later the AppImage does not start; use the `.deb` there.
   our website. It goes out only when you press Send, from your own mailbox, after you agree we may
   publish it and take it down if you ask. See [`TELEMETRY.md`](./TELEMETRY.md#case-studies-you-send-us).
 - **Which businesses run the office.** Don't Be Michael is 100% free. To justify the investment we
-  need to see interest and impact, so once a week the app tells us your business name, city,
-  state, country and kind of business. We keep it in our PostHog account and never share or sell
-  it to anyone. To have your business removed, email hello@dontbemichael.com. See
-  [`TELEMETRY.md`](./TELEMETRY.md#which-businesses-run-the-office).
+  need to see interest and impact, so once a week the app tells us your business name, website,
+  city, state, country and kind of business, and the industry you typed if none fitted. We keep it
+  in our PostHog account and never share or sell it to anyone. To have your business removed, email
+  hello@dontbemichael.com. See [`TELEMETRY.md`](./TELEMETRY.md#which-businesses-run-the-office).
 - **No other usage data.** Beyond that record the app sends nothing about how you use it. Failures
   the developers can fix in code (a crash, a team member stuck in a loop) are reported
   automatically, as fixed fields with no names, messages or files, so they get fixed. See

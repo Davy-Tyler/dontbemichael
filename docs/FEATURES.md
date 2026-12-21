@@ -468,9 +468,10 @@ moving, and brings you only the decisions that need you.
   because of a bug. Each report is fixed fields only, with no names, messages or files, and
   anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
 - Which businesses run the office: the app is 100% free, so to see interest and impact it tells us
-  your business name, city, state, country and kind of business, once a week while the office runs,
-  kept in our PostHog account and never shared or sold. Every office is counted; the info icon by
-  Business name in setup and Settings says so. Email hello@dontbemichael.com to be removed.
+  your business name, website, city, state, country and kind of business (and the industry you typed
+  when none fitted), once a week while the office runs, kept in our PostHog account and never shared
+  or sold. Every office is counted; the info icon by Business name in setup and Settings says so.
+  Email hello@dontbemichael.com to be removed.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no
   Markdown marks into a plain box such as LinkedIn. A spreadsheet pastes as real cells, a picture
@@ -502,7 +503,8 @@ moving, and brings you only the decisions that need you.
 - Reply cards link the other person's last email, and ours when it came after.
 - The street field says when it is looking up an address, and when nothing matched.
 - A plan limit break can be checked now, after a bigger plan or a new sign in (issue 847).
-- Each office tells us weekly which business runs it: name, city, state, country and kind, to our
+- Each office tells us weekly which business runs it: name, website, city, state, country, kind and
+  the industry typed when no kind fits, to our
   PostHog with no IP kept; no switch; never shared or sold; removal by email. Disclosed on the info
   icon beside Business name, in TELEMETRY.md and README.
 - Hook bridges leave only once their answer is written, so answers over 8 KB reach the engine whole.
