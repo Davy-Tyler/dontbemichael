@@ -24,6 +24,7 @@ import { randomBytes } from 'node:crypto';
 import { runHiddenModel } from './hiddenModel';
 import { quickCheckOptions, type QuickCheckDeps } from './standingCheck';
 import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
+import { replyShape } from '../shared/jsonReply';
 import {
   decideReply, readReplyParts, replyCheckTooLong, replyPartsPrompt, sendBackText,
   type AnsweredMessage, type CheckedReply, type ReplyPart
@@ -109,13 +110,24 @@ export class ReplyChecker {
     if (replyCheckTooLong(reply, messages, earlier)) return { failed: 'too-long' };
     return this.limited(async () => {
       try {
-        const result = await runHiddenModel(replyPartsPrompt(reply, messages, randomBytes(6).toString('hex'), earlier), quickCheckOptions(this.deps));
+        const result = await runHiddenModel(replyPartsPrompt(reply, messages, randomBytes(6).toString('hex'), earlier), {
+          ...quickCheckOptions(this.deps),
+          // Taken early only once it reads as the answer: Claude can write a
+          // sentence as its own block before the JSON, and the first block
+          // was read as the whole answer (issue 863; as Work style updates,
+          // 2026-12-17). Otherwise the quiet screen after the turn takes the
+          // last text.
+          answerReady: (text) => 'parts' in readReplyParts(text)
+        });
         // An answer that came back but can't be read names why, in fixed
-        // words, so a report says which shape it was (issue 854).
+        // words, so a report says which shape it was (issue 854), and how it
+        // was laid out: no JSON, words first, or the object (issue 863).
         const read = result.ok ? readReplyParts(result.text ?? '') : null;
         if (read && 'parts' in read) return { parts: read.parts };
         const reason = read ? `unreadable: ${read.unread}` : hiddenFailReason(result);
-        this.deps.log?.({ kind: 'reply-check-unread', reason, ...hiddenFailLog(result) });
+        const failed = hiddenFailLog(result);
+        const context = read ? { ...(failed.context ?? {}), reply: replyShape(result.text ?? '') } : failed.context;
+        this.deps.log?.({ kind: 'reply-check-unread', reason, ...(context ? { context } : {}) });
         return { failed: reason };
       } catch (e) {
         this.deps.log?.({ kind: 'reply-check-unread', reason: String(e).slice(0, 200) });

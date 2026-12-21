@@ -48,6 +48,15 @@ test('the parser takes only the fixed shape', () => {
   assert.equal(R.parseReplyParts('{"parts":[{"part":"","wants_reply":true,"state":"no"}]}'), null);
 });
 
+test('an answer with a note after it or a raw line break in a label is read (issue 863)', () => {
+  // Value: protects=a whole answer is not refused for a note or a line break the other checks already forgive; fails_when=the reply check goes back to one strict JSON.parse; why_new=issue 863 reported answer-not-json from 0.6.9; seam=none; no_claim=that the reported answers had either
+  const good = '{"parts":[{"part":"Hours","wants_reply":true,"state":"answered"}]}';
+  const want = [{ label: 'Hours', wants: true, state: 'answered' }];
+  assert.deepEqual(R.parseReplyParts(`${good}\n\nNote: the {thanks} line needs nothing.`), want, 'a note after it with braces');
+  assert.deepEqual(R.parseReplyParts('{"parts":[{"part":"Opening\nhours","wants_reply":true,"state":"answered"}]}'), [{ label: 'Opening hours', wants: true, state: 'answered' }], 'a raw line break in a label');
+  assert.deepEqual(R.parseReplyParts(`Here is the check:\n${good}`), want, 'words before it');
+});
+
 test('a near miss is read, and an answer that is not the shape says which way (issue 854)', () => {
   // Value: protects=a reply is not refused or held for a spelling the model chose, and the next report names what came back; fails_when=a state with a space or underscore or a wants_reply of "true" is refused, or every failure still reports as answer-unparseable; why_new=issue 854 reported answer-unparseable from 0.6.7 with no way to tell which shape came back; seam=none; no_claim=which of these the reported answer was (its text is never kept)
   assert.deepEqual(R.parseReplyParts('{"parts":[{"part":"Hours","wants_reply":"True","state":"Answered before"},{"part":"Photo","wants_reply":false,"state":"not_checked"}]}'), [

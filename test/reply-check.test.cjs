@@ -132,3 +132,28 @@ test('a reply too long to read whole is never judged on part of it', async () =>
   assert.equal(out.go, false);
   assert.equal(calls.length, 0);
 });
+
+test('the check waits for its whole answer, and an unreadable one says how it was laid out (issue 863)', async () => {
+  // Value: protects=a sentence Claude writes before the JSON is never read as the answer, and the next report says how an unreadable answer looked; fails_when=the reply check takes the first text block again, or its log loses the reply shape; why_new=issue 863 reported answer-not-json from 0.6.9 six times on one Mac with no way to tell prose from bad JSON; seam=runHiddenModel; no_claim=which shape the reported answers had
+  const logs = [];
+  const { c, calls } = checker({ ok: true, text: PASS }, { log: (e) => logs.push(e) });
+  assert.equal((await c.check(req())).go, true);
+  const ready = calls[0].opts.answerReady;
+  assert.equal(typeof ready, 'function', 'the early poll asks before it takes a text');
+  assert.equal(ready("I'll check each part of the message against the reply."), false, 'a sentence first is not the answer');
+  assert.equal(ready(PASS), true);
+  assert.equal(ready(`Here is the check:\n${PASS}`), true, 'words before a whole answer still read');
+  for (const [text, reply] of [['All parts are answered.', 'no-json'], ['Here it is: {"answer":"yes"}', 'prose-first'], ['{"parts":[]}', 'json']]) {
+    const l = [];
+    const { c: c2 } = checker({ ok: true, text }, { log: (e) => l.push(e) });
+    await c2.check(req({ path: 'card' }));
+    assert.equal(l[0].kind, 'reply-check-unread');
+    assert.deepEqual(l[0].context, { reply }, text);
+  }
+  const l = [];
+  const { c: c3 } = checker({ ok: false, error: 'hidden session timed out' }, { log: (e) => l.push(e) });
+  await c3.check(req({ path: 'card' }));
+  assert.equal(l[0].context, undefined, 'no answer, no shape');
+  const { cleanContext } = loadTs('src/shared/failureReport.ts');
+  assert.deepEqual(cleanContext('hidden-call-failed', { reply: 'prose-first' }), { reply: 'prose-first' }, 'the report carries it');
+});
