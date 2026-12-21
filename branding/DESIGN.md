@@ -2306,6 +2306,10 @@ what an owner checks first (owner, 2026-10-12): Blocked and Waiting side by side
 both columns with its cards two across, then To do and Doing as count rows without cards;
 under 480 px everything stacks in that order. The board never scrolls sideways.
 
+Since 0.6.9 (owner, 2026-12-21, site design review D4): the board's task card (`tcard`) is drawn once outside the
+board, in `/calendar`'s Meetings section (§9.24), so the same app card looks the same wherever the site shows it.
+Every other board class stays on the board.
+
 ### 9.14 File tabs (web)
 
 A How it works section (§9.22) after the board and before Pulse: eyebrow "Files", heading "Read the file he means, beside his question.", a lead that
@@ -2487,6 +2491,11 @@ second name (a hard link) are refused, and the answer says which." (since 0.5.4)
 the backup paragraph: "Keep mail in the inbox is a switch for each mailbox, off by default. With it on, the team
 still deals with every email, but marks it read, and labels it on Gmail, instead of moving it out of your inbox.
 Junk still goes to junk, and nothing is deleted." (since 0.4.7).
+Since 0.6.9 (owner, 2026-12-21, site CEO review E3, design review D7): Where your data lives adds, as its second
+paragraph, right after what is kept on your computer: "The app never listens. The microphone in Michael's box opens
+your computer's own dictation, which types into the box, and the app never uses the microphone itself." It says
+"never uses the microphone", not that the app asks for no microphone access, because the system owns the dictation
+permission.
 
 ### 9.17 Pulse (web)
 
@@ -2650,6 +2659,12 @@ in testing: join the testers.", the last three words a link to issue 35. The JSO
 line, the closing meta line and `softwareVersion`. The words a visitor sees when the page loads, counted after these
 edits and the job cards (§9.21) and with the hero link gone (§9.3), are the new cap: 1281 (it was 1246).
 
+Since 0.6.9 (owner, 2026-12-21, site CEO review E2): the FAQ adds "Can it take notes in my meetings?" right after the
+mailboxes question: "Not by joining the call. Zoom, Google Meet and Teams already write up a meeting and email it.
+Send that email to a mailbox your office reads, and the team does the next steps. See how meetings work.", the last
+four words a link to `/calendar#meetings` (§9.24). The JSON-LD copy matches word for word. The answer's first three
+sentences are the same words as `/calendar`'s meetings question. The question's 7 words raise the cap to 1513.
+
 ### 9.20 Trust cards (web)
 
 The home page's third question: one `card` panel (`r-2xl`, `shadow-md`, padding 40, 28 under 980 px)
@@ -2753,6 +2768,13 @@ The board lead adds how a card's description reads (0.5.9); the file tab notes a
 fallback version is v0.6.0 (§9.8). llms.txt says each owner facing line from 0.4.4 to 0.6.0 in the page's own words,
 each ending with its release in brackets, links `/email` and `/calendar`, says the Linux beta with issue 35 in place
 of "Linux will follow", and Status says "Latest version v0.6.0".
+
+Since 0.6.9 (owner, 2026-12-21, app issue 855, site CEO review, design review): the Ask Michael tile adds, right after
+its four state pills, "To speak instead of typing, press the microphone in the box: on a Mac it opens Dictation, and
+on Windows it shows the voice typing shortcut. The app itself never listens." It names Mac and Windows only: the app
+shows no button on Linux, which has no system dictation (`dictate.start`, `dictate.windowsHint`). "Microphone" appears
+on the site only where it says the app never listens: this tile, Where your data lives (§9.16) and llms.txt, whose
+Ask Michael line ends "Speak instead of typing (since v0.6.9)" with the same facts and the Windows key and H.
 
 ### 9.23 Customer band (web)
 
@@ -2897,6 +2919,52 @@ New parts on the feature pages: people chips (`wa-chips`, `wa-chip`; 12/16, `neu
 with an `amber` inset ring, `.off` on no ground with a `line-2` inset ring, struck through in `ink-4`), the filled in
 highlight (`wa-fill`, 600 on `neutral-soft`, 0 × 2 padding), the promise row (`wa-promise`) and the earlier times
 link (`wa-earlier`, 600 12/16 `indigo-text`).
+
+Since 0.6.9 (owner, 2026-12-21, app issue 855, site CEO review E1 and D2, eng review D1 and D2, design review D1 to
+D6, picked from three HTML prototypes: C, the three step flow): `/calendar` shows what happens before and after a
+meeting. The hero lead ends "On the day, join from Today, and after the call the team does the next steps." (D1); h1,
+title, description and share card stay. A Meetings section (`#meetings`) sits between the earliest times pair
+(`#times`) and Connect:
+
+- Head: eyebrow "Meetings", h2 "From the calendar to the work.", lead "No bot joins your call. Your meeting tool takes
+  the notes; the team does the next steps."
+- Three steps, side by side, 32 px apart, 40 px below the lead. Each is a picture (a `wa-pic`, one `role="img"` with an
+  `aria-label` saying all it shows, its parts `aria-hidden`), then an h3 (18/26, 20 px above) and one line (15/23,
+  `ink-2`). No step labels or numbers over the pictures (D2): the h3s carry the order.
+  1. "Join from Today.": the Today card on Needs you in the app's own words (`today.*`): "Today", rows of a mono time
+     column (64 px, 12/16 `ink-3`) and a title, 9:30 AM Weekly ops with "in 8 min" (`indigo-text` 11/15) and a 26 px
+     `indigo` Join button, 11:00 AM Call with Northwind Cafe, 2:00 PM Supplier check in, and "2 more" in `indigo-text`.
+     Under the 11:00 row, "2 waiting on you" in `ink-3` with an `ink-4` dot: the app draws it coral, the site does not,
+     so the page keeps one Needs you pill and coral one meaning (D3, §2). Line: "Needs you opens on the day's meetings.
+     The next one counts down, and Join opens its Zoom, Meet or Teams link ten minutes before."
+  2. "The summary reaches the office.": an email card, From "Zoom, to office@" (11/15 `ink-3`), Subject "Meeting
+     summary: Weekly ops", Next steps "Dwight sends Northwind the revised quote. Pam books the tasting room for
+     Thursday." Line: "Zoom, Google Meet and Teams can email a summary with next steps. Send it to a mailbox your office
+     reads; no Google connection needed."
+  3. "The next steps get done.": two task cards drawn with the board's card (`tcard`, §9.13; D4): #T160 "Send Northwind
+     the revised quote", Dwight, and #T161 "Book the tasting room for Thursday", Pam, each with "From Weekly ops summary"
+     (11/15 `ink-3`). Line: "The team member who reads it does what their job covers, and Michael makes the rest into
+     tasks for the right person."
+- Then an h3 "Send the summary to the office", styled as a mono label (12/16, uppercase, `ink-3`, 28 px above) but a
+  real heading so screen readers can jump to it (D6), over a list of three rows (a 120 px column for the tool name in
+  600, then the line; 1 px `line` rules; 14/21): Zoom, "AI Companion emails the summary to the host."; Google Meet,
+  "Take notes for me emails the organizer, on paid Google plans."; Teams, "The recap goes to the people invited, with
+  Teams Premium or Microsoft 365 Copilot. Invite the office mailbox, or forward it." Tools are named in words only, no
+  logos (as WhatsApp above). The Teams row names no mailbox limit (owner, eng review D2, an accepted risk: the office
+  cannot read Microsoft 365 mail yet).
+- Widths: three across above 900 px. From 641 to 900 px each step is a row, picture (5fr) beside its h3 and line
+  (7fr), 32 px apart, 40 px between steps, so the pictures keep their size (D5). At 640 px and under, picture then
+  text, 32 px between steps. Under 480 px the setup rows put the tool name above its line. Never sideways at 320 px.
+- The FAQ adds a sixth question after "Where does my Google data go?": "Can the team take notes in my meetings?",
+  "Not by joining the call. Zoom, Google Meet and Teams already write up a meeting and email it. Send that email to a
+  mailbox your office reads, and the team does the next steps." (the same words as the home FAQ's, §9.19), with
+  matching JSON-LD. llms.txt's Mailboxes line adds "Meeting notes into tasks" with the same facts, linking
+  `/calendar#meetings`.
+
+The meetings styles are their own block in site.css, after the feature pages ("/calendar #meetings" to "End of the
+meetings section"), every rule under `#meetings`, with no coral; the `td-` (Today) and `mt-` (meetings) classes appear
+on `/calendar` only. Whether the team turns a no reply meeting summary into tasks has not been tried with a real one
+(owner, CEO review D2: ship on the owner's word).
 
 ---
 
@@ -3170,6 +3238,7 @@ Needs you rework on `design/studio-v2`, through 2026-10-01). Each row is **Fix**
 | 2026-12-07 | First launch (`docs/designs/first-launch-setup.md`): the opening card's setup mode, a checklist of what a new office really does, ending on "All set" (§7.24); the clock pill reads "Setting up" until it ends (§7.3); the first day tour bubble (§7.23); the opening card is opaque in both themes; Needs you keeps one waiting line during the launch lock; a Michael whose engine never started gets his own card, not "Your office is empty"; the view tabs give way first in a short top bar. |
 | 2026-12-12 | Web: app 0.4.4 to 0.6.0 on the site, for owners. Nav: Features (WhatsApp, Calendar, Email) replaces What it does, one shared `nav.js`, the full nav on /404 (§9.1); the hero link goes (§9.3). New `/email` and `/calendar` feature pages from the `/whatsapp` layout, §9.24 renamed Feature pages; their social cards from two new reference screens (§9.7, §20). Linux beta in testing with a testers link in place of Linux to follow (§9.6, §9.8). Home FAQ, job cards and Google link, cap 1281 (§9.19, §9.21); /security the Allowed list, Keep mail in the inbox and key files (§9.16); How it works eight tiles on a six column track, new lines and the app's current labels, /download Your first launch, fallback v0.6.0, llms.txt (§9.8, §9.22). Site CEO, design and eng reviews, owner D1 to D16 and DR1 to DR9. |
 | 2026-12-20 | Wide card: a long Needs you card (email or WhatsApp draft, Work style update, Report card) opens wide in the center beside the column, the indigo row where it was, header and buttons pinned, `t-read`; strip under 560 px; edits kept when it leaves; never remembered (§7.6, §7.8). |
+| 2026-12-21 | Web: speaking to Michael and meeting notes (app 0.6.9, issue 855) on the site, for owners. `/calendar` gains a Meetings section, "From the calendar to the work.", three pictured steps (the Today card with Join, the summary email, two board task cards) and a setup list for Zoom, Google Meet and Teams, plus a hero sentence and an FAQ question (§9.24); the board's `tcard` drawn there too (§9.13); the home FAQ asks "Can it take notes in my meetings?" (§9.19); the Ask Michael tile says how to speak instead of typing on Mac and Windows (§9.22); /security says the app never listens (§9.16). |
 
 ---
 
