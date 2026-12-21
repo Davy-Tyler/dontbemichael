@@ -22,11 +22,14 @@ export interface DockCenterState {
   /** A person's or Michael's panel is open and the owner chose wide for panels. */
   panelWideOpen: boolean;
   claim: CenterClaim;
+  /** A long Needs you card holds the center (cardCentered): the 1:1 waits at
+   *  the side until it goes back (needs-you-card-wide.md, E2). */
+  cardCentered?: boolean;
 }
 
 /** The 1:1 is wide in the center. */
 export function dockCentered(s: DockCenterState): boolean {
-  if (!s.dockOpen || !s.dockWide || s.dockSideForNow) return false;
+  if (!s.dockOpen || !s.dockWide || s.dockSideForNow || s.cardCentered) return false;
   return !(s.claim === 'column' && s.panelWideOpen);
 }
 
@@ -62,3 +65,59 @@ export function fileClosedPatch(s: { dockAsideForFile: boolean }, viewAfter: str
 
 /** The element id of the center host the wide 1:1 is drawn into (App.tsx). */
 export const DOCK_CENTER_ID = 'cth-dock-center';
+
+/**
+ * A long Needs you card open wide (docs/designs/needs-you-card-wide.md): an
+ * email draft, a WhatsApp reply, a Work style update or a Report card moves
+ * to the center beside the column, which stays live (D1). Only the owner's
+ * click sets it and it is never remembered (3A); the wide 1:1 and a wide panel
+ * yield while it holds the center, and anything else the owner opens there
+ * clears it (E2). A file tab sends it to the side for now (M6).
+ */
+export interface WideCard { key: string; asideForFile: boolean }
+
+/** Where a wide card can stay: the Needs you board in the column, on the
+ *  office or a file tab. A person's panel, a closed column or another view
+ *  sends it back (M6). */
+export function wideCardStays(s: { rightColumn: string; floorView: string }): boolean {
+  return s.rightColumn === 'board' && (s.floorView === 'office' || s.floorView === 'file');
+}
+
+/** The card is in the center right now. */
+export function cardCentered(s: { wideCard: WideCard | null; rightColumn: string; floorView: string }): boolean {
+  return !!s.wideCard && !s.wideCard.asideForFile && wideCardStays(s);
+}
+
+/** A file shown while a card is wide sends it to the side for now. */
+export function cardFileShownPatch(c: WideCard | null): { wideCard: WideCard } | null {
+  return c && !c.asideForFile ? { wideCard: { ...c, asideForFile: true } } : null;
+}
+
+/** The last file tab closed: a card a file moved comes back wide. */
+export function cardFileClosedPatch(c: WideCard | null, viewAfter: string): { wideCard: WideCard } | null {
+  return c?.asideForFile && viewAfter !== 'file' ? { wideCard: { ...c, asideForFile: false } } : null;
+}
+
+/** The room beside the column is under 560 px (6A): the column folds to its
+ *  strip while the card is wide, and the card takes the wide panel's frame.
+ *  52 px is the frame's start inset (24) plus its gap before the column (28). */
+export function cardStrip(windowWidth: number, columnWidth: number): boolean {
+  return windowWidth - columnWidth - 52 < 560;
+}
+
+/** Which line a card that left the board while wide shows (2A), from its
+ *  final state: answered somewhere else, or taken back (withdrawn, replaced,
+ *  handed on, its member gone, or no state found). */
+export function goneReason(state: string | null | undefined): 'answered' | 'took' {
+  return state === 'approved' || state === 'sent' || state === 'sending' || state === 'declined' || state === 'changes' ? 'answered' : 'took';
+}
+
+/** The element id of the center host a wide card is drawn into (App.tsx). */
+export const CARD_CENTER_ID = 'cth-card-center';
+
+/** The long kinds that can open wide, and only they (needs-you-card-wide.md,
+ *  1A): email and WhatsApp drafts (the mail: cards), Work style updates
+ *  (offer:) and Report cards. Short kinds never carry the button. */
+export function longCard(prefix: string, report = false): boolean {
+  return report || prefix === 'mail:' || prefix === 'offer:';
+}

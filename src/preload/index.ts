@@ -1374,8 +1374,8 @@ const api = {
   /** Main builds the page and the PDF from its own draft (no words from the
    *  screen, case-study-tab.md D2); `openMailApp` opens the mail app after saving. */
   caseStudySavePdf: (input: CaseInput, openMailApp: boolean): Promise<CaseSaveResult> => ipcRenderer.invoke('caseStudy:savePdf', input, openMailApp),
-  /** Sends to the fixed address only; the screen names the mailbox and ticks permission. */
-  caseStudySend: (input: CaseInput, mailbox: string, permission: boolean): Promise<CaseSendOutcome> => ipcRenderer.invoke('caseStudy:send', input, mailbox, permission),
+  /** Sends to the fixed address only; the screen names the mailbox, and pressing Send is the consent. */
+  caseStudySend: (input: CaseInput, mailbox: string): Promise<CaseSendOutcome> => ipcRenderer.invoke('caseStudy:send', input, mailbox),
   caseStudyDismissInvite: (): Promise<boolean> => ipcRenderer.invoke('caseStudy:dismissInvite'),
   /** Starts preparing the case study in the background (or says where it stands). */
   caseStudyPrepare: (input: CaseInput): Promise<CasePrep> => ipcRenderer.invoke('caseStudy:prepare', input),
@@ -1492,6 +1492,8 @@ const api = {
     return () => ipcRenderer.removeListener('githubHeld:updated', listener);
   },
   listMailProposals: (): Promise<MailProposal[]> => ipcRenderer.invoke('mailProposals:list'),
+  /** One email card's state now, or null when gone (needs-you-card-wide.md, 2A). */
+  mailProposalState: (id: string): Promise<string | null> => ipcRenderer.invoke('mailProposals:state', id),
   decideMailProposal: (id: string, decision: ProposalDecision, edit: { subject?: string; body?: string; files?: number[]; people?: number[] }, note?: string, standing?: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('mailProposals:decide', id, decision, edit, note, standing),
   /** One file on an email card, opened in its own app from the copy the app kept (agent-attach-files.md). */
@@ -1694,6 +1696,8 @@ const api = {
   /** Open the project's releases page for a notify-only update. */
   updateOpenRelease: (url?: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('update:openRelease', url),
+  /** Opens the system's own Dictation in the focused box (Mac only; false elsewhere). */
+  startDictation: (): Promise<boolean> => ipcRenderer.invoke('dictation:start'),
   /** Which OS this window runs on, for platform-specific copy. */
   platform: process.platform as string,
   arch: process.arch as string,

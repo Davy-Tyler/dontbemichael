@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.8). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.9). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -67,6 +67,13 @@ moving, and brings you only the decisions that need you.
   and Michael fixes any card that doesn't. A card that points to a file is a short summary: the
   result in bold, at most three figures, one to a line, what needs you, then the file. Amounts
   read as plain text.
+- A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in
+  the middle of the window, beside the rest of Needs you, so you can read and edit it at full size.
+  Back to the side, Esc or the row where it was brings it back; if it is taken back meanwhile, your
+  edits stay on screen to copy.
+- Speak instead of typing: the mic button in Talk to Michael opens your Mac's own Dictation in the
+  box (Windows shows the Win+H shortcut for its voice typing). The app never uses the microphone
+  itself.
 - Ask Michael anything from the Talk to Michael box: he answers in a conversation that opens above
   it on your latest question, with older ones folded behind Show earlier, and each question shows
   where it stands until it is answered. Waiting for you, and the red count, take you to Michael's
@@ -406,8 +413,10 @@ moving, and brings you only the decisions that need you.
   logo large in a hero of your colour, read from your website (SVG logos too), and every number
   comes from Pulse. It opens as a tab beside your other tabs, and the page is the app's own,
   written from your office's figures for the last 30 days, with nothing to change by hand. Send it
-  to us from your own mailbox as a web page with a PDF copy, or save both. After a month of work,
-  Pulse invites you once.
+  to us from your own mailbox as a web page with a PDF copy, or save both. The panel beside it says
+  why to get featured: your own story page on our site, a link to your website, and a chance to be
+  featured by GAACC. Pressing Send is your permission to publish; ask any time and we take it down.
+  After a month of work, Pulse invites you once.
 
 ### 8. Built for small business owners
 - Setup by kind of business: restaurant and food, retail, professional services, home services,
@@ -468,15 +477,27 @@ moving, and brings you only the decisions that need you.
   because of a bug. Each report is fixed fields only, with no names, messages or files, and
   anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
 - Which businesses run the office: the app is 100% free, so to see interest and impact it tells us
-  your business name, city, state, country and kind of business, once a week while the office runs,
-  kept in our PostHog account and never shared or sold. Every office is counted; the info icon by
-  Business name in setup and Settings says so. Email hello@dontbemichael.com to be removed.
+  your business name, website, city, state, country and kind of business (and the industry you typed
+  when none fitted), once a week while the office runs, kept in our PostHog account and never shared
+  or sold. Every office is counted; the info icon by Business name in setup and Settings says so.
+  Email hello@dontbemichael.com to be removed.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no
   Markdown marks into a plain box such as LinkedIn. A spreadsheet pastes as real cells, a picture
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.6.9 (2026-12-21)
+- A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in
+  the middle of the window, beside the live Needs you column, never remembered. Esc, Back to the
+  side or its row brings it back with your edits; a small window folds the column to its strip; a
+  card taken back while wide keeps your edits on screen to copy. Its button is the arrow's twin.
+- A mic button in Talk to Michael and Michael's chat opens the Mac's own Dictation; Windows shows
+  the Win+H shortcut (issue 855). The app never uses the microphone itself.
+- The case study panel is Get Featured, with the reasons to send it; Send is the consent to publish.
+- The weekly business count adds the website and the industry typed when no kind fits.
+- A reply to a message with more than 30 parts is checked (up to 200) instead of held (issue 859).
 
 ### 0.6.8 (2026-12-20)
 - The privacy check keeps words a question says are on a page of your own website, such as a

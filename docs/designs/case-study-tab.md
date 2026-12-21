@@ -18,6 +18,8 @@ Status: CEO review complete (mode HOLD SCOPE). D1, D2, D3 settled by the owner. 
   from the office's facts and not changed by hand.
 - **Target.** The case study opens as a tab in the top bar, beside the owner's other tabs. It shows
   the finished page and only what sending needs: the permission tick, the mailbox, Send and Save.
+  (Since 2026-12-21 there is no tick: pressing Send is the consent, and the panel says why to get
+  featured. See get-featured-panel.md.)
 - **Do nothing.** The overlay keeps blocking the app, and the page keeps owner written words beside
   Pulse's numbers.
 
@@ -118,8 +120,8 @@ tab does.
 
 **3. Security and threat model.** Removing the editing closes the path for owner typed words or
 numbers beside Pulse's figures: main stops reading words from the screen at all (E2), so a tampered
-renderer can't put text on the page we receive. The permission tick and the owner's own mailbox
-stay as they are (D1, D9 of case-study.md). Privacy cost, accepted by the owner (D3): the page
+renderer can't put text on the page we receive. The permission tick (removed 2026-12-21,
+get-featured-panel.md A1) and the owner's own mailbox stay as they are (D1, D9 of case-study.md). Privacy cost, accepted by the owner (D3): the page
 always names the business, with its logo and website; the owner's protection is that nothing leaves
 unless they press Send.
 
@@ -162,7 +164,9 @@ the case study is saved but the logo.
 **10. Long-term.** Reversible: the words panel can come back from git. Debt: none added.
 
 **11. Design.** The tab label is "Case study". The page fills the left, a narrow column on the
-right holds the permission tick, the mailbox, Send and Save, and the info icon. No dashes in any
+right holds the permission tick, the mailbox, Send and Save, and the info icon (2026-12-21: the
+tick is gone; the column is headed Get Featured, with reasons and a take down line,
+get-featured-panel.md). No dashes in any
 new text.
 
 ## Error and rescue registry

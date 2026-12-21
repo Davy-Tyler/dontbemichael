@@ -9,6 +9,16 @@ describes what the app sends changes to say so, why (the product is 100% free, a
 investment we need to gauge interest and impact), and that this data is never shared with or sold
 to anyone. There is no way to stop it: no switch, and DO_NOT_TRACK does not apply (D2).
 
+## Added: the industry line and the website (owner, 2026-12-21)
+
+The first weekly counts showed 10 of 30 offices as `other`, which says nothing about what they
+do. Setup already asks those owners for their industry in their own words
+(`companyProfile.industry`), so the record now carries it as `industry`: plain text, at most 80
+characters, empty when none was typed. It is part of the fingerprint, so an office that types or
+changes it sends again. The website from the company profile goes with it as `website` (plain
+text, at most 200 characters, empty when none), so a business can be told apart from another of
+the same name. Every place that lists what is sent says so.
+
 ## The ask (owner, 2026-12-18)
 
 "it's a desire to know at least which businesses are running the office. this helps in

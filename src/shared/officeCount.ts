@@ -2,7 +2,8 @@
  * Which businesses run the office (docs/designs/which-businesses-run-the-office.md).
  *
  * Once a week while the app runs, each office tells the developer's PostHog
- * project its business name, city, state, country and kind of business. The
+ * project its business name, website, city, state, country, kind of business
+ * and the industry the owner typed when no kind fitted (owner, 2026-12-21). The
  * owner decided every office is counted and nothing stops it (D1, D2); the
  * privacy words say so, and why. This module holds the rules only: what one
  * office's record is, its id, the week, and whether a send is due. The sender
@@ -32,6 +33,8 @@ export const COUNT_KEY_PATTERN = /^phc_[A-Za-z0-9._-]{16,}$/;
 
 const NAME_MAX = 120;
 const PLACE_MAX = 80;
+const INDUSTRY_MAX = 80;
+const WEBSITE_MAX = 200;
 
 /** The kinds setup offers, as the packs store them (resources/packs/*.json). */
 export const KINDS = ['restaurant-food', 'retail-shop', 'pro-services', 'home-services', 'saas-consulting'] as const;
@@ -43,6 +46,11 @@ export interface CountRecord {
   region: string;
   country: string;
   kind: CountKind;
+  /** The industry in the owner's words (company profile), '' when none:
+   *  setup asks for it when no kind fits, so it says what `other` means. */
+  industry: string;
+  /** The website in the company profile, as typed, '' when none. */
+  website: string;
 }
 
 /** What an office remembers about its last successful send. */
@@ -109,7 +117,10 @@ export function countRecord(src: CountSource): CountRecord | null {
   if (!name) return null;
   const { city, region } = countPlace(src);
   const country = plainText(addressOf(src.companyProfile).country, PLACE_MAX);
-  return { name, city, region, country, kind: countKind(src.businessType) };
+  const profile = src.companyProfile as { industry?: unknown; website?: unknown } | null | undefined;
+  const industry = plainText(profile?.industry, INDUSTRY_MAX);
+  const website = plainText(profile?.website, WEBSITE_MAX);
+  return { name, city, region, country, kind: countKind(src.businessType), industry, website };
 }
 
 const sha256 = (s: string): string => createHash('sha256').update(s).digest('hex');
@@ -122,7 +133,7 @@ export function countId(officeId: string): string {
 
 /** A local fingerprint of what was sent; it never leaves the computer. */
 export function countFingerprint(r: CountRecord): string {
-  return sha256(JSON.stringify([r.name, r.city, r.region, r.country, r.kind])).slice(0, 16);
+  return sha256(JSON.stringify([r.name, r.city, r.region, r.country, r.kind, r.industry, r.website])).slice(0, 16);
 }
 
 /** The ISO 8601 week of `ms`, in UTC, as `2026-W51`. */
@@ -159,7 +170,7 @@ export function parseState(raw: string | null): CountState | null {
  *  last seen date; `$ip: null` and `$geoip_disable` keep PostHog from storing
  *  an address or a location of its own (the project also discards client IP). */
 export function countEvent(key: string, id: string, r: CountRecord, week: string): Record<string, unknown> {
-  const fields = { name: r.name, city: r.city, region: r.region, country: r.country, kind: r.kind };
+  const fields = { name: r.name, city: r.city, region: r.region, country: r.country, kind: r.kind, industry: r.industry, website: r.website };
   return {
     api_key: key,
     event: COUNT_EVENT,

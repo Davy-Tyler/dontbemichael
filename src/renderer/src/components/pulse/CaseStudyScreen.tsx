@@ -1,8 +1,9 @@
 /**
  * The case study, in its own tab (docs/designs/case-study-tab.md): the page as
  * it prints on the left, read only, drawn from the same pageHtml main prints;
- * on the right only what sending needs, the mailbox, the permission tick, Send
- * and Save. The owner can't change the page (owner, 2026-11-04, D2 and D3): its
+ * on the right why to get featured, then what sending needs, the mailbox, Send
+ * and Save. Pressing Send is the consent (owner, 2026-12-21, get-featured-panel.md
+ * A1): no tick, the take down promise sits under the buttons and in the email. The owner can't change the page (owner, 2026-11-04, D2 and D3): its
  * words are the app's draft, its period the last 30 days, the business name
  * always shown, the logo the website's or none. Main builds the page and the
  * PDF itself from the draft it holds, so this screen sends no words at all.
@@ -13,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  PAGE_W, pageHtml, startingEdits,
+  PAGE_W, SITE_URL, pageHtml, startingEdits,
   type CaseDraft, type CaseInput, type CaseOpen, type CasePrep, type HeroPalette
 } from '@shared/caseStudy';
 import { useStore } from '@/store/store';
@@ -21,6 +22,10 @@ import { Panel, hint } from '../fieldText';
 import { InfoTip } from '../InfoTip';
 import { PixelButton } from '../PixelButton';
 import { APP_NAME } from '@shared/appName';
+
+/** Why get featured, in order (owner, 2026-12-21, get-featured-panel.md A3, D2, D3). */
+const SITE_HOST = SITE_URL.replace(/^https:\/\//, '');
+const REASONS = ['reason1', 'reason2', 'reason3', 'reason4', 'reason5', 'reason6', 'reason7'] as const;
 
 /** The landing page is drawn at its layout width and scaled to the well (D28). */
 const PREVIEW_MIN_H = 900;
@@ -36,7 +41,6 @@ export function CaseStudyScreen() {
   const [draft, setDraft] = useState<Draft>({ state: 'drafting' });
   const [logo, setLogo] = useState<{ logo: string; palette: HeroPalette } | null>(null);
   const [mailbox, setMailbox] = useState<string | null>(null);
-  const [permission, setPermission] = useState(false);
   const [send, setSend] = useState<Send>({ state: 'idle' });
   // The page's full height: a landing page scrolls (D28).
   const [pageH, setPageH] = useState(0);
@@ -175,7 +179,7 @@ export function CaseStudyScreen() {
   const doSend = async (): Promise<void> => {
     if (!mailbox) return;
     setSend({ state: 'sending' });
-    const r = await window.cth.caseStudySend(input, mailbox, permission).catch(() => null);
+    const r = await window.cth.caseStudySend(input, mailbox).catch(() => null);
     if (!alive.current) return;
     if (!r) { setSend({ state: 'error', text: t('caseStudy.failedNoReason') }); return; }
     if (r.ok) { setSend({ state: 'sent' }); return; }
@@ -230,6 +234,18 @@ export function CaseStudyScreen() {
           </div>
         )}
 
+        <div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>{t('caseStudy.whyTitle')}</div>
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {REASONS.map((k) => (
+              <li key={k} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 12, lineHeight: '17px' }}>
+                <span aria-hidden style={{ flex: 'none', width: 6, height: 6, marginTop: 6, borderRadius: 1, background: 'var(--cth-green)' }} />
+                <span>{t(`caseStudy.${k}`, { app: APP_NAME, site: SITE_HOST })}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+
         <Panel title={t('caseStudy.sendFrom')}>
           {senders.length === 0 && <div style={hint}>{t('caseStudy.noMailbox', { to: open && open !== 'failed' ? open.to : '' })}</div>}
           <div role="radiogroup" aria-label={t('caseStudy.sendFrom')} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -243,10 +259,6 @@ export function CaseStudyScreen() {
               </div>
             ))}
           </div>
-          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 12, fontSize: 12, lineHeight: '17px', cursor: 'pointer' }}>
-            <input type="checkbox" checked={permission} onChange={(e) => setPermission(e.target.checked)} style={{ marginTop: 2 }} />
-            <span>{t('caseStudy.permission', { app: APP_NAME })}</span>
-          </label>
         </Panel>
 
         <div aria-live="polite" style={status}>
@@ -258,13 +270,14 @@ export function CaseStudyScreen() {
 
         <div style={{ marginTop: 'auto', position: 'sticky', bottom: -16, background: 'var(--cth-card)', borderTop: '1px solid var(--cth-line)', padding: '14px 0 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
           {anySender ? (
-            <PixelButton size="lg" fullWidth disabled={!ready || !permission || !mailbox || busy || send.state === 'sent'} onClick={() => void doSend()}>
+            <PixelButton size="lg" fullWidth disabled={!ready || !mailbox || busy || send.state === 'sent'} onClick={() => void doSend()}>
               {send.state === 'sending' ? t('caseStudy.sending') : t('caseStudy.send', { app: APP_NAME })}
             </PixelButton>
           ) : (
-            <PixelButton size="lg" fullWidth disabled={!ready || !permission || busy} onClick={() => void doSave(true)}>{t('caseStudy.saveAndMail')}</PixelButton>
+            <PixelButton size="lg" fullWidth disabled={!ready || busy} onClick={() => void doSave(true)}>{t('caseStudy.saveAndMail')}</PixelButton>
           )}
           <PixelButton size="lg" variant="secondary" fullWidth disabled={!ready || busy} onClick={() => void doSave(false)}>{t('caseStudy.savePdf')}</PixelButton>
+          <div style={hint}>{t('caseStudy.takeDown')}</div>
         </div>
       </div>
     </div>

@@ -51,6 +51,18 @@ test('the case study screen shows the page and mailboxes under StrictMode, and n
     assert.equal(state.controls, 0, 'no field, picker or switch: the owner cannot change the page (case-study-tab.md, D2 and D3)');
     assert.equal(state.about, 'Bakes bread for cafes', "the page shows the app's draft");
     assert.deepEqual(state.buttons.filter((b) => b), ["Send to Don't Be Michael", 'Save the page'], 'only Send and Save');
+    // Get Featured (owner, 2026-12-21, get-featured-panel.md A1 to A3): the header,
+    // the reasons and the take down line show, and Send needs only a mailbox.
+    assert.match(state.text, /Get Featured/);
+    assert.match(state.text, /Why get featured/);
+    assert.match(state.text, /Your own story page on dontbemichael\.com, next to our other customers/);
+    assert.match(state.text, /Seen by thousands of Don't Be Michael users/);
+    assert.match(state.text, /A chance to be featured by GAACC, the Greater Austin Asian Chamber of Commerce/);
+    assert.match(state.text, /Free, and already written for you/);
+    assert.match(state.text, /Sending lets us publish it on our website\. Ask any time and we take it down\./);
+    assert.doesNotMatch(state.text, /will take it down if I ask/, 'no consent tick on screen');
+    assert.equal(state.sendDisabledBefore, false, 'the first mailbox that can send is picked, and Send needs no tick');
+    assert.equal(state.sendDisabledAfterPick, false, 'still ready after the owner picks the mailbox');
   } finally {
     try { fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* temp folder */ }
   }

@@ -80,6 +80,14 @@
     "personDept": "{{name}}, {{dept}}",
     "areaQuestion": "{{dept}} question",
     "areaQuestionFrom": "{{dept}} question, from {{name}}",
+    "wideRow": "Open wide: {{title}}",
+    "wideRegion": "{{title}}, open wide",
+    "wideGoneAnswered": "Answered in your chat with {{godName}}.",
+    "wideGoneTook": "{{name}} took this back.",
+    "wideEditsNotSent": "Your edits were not sent.",
+    "wideCopy": "Copy text",
+    "wideCopied": "Copied",
+    "wideClose": "Close",
     "mailFailed": "Couldn't save that. Try again.",
     "filesNotCopied": "Couldn't copy {{files}} for the team, so nothing was sent. Remove it or try again.",
     "report": "Report",
@@ -738,7 +746,7 @@
       "headline": "Hi, I'm {{godName}}.",
       "body": "I run your office. Tell me about your business and I'll suggest a starter team. You pick who joins.",
       "nameLabel": "Business name",
-      "countInfo": "This app is 100% free. To justify the investment we need to see interest and impact, so the app tells us your business name, city, state, country and kind of business, and once a week that your office is running. We keep it in our PostHog account and never share or sell it to anyone. To have your business removed, email {{email}}.",
+      "countInfo": "This app is 100% free. To justify the investment we need to see interest and impact, so the app tells us your business name, website, city, state, country and kind of business, the industry you typed if none fitted, and once a week that your office is running. We keep it in our PostHog account and never share or sell it to anyone. To have your business removed, email {{email}}.",
       "namePlaceholder": "e.g. Pho Saigon Kitchen",
       "ask": "What kind of business do you run?",
       "otherTitle": "Something else",
@@ -3320,8 +3328,16 @@
     }
   },
   "caseStudy": {
-    "title": "Your case study",
+    "title": "Get Featured",
     "info": "We read every case study and may feature yours on our website. Nothing is sent until you press Send.",
+    "whyTitle": "Why get featured",
+    "reason1": "Your own story page on {{site}}, next to our other customers",
+    "reason2": "Seen by thousands of {{app}} users",
+    "reason3": "A link from our site to yours, which helps your search ranking",
+    "reason4": "A chance to be featured by GAACC, the Greater Austin Asian Chamber of Commerce",
+    "reason5": "Proof your business runs on AI, with your office's real hours, emails and tasks",
+    "reason6": "A page and PDF to share with your customers and on social media",
+    "reason7": "Free, and already written for you",
     "getFeatured": "Get featured",
     "getFeaturedTip": "Send us your case study page. We may feature your business on our website, where new customers can find you.",
     "inviteTitle": "Your office has a month of work to show",
@@ -3336,8 +3352,8 @@
     "retry": "Try again",
     "sendFrom": "Send from",
     "noMailbox": "No mailbox can send yet. Save the page, then attach both files in your mail app to {{to}}.",
-    "permission": "{{app}} may publish this on its website, and will take it down if I ask",
     "send": "Send to {{app}}",
+    "takeDown": "Sending lets us publish it on our website. Ask any time and we take it down.",
     "sending": "Sending",
     "savePdf": "Save the page",
     "saveAndMail": "Save the page and open mail",
@@ -3515,5 +3531,9 @@
     "refreshDone": "Calendar read",
     "refreshFailed": "Calendar not read",
     "column": "Needs you"
+  },
+  "dictate": {
+    "start": "Speak instead of typing",
+    "windowsHint": "Press the Windows key and H together, then speak"
   }
 }

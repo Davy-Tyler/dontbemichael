@@ -5,7 +5,9 @@ import { useStore } from '@/store/store';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { AgentAvatar } from './AgentAvatar';
 import type { MemberLook } from './askMeFilter';
-import { ALWAYS_OPEN, FoldBody, FoldHeader, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { ALWAYS_OPEN, FoldBody, FoldHeader, WideMeta, foldActionsStyle, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { WideGone, WideSlot, useGoneLine, useKeepWide } from '@/shell/wideCard';
+import { goneReason } from '@/shell/wideCenter';
 import { GrowingTextarea } from './GrowingTextarea';
 import { PixelButton } from './PixelButton';
 import { emailHref, parseEmailHref } from '@shared/emailLink';
@@ -41,10 +43,13 @@ export function MailProposalCards({ proposals, refresh, look, hiddenIds, fold }:
   /** Folding under the board's one open card rule; open when not given. */
   fold?: (id: string) => FoldControl;
 }) {
+  // A card open wide that left the list stays, from its last copy, while the
+  // owner's edits are in it (needs-you-card-wide.md, 2A).
+  const shown = useKeepWide(proposals, (p) => `mail:${p.id}`);
   // A WhatsApp suggestion has its own card (docs/designs/whatsapp-channel.md).
-  return <>{proposals.map((p) => p.channel === 'whatsapp'
-    ? <WhatsAppSuggestionCard key={p.id} p={p} refresh={refresh} look={look?.(p.agentId)} hide={!!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} />
-    : <ProposalCard key={p.id} p={p} all={proposals} refresh={refresh} look={look?.(p.agentId)} hide={!!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} />)}</>;
+  return <>{shown.map(({ item: p, gone }) => p.channel === 'whatsapp'
+    ? <WhatsAppSuggestionCard key={p.id} p={p} refresh={refresh} look={look?.(p.agentId)} hide={!gone && !!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} gone={gone} />
+    : <ProposalCard key={p.id} p={p} all={proposals} refresh={refresh} look={look?.(p.agentId)} hide={!gone && !!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} gone={gone} />)}</>;
 }
 
 /** Wraps text in a bidi isolate (FSI ... PDI) for use inside a translated line. */
@@ -60,7 +65,7 @@ const field: CSSProperties = {
 const label: CSSProperties = { fontSize: 11, fontWeight: 600, color: 'var(--cth-ink-3)' };
 const meta: CSSProperties = { fontSize: 11.5, lineHeight: '16px', color: 'var(--cth-ink-2)', overflowWrap: 'anywhere' };
 
-function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailProposal; all: MailProposal[]; refresh: () => void; look?: MemberLook; hide: boolean; fold: FoldControl }) {
+function ProposalCard({ p, all, refresh, look: lk, hide, fold: f, gone = false }: { p: MailProposal; all: MailProposal[]; refresh: () => void; look?: MemberLook; hide: boolean; fold: FoldControl; gone?: boolean }) {
   // The other person's last email, and ours when it came after theirs, so
   // the owner sees what they last wrote (reply-card-last-email.md, A1). A
   // card without them links as before: the email the member named, else the
@@ -127,6 +132,14 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
   const blank = group ? blankProblem([subject, body, ...(p.promises ?? [])], keptPeople.map((i) => people[i])) : null;
   const shownPerson = people[keptPeople.includes(previewOf) ? previewOf : keptPeople[0]];
   const toWords = group ? t('askMe.mailGroupTo', { count: keptPeople.length }) : t('askMe.mailTo', { to: isolate(p.to) });
+  // Open wide (needs-you-card-wide.md): the reading layout, and when the card
+  // left the board meanwhile, why, with the owner's text to copy (2A).
+  const wide = !!f.wide?.on;
+  const edited = subject !== p.subject || body !== p.body || !!note.trim();
+  const goneLine = useGoneLine(gone, edited,
+    async () => goneReason(await window.cth.mailProposalState(p.id)),
+    (r) => (r === 'answered' ? t('askMe.wideGoneAnswered', { godName }) : t('askMe.wideGoneTook', { name })));
+  const title = group ? t('askMe.mailGroupTitle', { name, count: keptPeople.length }) : t('askMe.mailTitle', { name });
 
   // The note goes with Ask for changes: the owner's own, or Find earlier
   // times' fixed one on an email that offers times (owner, 2026-12-11).
@@ -146,6 +159,8 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
       // owner, 2026-12-01).
       const res = await window.cth.decideMailProposal(p.id, decision, decision !== 'decline' ? { subject, body, ...left } : {}, decision === 'changes' ? changeNote : undefined, standing);
       if (!res.ok) setFailed(true);
+      // Decided: a wide card goes back with no fuss (M6).
+      else if (useStore.getState().wideCard?.key === `mail:${p.id}`) useStore.getState().setWideCard(null);
     } catch {
       setFailed(true);
     } finally {
@@ -155,20 +170,23 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
   };
 
   return (
+    <WideSlot wide={f.wide} title={title} pin={f.pin}>
     <section
       aria-label={`${group ? t('askMe.mailGroupTitle', { name, count: keptPeople.length }) : t('askMe.mailTitle', { name })}${lk ? `, ${lk.dept}` : ''}`}
       data-askme-hidden={hide || undefined}
-      className={foldCardClass(f.open)}
-      style={foldCardStyle(f.open, hide)}
+      data-mail-card
+      className={foldCardClass(f.open, wide)}
+      style={foldCardStyle(f.open, hide, wide)}
     >
       {/* Folded: who it goes to and the subject as it stands (owner, 2026-11-05). */}
-      <FoldHeader open={f.open} toggle={f.toggle} summary={<>{toWords}<br />{subject}{kept.length > 0 && <><br />{t('askMe.mailFilesCount', { count: kept.length })}</>}</>} title={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, lineHeight: '17px', color: 'var(--cth-ink)' }}>
-          <AgentAvatar id={p.agentId} name={name} size={17} />
-          {group ? t('askMe.mailGroupTitle', { name, count: keptPeople.length }) : t('askMe.mailTitle', { name })}
+      <FoldHeader open={f.open} toggle={f.toggle} wide={f.wide} summary={<>{toWords}<br />{subject}{kept.length > 0 && <><br />{t('askMe.mailFilesCount', { count: kept.length })}</>}</>} title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: wide ? 14 : 12.5, fontWeight: 600, lineHeight: wide ? '20px' : '17px', color: 'var(--cth-ink)' }}>
+          <AgentAvatar id={p.agentId} name={name} size={wide ? 20 : 17} />
+          {title}
+          {wide && <WideMeta who={name} dept={lk?.dept} at={p.createdAt} />}
         </div>
       } />
-      <FoldBody open={f.open} pin={f.pin}>
+      <FoldBody open={f.open} pin={f.pin} wide={wide}>
       <div style={meta}>
         {/* Addresses isolated, so they read left to right inside an Arabic line. */}
         <div>{t('askMe.mailFrom', { from: isolate(from) })}</div>
@@ -323,7 +341,8 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
       )}
       <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         <span style={label}>{t('askMe.mailBody')}</span>
-        <GrowingTextarea className="cth-input" value={body} onChange={(e) => setBody(e.target.value)} disabled={busy} maxHeight={320} dir="auto" style={field} />
+        {/* Wide, the message grows with its text and the card scrolls as one (M2). */}
+        <GrowingTextarea className="cth-input" value={body} onChange={(e) => setBody(e.target.value)} disabled={busy} maxHeight={wide ? Infinity : 320} dir="auto" style={field} />
       </label>
       {/* An email that offers times: ask for the first free times from now
           (owner, 2026-12-11). A link under the times it is about, so the
@@ -393,9 +412,14 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
           placeholder={t('askMe.mailNote')} aria-label={t('askMe.mailNote')} style={field}
         />
       )}
-      {failed && (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, ...foldActionsStyle(wide) }}>
+      {/* A failed send says so right above the buttons, in view when wide (M4). */}
+      {failed && !gone && (
         <div role="alert" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>{t('askMe.mailFailed')}</div>
       )}
+      {goneLine && <WideGone line={goneLine} copy={() => `${subject}\n\n${body}`} />}
+      {/* A card that left the board keeps its text; its buttons go off (2A). */}
+      <fieldset disabled={gone} style={{ display: 'contents', border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       <div style={{ display: 'flex', gap: 7, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
         {asking ? (
           <>
@@ -410,7 +434,10 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
           </>
         )}
       </div>
+      </fieldset>
+      </div>
       </FoldBody>
     </section>
+    </WideSlot>
   );
 }

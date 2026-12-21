@@ -37,7 +37,7 @@ test('every ask is inside the locked part; the cards that unstick an opening are
   for (const outside of ['<OfficeBreakCard />', '<SilentEngineCards />', '<EngineSetupCard ', '<UpdateCard ', '<CliUpdateCard ']) {
     assert.ok(at(outside) < lock, `${outside} stays usable`);
   }
-  for (const inside of ['<ScheduleRequestCards', '<WorkStyleUpdateCards', '<MailProposalCards', '{waiting.map((row) => {', '<SetupNoticeCard />', '<DegradedNoticeCard ']) {
+  for (const inside of ['<ScheduleRequestCards', '<WorkStyleUpdateCards', '<MailProposalCards', '{shownRows.map((row) => {', '<SetupNoticeCard />', '<DegradedNoticeCard ']) {
     assert.ok(at(inside) > lock, `${inside} is locked`);
   }
 });

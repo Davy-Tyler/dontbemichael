@@ -133,7 +133,7 @@ export type CaseSendOutcome =
   | { ok: true }
   | { ok: false; kind: 'failed'; reason: string }
   | { ok: false; kind: 'maybe-sent' }
-  | { ok: false; kind: 'no-work' | 'no-permission' | 'no-mailbox' };
+  | { ok: false; kind: 'no-work' | 'no-mailbox' };
 /** The case study being prepared in main (owner, 2026-11-03: the owner never
  *  waits on an empty frame). `ready` carries what the screen opens with. */
 export type CasePrep =

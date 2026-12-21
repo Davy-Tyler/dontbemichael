@@ -7713,6 +7713,15 @@ const caseStudy = new CaseStudyService({
 });
 ipcMain.handle('caseStudy:prepare', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.prepare(i) : { state: 'idle' }; });
 ipcMain.handle('caseStudy:status', () => caseStudy.status());
+// The mic button in Michael's chat boxes (issue 855): on a Mac it opens the
+// system's own Dictation in the focused box, the same as Fn twice. macOS owns
+// the microphone and its permission; the app's own media gate stays closed.
+// Elsewhere there is no native route the app can start, so it answers false.
+ipcMain.handle('dictation:start', (evt) => {
+  if (process.platform !== 'darwin' || !fromAppPage(evt)) return false;
+  Menu.sendActionToFirstResponder('startDictation:');
+  return true;
+});
 ipcMain.handle('caseStudy:seen', (evt) => { if (!fromAppPage(evt)) return false; caseStudy.seen(); return true; });
 ipcMain.handle('caseStudy:open', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.open(i) : null; });
 ipcMain.handle('caseStudy:draft', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.draft(i) : { ok: false, reason: 'failed' }; });
@@ -7736,9 +7745,9 @@ ipcMain.handle('caseStudy:savePdf', async (_evt, input: unknown, openMailApp: un
   if (openMailApp === true) { const url = caseStudy.mailto(i); if (url) void shell.openExternal(url).catch(() => undefined); }
   return { ok: true, path: paths.pdf };
 });
-ipcMain.handle('caseStudy:send', (_evt, input: unknown, mailbox: unknown, permission: unknown) => {
+ipcMain.handle('caseStudy:send', (_evt, input: unknown, mailbox: unknown) => {
   const i = caseInput(input);
-  return i ? caseStudy.send(i, mailbox, permission) : { ok: false, kind: 'failed', reason: '' };
+  return i ? caseStudy.send(i, mailbox) : { ok: false, kind: 'failed', reason: '' };
 });
 ipcMain.handle('caseStudy:dismissInvite', () => pulse.caseStudyInviteDone());
 ipcMain.handle('runCompare:lastRuns', (_evt, agentId: unknown) => (typeof agentId === 'string' ? runCompare.lastRuns(agentId) : []));
@@ -7800,6 +7809,14 @@ ipcMain.handle('scheduleRequests:decide', (_evt, id: unknown, approve: unknown):
 // ─── IPC: Send on approval (an agent proposed an email, the owner decides) ───
 // A member no longer on the team has no card on Ask me: nobody would send it.
 ipcMain.handle('mailProposals:list', () => mailApprovals.waiting().filter((p) => memberPresent(p.agentId)));
+/** Where one email card went once it left the list, so a card open wide can
+ *  say why (needs-you-card-wide.md, 2A, eng review E3): its state, or null
+ *  when it is gone or its member left the team. Read only. */
+ipcMain.handle('mailProposals:state', (_evt, id: unknown) => {
+  if (typeof id !== 'string') return null;
+  const p = mailApprovals.get(id);
+  return p && memberPresent(p.agentId) ? p.state : null;
+});
 ipcMain.handle('mailProposals:decide', (_evt, id: unknown, decision: unknown, edit: unknown, note: unknown, standing: unknown) => {
   if (typeof id !== 'string' || (decision !== 'approve' && decision !== 'changes' && decision !== 'decline')) return { ok: false, error: 'invalid' };
   const e = (edit && typeof edit === 'object' ? edit : {}) as { subject?: unknown; body?: unknown; files?: unknown; people?: unknown };

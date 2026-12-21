@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Icon } from '@/components/Icon';
 import { useStore } from '@/store/store';
-import { useDockCentered } from '@/hooks/useCenter';
+import { useCardCentered, useDockCentered } from '@/hooks/useCenter';
+import { cardCentered } from './wideCenter';
 import { useNeedsYouCount } from './useNeedsYou';
 import { railPulses } from './rightColumn';
 
@@ -31,7 +32,9 @@ export function NeedsYouRail() {
     <button
       type="button"
       data-needs-you-rail
-      onClick={() => useStore.getState().setColumnMinimized(false)}
+      // While a card is wide in a small window the strip stands in for the
+      // column (6A): a click sends the card back, and the column returns (E7).
+      onClick={() => { const st = useStore.getState(); if (cardCentered(st)) st.setWideCard(null, { back: true }); else st.setColumnMinimized(false); }}
       aria-label={label}
       title={label}
       style={{
@@ -60,7 +63,10 @@ export function MinimizeColumnButton({ size = 32 }: { size?: number }) {
   const { t } = useTranslation();
   const dockWide = useDockCentered();
   const panelWide = useStore((s) => s.panelWide && s.rightColumn === 'person') && !dockWide;
+  // Not while a Needs you card is wide either (needs-you-card-wide.md, M6).
+  const cardWide = useCardCentered();
   if (panelWide) return null;
+  if (cardWide) return null;
   const label = t('shell.minimizeColumn');
   return (
     <button

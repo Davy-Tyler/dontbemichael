@@ -1,10 +1,11 @@
 # Telemetry
 
-**Don't Be Michael is 100% free.** To justify the investment we need to see interest and
-impact, so the app tells us which businesses run the office: your business name, city, state,
-country and kind of business, and once a week that your office is running (below). We keep it in
-our PostHog account and never share or sell it to anyone. Beyond that the app does not report how
-you use it: no launch counts, no feature counts, no message counts, and no install id.
+**Don't Be Michael is 100% free.** To justify the investment we need to see interest and impact, so
+the app tells us which businesses run the office: your business name, website, city, state, country
+and kind of business, the industry you typed if none fitted, and once a week that your office is
+running (below). We keep it in our PostHog account and never share or sell it to anyone. Beyond that
+the app does not report how you use it: no launch counts, no feature counts, no message counts, and
+no install id.
 
 The app does keep its own record of each team member's token use, cost and tool
 calls, read from the engine's OpenTelemetry output over a local connection
@@ -25,9 +26,11 @@ is no switch, and `DO_NOT_TRACK` does not stop it.
 | Field | From | Notes |
 | --- | --- | --- |
 | `name` | Business name in setup or Settings | Plain text, at most 120 characters |
+| `website` | The website in your company profile | Plain text, at most 200 characters; empty when you typed none |
 | `city`, `region` | The city and state in your company profile, else the line you typed in setup | Plain text |
 | `country` | Your company profile | May be empty |
 | `kind` | The kind of business you picked in setup | One of a fixed list, `other` or `unknown` |
+| `industry` | The industry you typed in your company profile; setup asks for it when no kind fits | Plain text, at most 80 characters; empty when you typed none |
 | `week` | The week of the send, such as `2026-W51` | |
 | office id | A hash of your office's own random number | So a renamed business stays one entry; the number itself never leaves |
 
@@ -35,8 +38,9 @@ Nothing else: no person's name or email, no IP address (the app sends none and o
 discards it), no location worked out from your connection, no app version and no usage.
 
 **When.** A few minutes after the app opens and every six hours after, a record is sent when this
-week has none yet or when the name, place or kind changed. An office with no business name sends
-nothing. A failed send waits for the next check; you see nothing about it in the app.
+week has none yet or when the name, website, place, kind or industry changed. An office with no
+business name sends nothing. A failed send waits for the next check; you see nothing about it in the
+app.
 
 **Where it goes.** Our PostHog project (US cloud, `us.i.posthog.com`). The app carries only its
 public project key, which can add records and never read them, so nobody else can read the list.
@@ -124,8 +128,9 @@ memory.
   office's own figures for the last 30 days, and its words can't be changed by hand, so nothing on it
   is typed in beside the counts. If you don't want it published, don't send it.
   Send goes from one of your own connected mailboxes to hello@dontbemichael.com, with the page
-  attached as a web page (HTML) and a PDF copy, and only after you tick that Don't Be Michael may publish it on its website and
-  will take it down if you ask. The email is in your Sent folder like any other.
+  attached as a web page (HTML) and a PDF copy. Pressing Send is your permission for Don't Be Michael
+  to publish it on its website; the panel and the email both say so, and that we take it down if you
+  ask. The email is in your Sent folder like any other.
 - **Your logo is read from your own website.** When you press Get featured, the app reads the home page
   of the website in your company profile and the logo image it names, once, over HTTPS, from public
   addresses only, and keeps the logo in your office's private folder. That website sees an ordinary

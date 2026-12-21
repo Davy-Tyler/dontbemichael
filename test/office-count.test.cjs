@@ -24,7 +24,7 @@ test('a record needs a business name; place comes from the address as a whole, e
   assert.equal(countRecord({ businessName: '   ' }), null);
   assert.equal(countRecord({ businessName: { x: 1 } }), null, 'unvalidated JSON never throws');
   assert.deepEqual(countRecord({ businessName: 'Pho Saigon Kitchen', businessCity: 'Austin, TX', businessType: 'restaurant-food' }),
-    { name: 'Pho Saigon Kitchen', city: 'Austin', region: 'TX', country: '', kind: 'restaurant-food' });
+    { name: 'Pho Saigon Kitchen', city: 'Austin', region: 'TX', country: '', kind: 'restaurant-food', industry: '', website: '' });
   // The address wins as a whole when it has a city, its region empty or not.
   assert.deepEqual(countPlace({ businessCity: 'Austin, TX', companyProfile: { address: { city: 'Round Rock' } } }), { city: 'Round Rock', region: '' });
   assert.deepEqual(countPlace({ businessCity: 'Austin, TX', companyProfile: { address: { city: 'Lyon', region: 'Rhone', country: 'France' } } }), { city: 'Lyon', region: 'Rhone' });
@@ -89,6 +89,32 @@ test('a send is due in a new week or when the record changed; bad state reads as
   assert.notEqual(countFingerprint(r), countFingerprint({ ...r, name: 'A2' }));
 });
 
+test('an office whose kind is other says what it does: the industry the owner typed (owner, 2026-12-21)', () => {
+  // Value: protects=the count can tell what an other office does; fails_when=the typed industry is dropped, sent uncut or unclean, or a change to it does not send again; why_new=10 of the first 30 counted offices were other with no way to tell what they do; seam=none; no_claim=whether owners type one
+  const src = { businessName: 'Studio Nord', companyProfile: { industry: '  Sound design\nand music\u200b studio  ' } };
+  const r = countRecord(src);
+  assert.equal(r.kind, 'other');
+  assert.equal(r.industry, 'Sound design and music studio', 'one plain line');
+  assert.equal(countRecord({ businessName: 'X', companyProfile: { industry: 'y'.repeat(200) } }).industry.length, 80);
+  for (const companyProfile of [undefined, null, 'text', { industry: 7 }, { industry: '   ' }]) {
+    assert.equal(countRecord({ businessName: 'X', companyProfile }).industry, '', 'unvalidated JSON never throws');
+  }
+  assert.notEqual(countFingerprint(r), countFingerprint({ ...r, industry: 'Dental clinic' }), 'a changed industry sends again');
+  assert.equal(countEvent('phc_k', 'id', r, '2026-W51').properties.$set.industry, 'Sound design and music studio');
+});
+
+test('the website in the company profile goes with the record (owner, 2026-12-21)', () => {
+  // Value: protects=two businesses of one name can be told apart; fails_when=the website is dropped, sent uncut or unclean, or a change to it does not send again; why_new=owner asked for the website with the industry line; seam=none; no_claim=whether the address is a real site
+  const r = countRecord({ businessName: 'Pho Saigon Kitchen', companyProfile: { website: ' https://phosaigon.example.com\n ' } });
+  assert.equal(r.website, 'https://phosaigon.example.com');
+  assert.equal(countRecord({ businessName: 'X', companyProfile: { website: 'w'.repeat(500) } }).website.length, 200);
+  for (const companyProfile of [undefined, null, 'text', { website: 7 }]) {
+    assert.equal(countRecord({ businessName: 'X', companyProfile }).website, '', 'unvalidated JSON never throws');
+  }
+  assert.notEqual(countFingerprint(r), countFingerprint({ ...r, website: 'https://other.example.com' }), 'a changed website sends again');
+  assert.equal(countEvent('phc_k', 'id', r, '2026-W51').properties.$set.website, 'https://phosaigon.example.com');
+});
+
 test('the event carries the fields, $set, no IP and no GeoIP', () => {
   // Value: protects=privacy of the body; fails_when=an IP, location or raw id is sent; why_new=outside voice 10; seam=none; no_claim=PostHog honouring $ip null and $geoip_disable
   const r = countRecord({ businessName: 'A', businessCity: 'B, C', businessType: 'retail-shop' });
@@ -97,8 +123,8 @@ test('the event carries the fields, $set, no IP and no GeoIP', () => {
   assert.equal(e.event, 'office_running');
   assert.equal(e.distinct_id, 'abcd');
   assert.deepEqual(e.properties, {
-    name: 'A', city: 'B', region: 'C', country: '', kind: 'retail-shop', week: '2026-W51',
-    $set: { name: 'A', city: 'B', region: 'C', country: '', kind: 'retail-shop' }, $ip: null, $geoip_disable: true
+    name: 'A', city: 'B', region: 'C', country: '', kind: 'retail-shop', industry: '', website: '', week: '2026-W51',
+    $set: { name: 'A', city: 'B', region: 'C', country: '', kind: 'retail-shop', industry: '', website: '' }, $ip: null, $geoip_disable: true
   });
   assert.equal(COUNT_URL, 'https://us.i.posthog.com/i/v0/e/');
 });
@@ -170,7 +196,7 @@ test('a check sends once a week and saves state only after a 2xx', async () => {
   assert.ok(!JSON.stringify(body).includes('/ud/'), 'no paths');
   assert.equal(body.properties.$ip, null);
   assert.equal(body.properties.$geoip_disable, true);
-  assert.deepEqual(body.properties.$set, { name: 'Pho Saigon Kitchen', city: 'Austin', region: 'TX', country: '', kind: 'restaurant-food' });
+  assert.deepEqual(body.properties.$set, { name: 'Pho Saigon Kitchen', city: 'Austin', region: 'TX', country: '', kind: 'restaurant-food', industry: '', website: '' });
   assert.equal(await s.sender.check(), 'not-due', 'same week, same record');
   assert.equal(s.calls.length, 1);
   s.setNow(Date.UTC(2026, 11, 22, 12));
@@ -308,7 +334,7 @@ test('setup and Settings show the count words beside Business name, and the docs
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
   const words = en.onboarding.business.countInfo;
   assert.equal(COUNT_REMOVAL_EMAIL, 'hello@dontbemichael.com');
-  for (const bit of ['100% free', 'business name, city, state, country and kind of business', 'once a week', 'PostHog', 'never share or sell', 'email {{email}}.']) assert.ok(words.includes(bit), bit);
+  for (const bit of ['100% free', 'business name, website, city, state, country and kind of business', 'the industry you typed if none fitted', 'once a week', 'PostHog', 'never share or sell', 'email {{email}}.']) assert.ok(words.includes(bit), bit);
   assert.doesNotMatch(words, /[\u2013\u2014]| - /, 'no dashes');
   const tel = read('TELEMETRY.md');
   assert.match(tel, /## Which businesses run the office/);

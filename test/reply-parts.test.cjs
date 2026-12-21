@@ -62,7 +62,7 @@ test('a near miss is read, and an answer that is not the shape says which way (i
     ['{"answer":"yes"}', 'shape'],
     ['{"parts":["Hours"]}', 'shape'],
     ['{"parts":[]}', 'no-parts'],
-    [JSON.stringify({ parts: Array.from({ length: 31 }, () => ({ part: 'x', wants_reply: true, state: 'no' })) }), 'too-many'],
+    [JSON.stringify({ parts: Array.from({ length: R.REPLY_PARTS_READ_MAX + 1 }, () => ({ part: 'x', wants_reply: true, state: 'no' })) }), 'too-many'],
     ['{"parts":[{"part":"x","wants_reply":true,"state":"partly"}]}', 'state'],
     ['{"parts":[{"part":"x","wants_reply":"yes","state":"no"}]}', 'wants'],
     ['{"parts":[{"part":" ","wants_reply":true,"state":"no"}]}', 'label']
@@ -71,6 +71,37 @@ test('a near miss is read, and an answer that is not the shape says which way (i
   for (const [unread, detail] of [['empty', 'answer-empty'], ['json', 'answer-not-json'], ['shape', 'answer-wrong-shape'], ['no-parts', 'answer-no-parts'], ['too-many', 'answer-too-many-parts'], ['state', 'answer-bad-state'], ['wants', 'answer-bad-wants'], ['label', 'answer-bad-label']]) {
     assert.deepEqual(F.classifyLogEvent({ kind: 'reply-check-unread', reason: `unreadable: ${unread}` }), { kind: 'hidden-call-failed', detail: `reply-check-unread:${detail}` }, unread);
   }
+});
+
+test('a long message keeps its verdict past the part limit (issue 859)', () => {
+  // Value: protects=a full reply to a long message is checked and sent, not refused twice and held for Michael; fails_when=an answer with more than 30 parts is unreadable again, or the cut drops an ask the reply left out; why_new=issue 859 reported answer-too-many-parts from 0.6.8 on Windows; seam=none; no_claim=how many parts the reported message had
+  const max = R.REPLY_CHECK_MAX.parts;
+  const answer = (parts) => JSON.stringify({ parts: parts.map(([part, wants_reply, state]) => ({ part, wants_reply, state })) });
+  assert.match(R.replyPartsPrompt(reply, [brad]), new RegExp(`at most ${max} parts`), 'the model is told the limit');
+
+  // Twenty pieces of news, then twenty asks all answered: a pass, cut to the limit, every ask kept.
+  const covered = [...Array.from({ length: 20 }, (_, i) => [`News ${i}`, false, 'no']), ...Array.from({ length: 20 }, (_, i) => [`Ask ${i}`, true, 'answered'])];
+  const kept = R.parseReplyParts(answer(covered));
+  assert.equal(kept.length, max);
+  assert.equal(kept.filter((p) => p.wants).length, 20, 'every ask is kept before any news');
+  assert.equal(R.decideReply(kept).pass, true);
+
+  // The one ask left out sits last, behind forty other parts: still found, still named.
+  const late = [...covered, ['Forward to GAACC', true, 'no']];
+  const read = R.parseReplyParts(answer(late));
+  assert.equal(read.length, max);
+  assert.deepEqual(R.decideReply(read).missing.map((p) => p.label), ['Forward to GAACC']);
+  assert.deepEqual(read.map((p) => p.label).slice(0, 2), ['News 0', 'News 1'], 'what is kept stays in the message order');
+
+  // More asks left out than the limit: still a miss, naming the first of them.
+  const missed = R.parseReplyParts(answer(Array.from({ length: max + 5 }, (_, i) => [`Ask ${i}`, true, 'no'])));
+  const v = R.decideReply(missed);
+  assert.equal(v.pass, false);
+  assert.equal(v.missing.length, max);
+  assert.equal(v.missing[0].label, 'Ask 0');
+
+  // A bad item anywhere in a long answer still makes it unreadable.
+  assert.deepEqual(R.readReplyParts(answer([...covered, ['x', true, 'partly']])), { unread: 'state' });
 });
 
 test('labels are one short line with no dashes', () => {

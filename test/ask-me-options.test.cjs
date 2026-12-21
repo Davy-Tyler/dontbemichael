@@ -132,7 +132,7 @@ test('the card: rows to pick, a line per question, Reply on its own row saying w
   assert.match(tab, /translate\(draft\.trim\(\) \? 'askMe\.replyOptionNote' : 'askMe\.replyOption', \{ n: pk\.pick \+ 1, name: sendTo \}\)/);
   assert.match(tab, /translate\('askMe\.replyPartial', \{ n: partsAnswered, total: shape\.parts\.length, name: sendTo \}\)/);
   // The plain card keeps today's one row.
-  assert.match(tab, /\/\* One row: the answer, and Reply\. \*\/\s*<div style=\{\{ display: 'flex', alignItems: 'flex-end', gap: 6 \}\}>/);
+  assert.match(tab, /\/\* One row: the answer, and Reply[;.][^*]*\*\/\s*<div style=\{\{ display: 'flex', alignItems: 'flex-end', gap: 6[ ,]/);
   // A pick is a draft too (3A), and goes with the answer to main.
   assert.match(tab, /const hasDraft = !!draft\.trim\(\) \|\| pk\.pick !== undefined \|\| partsAnswered > 0 \|\| files\.length > 0;/);
   assert.match(tab, /\? \{ answeredAt, \.\.\.detail \}|answeredAt, \.\.\.detail \}/);
