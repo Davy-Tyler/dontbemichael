@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Open wide icon on a Needs you card</title>
+<!-- Mockup for docs/designs/card-wide-icon.md. Light tokens from src/renderer/src/design/tokens.css. -->
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--cth-bg:#F7F7FB;--cth-card:#FFFFFF;--cth-ink:#1E1B2E;--cth-ink-2:#4A4660;--cth-ink-3:#6C6884;--cth-line:#E8E6F2;--cth-line-2:#DAD7EA;--cth-neutral-soft:#F0EFF5;--cth-shadow-sm:0 1px 2px rgba(30,27,46,.05);--ui:"Sora",-apple-system,system-ui,sans-serif}
+body{margin:0;background:#E9E8F1;color:var(--cth-ink);font-family:var(--ui);padding:24px 20px 56px}
+h1{font-size:18px;margin:0 0 4px}
+.lead{color:var(--cth-ink-3);font-size:13px;margin:0 0 24px;line-height:19px;max-width:90ch}
+.row{display:flex;gap:28px;flex-wrap:wrap;align-items:flex-start}
+.opt{width:380px}
+.opt h2{font-size:15px;margin:0 0 4px}
+.opt .why{font-size:12.5px;color:var(--cth-ink-3);margin:0 0 12px;line-height:18px;min-height:54px}
+.card{background:var(--cth-card);border-radius:14px;box-shadow:var(--cth-shadow-sm),inset 0 0 0 1px var(--cth-line);padding:12px 14px;width:350px;box-sizing:border-box}
+.head{display:flex;align-items:flex-start;gap:8px}
+.who{width:22px;height:22px;border-radius:50%;background:#EEEBFD;flex-shrink:0}
+.title{flex:1;min-width:0;font-size:13px;font-weight:600;line-height:18px}
+.sub{font-size:11.5px;color:var(--cth-ink-3);font-weight:500;margin-top:2px}
+.chev,.ghost{flex-shrink:0;margin-top:-3px;width:24px;height:24px;display:grid;place-items:center;border-radius:6px;color:var(--cth-ink-3);cursor:pointer}
+.chev{margin-inline-end:-5px}
+.ghost:hover,.chev:hover{background:var(--cth-neutral-soft);color:var(--cth-ink)}
+.boxed{flex-shrink:0;margin-top:-4px;width:24px;height:24px;display:grid;place-items:center;border-radius:8px;background:var(--cth-card);box-shadow:inset 0 0 0 1px var(--cth-line-2);color:var(--cth-ink-2)}
+.tag{display:inline-block;font-size:10.5px;font-weight:600;padding:2px 7px;border-radius:999px;background:#EEEBFD;color:#4338CA;margin-left:6px;vertical-align:1px}
+.note{font-size:12px;color:var(--cth-ink-2);margin-top:14px;line-height:18px}
+</style>
+</head>
+<body>
+<h1>Open wide icon on a Needs you card</h1>
+<p class="lead">The header of a long card, at the app's real size. Hover over the icons to see their hover look. Today the Open wide icon reuses the panel header's button: a bordered box, a 16 px glyph with a 1.75 px stroke in the darker ink, beside a borderless 14 px chevron in the lighter ink.</p>
+
+<div class="row">
+  <div class="opt">
+    <h2>Today</h2>
+    <p class="why">The panel header's button, shrunk to 24 px: border, card fill, 16 px glyph, darker ink. It outweighs the chevron and reads as a separate kind of control.</p>
+    <div class="card"><div class="head"><div class="who"></div><div class="title">Kelly wants to send an email<div class="sub">Support</div></div>
+      <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+      <span class="boxed"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.625" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg></span>
+    </div></div>
+  </div>
+
+  <div class="opt">
+    <h2>A. Twin of the chevron <span class="tag">approved 2026-12-21</span></h2>
+    <p class="why">Same 24 px borderless hit area, lighter ink and hover as the chevron. The glyph is 12 px with the chevron's stroke weight, because its arrows run corner to corner and would look larger than the chevron at 14.</p>
+    <div class="card"><div class="head"><div class="who"></div><div class="title">Kelly wants to send an email<div class="sub">Support</div></div>
+      <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+      <span class="ghost"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.55" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg></span>
+    </div></div>
+  </div>
+
+  <div class="opt">
+    <h2>B. Keep the box, smaller glyph</h2>
+    <p class="why">Keeps the bordered box, so it still looks like the wide buttons in panel headers, with the glyph at 12 px and the lighter ink. Two different looking controls side by side remain.</p>
+    <div class="card"><div class="head"><div class="who"></div><div class="title">Kelly wants to send an email<div class="sub">Support</div></div>
+      <span class="chev"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg></span>
+      <span class="boxed" style="color:var(--cth-ink-3)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.55" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M9 21H3v-6"/><path d="M21 3l-7 7"/><path d="M3 21l7-7"/></svg></span>
+    </div></div>
+  </div>
+</div>
+<p class="note">In both options the button keeps its label ("Open wide"), its tooltip, keyboard focus ring and the same click. The wide view's own Back to the side button, in the large header of the centered card, stays as it is, like the panel headers.</p>
+</body>
+</html>

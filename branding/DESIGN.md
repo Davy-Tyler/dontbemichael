@@ -732,8 +732,11 @@ on the stage, 12 px apart, each with a `line` ring and a soft two layer shadow s
 stands on its own.
 
 **Wide card** (owner, 2026-12-20; `docs/designs/needs-you-card-wide.md`). Only the long kinds
-(an email or WhatsApp draft, a Work style update, a Report card) carry Open wide (`expand`,
-the wide panel's button) beside the chevron, folded or open. It moves that one card to the
+(an email or WhatsApp draft, a Work style update, a Report card) carry Open wide (`expand`)
+beside the chevron, folded or open, drawn as the chevron's twin: a borderless 24 px hit area,
+a 12 px glyph at the chevron's stroke weight, `ink-3` with the chevron's hover (owner,
+2026-12-21; `docs/designs/card-wide-icon.md`). The wide view's Back to the side keeps the panel
+header's boxed button. It moves that one card to the
 center beside the live Needs you column, in the wide 1:1's frame (24 px in, the column's width
 plus 28 px from the other side, 12 px from top and bottom), with the office dimmed. Where the card
 was, the column shows an indigo row (`indigo-soft`, a 1.5 px `indigo` ring): "Open wide:
