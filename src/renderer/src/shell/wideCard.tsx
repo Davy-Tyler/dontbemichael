@@ -76,23 +76,28 @@ function WideSlotOn({ wide, title, pin, children }: { wide: FoldWide; title: str
         if (!node.contains(document.activeElement)) node.querySelector<HTMLElement>('[data-wide-button]')?.focus({ preventScroll: true });
       });
     }
-    if (goingBack && useStore.getState().wideCardBack?.key === wide.key) {
-      // Back by the owner's hand: open in the column, focus on its header (M7).
-      pinRef.current();
+    const byHand = goingBack && useStore.getState().wideCardBack?.key === wide.key;
+    // Back by the owner's hand: open in the column, focus on its header (M7).
+    if (byHand) pinRef.current();
+    // Only once the card has landed: scrolling it into view mid move, while
+    // the moving card still reaches past the window, shifted the whole
+    // window sideways for a moment (seen live, 2026-12-21).
+    const settle = (): void => {
+      if (!byHand) return;
       requestAnimationFrame(() => {
         const head = node.querySelector<HTMLElement>('.cth-askme-head');
-        head?.scrollIntoView({ block: 'nearest' });
+        head?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
         head?.focus({ preventScroll: true });
       });
-    }
-    if (still() || !card || !first?.width) return;
-    const last = card.getBoundingClientRect();
-    if (!last.width || !last.height) return;
+    };
+    const last = card?.getBoundingClientRect();
+    if (still() || !card || !first?.width || !last?.width || !last.height) { settle(); return; }
     // From where it was to where it is, transform only (M8).
-    card.animate([
+    const move = card.animate([
       { transformOrigin: '0 0', transform: `translate(${first.left - last.left}px, ${first.top - last.top}px) scale(${first.width / last.width}, ${first.height / last.height})` },
       { transformOrigin: '0 0', transform: 'none' }
     ], { duration: MOVE_MS, easing: EASE });
+    move.finished.then(settle, settle);
     // The row it leaves keeps the card's height, then eases to its own, so
     // the cards below do not jump.
     const row = rowRef.current;

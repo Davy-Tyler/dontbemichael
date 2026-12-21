@@ -507,7 +507,10 @@ export function App() {
     <div style={{
       display: 'flex', flexDirection: 'column',
       width: '100vw', height: '100vh',
-      overflow: 'hidden', background: 'var(--cth-bg)'
+      // Clip, not hidden: a hidden box can still be scrolled by code, and a
+      // focus or scroll into view while the column slides in from the right
+      // shifted the whole window sideways for a moment (seen live, 2026-12-21).
+      overflow: 'clip', background: 'var(--cth-bg)'
     }}>
       <CaseStudyEvents />
 
