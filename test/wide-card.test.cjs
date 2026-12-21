@@ -142,7 +142,7 @@ test('the email state lookup only reads (E3)', () => {
 test('the wide card words: no dashes, the manager by name from settings', () => {
   // Value: protects=house copy rules; fails_when=a dash or a hard coded name slips into the new lines; seam=en.json
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
-  const keys = ['wideRow', 'wideRegion', 'wideGoneAnswered', 'wideGoneTook', 'wideCopy', 'wideCopied', 'wideClose'];
+  const keys = ['wideRow', 'wideRegion', 'wideGoneAnswered', 'wideGoneTook', 'wideEditsNotSent', 'wideCopy', 'wideCopied', 'wideClose'];
   for (const k of keys) {
     const v = en.askMe[k];
     assert.equal(typeof v, 'string', k);

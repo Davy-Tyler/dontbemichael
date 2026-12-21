@@ -150,7 +150,9 @@ export function WideGone({ line, copy }: { line: string; copy: () => string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div data-wide-gone style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-      <div role="alert" style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '17px', color: 'var(--cth-coral-text)' }}>{line}</div>
+      {/* The reason alone is what a card with nothing typed reads out (2A);
+          here the owner's text is still on the card, so say it was not sent. */}
+      <div role="alert" style={{ flex: 1, minWidth: 0, fontSize: 12, lineHeight: '17px', color: 'var(--cth-coral-text)' }}>{line} {t('askMe.wideEditsNotSent')}</div>
       <button type="button" onClick={() => { void navigator.clipboard?.writeText(copy()).then(() => setCopied(true), () => setCopied(false)); }} style={goneBtn}>
         {copied ? t('askMe.wideCopied') : t('askMe.wideCopy')}
       </button>
