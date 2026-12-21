@@ -46,6 +46,17 @@ test('a wide email card keeps the owner\'s edits through every move and every wa
     const edited = 'Hi Brad,\n\nThe long reply for p1. EDITED';
 
     assert.equal(s.start.inColumn, true, 'the card starts in its place on the board');
+    // W1 (card-wide-icon.md): Open wide on the card is the chevron's twin.
+    const icon = s.start.icon;
+    assert.ok(icon, 'the card header has Open wide');
+    assert.deepEqual([icon.w, icon.h], [24, 24], 'a 24 px target');
+    assert.equal(icon.glyph, 12, 'a 12 px glyph');
+    assert.equal(icon.stroke, '2.55px', 'at the chevron\'s stroke weight');
+    assert.equal(icon.border, 'none', 'no border');
+    assert.equal(icon.shadow, 'none', 'no outline box');
+    assert.equal(icon.bg, 'rgba(0, 0, 0, 0)', 'no fill at rest');
+    assert.equal(icon.color, icon.chevColor, 'the chevron\'s ink');
+    assert.deepEqual([icon.label, icon.pressed, icon.wideAttr], ['Open wide', 'false', true], 'label, state and Esc target kept');
     // E1: one node moves, so the text typed in the center is the same text.
     assert.equal(s.wide.wideKey, 'mail:p1');
     assert.equal(s.wide.inCenter, true, 'open wide moves the card to the center');

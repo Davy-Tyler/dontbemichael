@@ -83,6 +83,20 @@ const key = (el: Element | null, k: string, meta = false): void => { el?.dispatc
       gone: document.querySelector('[data-wide-gone] [role="alert"]')?.textContent ?? null,
       copy: !!button('Copy text'),
       note: useStore.getState().wideCardNote?.text ?? null,
+      // The card header's Open wide, as drawn (card-wide-icon.md, W1).
+      icon: (() => {
+        const b = document.querySelector<HTMLButtonElement>('[data-column] .cth-askme-wideicon');
+        const chev = document.querySelector<HTMLElement>('[data-column] .cth-askme-chevron');
+        if (!b) return null;
+        const cs = getComputedStyle(b);
+        const svg = b.querySelector('svg')!;
+        return {
+          label: b.getAttribute('aria-label'), pressed: b.getAttribute('aria-pressed'), wideAttr: b.hasAttribute('data-wide-button'),
+          w: b.offsetWidth, h: b.offsetHeight, border: cs.borderStyle, shadow: cs.boxShadow, bg: cs.backgroundColor,
+          color: cs.color, chevColor: chev ? getComputedStyle(chev).color : null,
+          glyph: svg.getBoundingClientRect().width, stroke: getComputedStyle(svg).strokeWidth
+        };
+      })(),
       text: document.body.innerText,
       calls: [...calls]
     };

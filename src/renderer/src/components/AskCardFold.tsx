@@ -1,5 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import { WideButton } from '@/shell/PanelChrome';
+import { Icon } from './Icon';
 
 /**
  * Folding for the Ask me cards that are not questions: mail approvals,
@@ -115,8 +117,37 @@ export function FoldHeader({ open, toggle, title, summary, wide }: { open: boole
           <path d="M6 9l6 6 6-6" />
         </svg>
       </span>
-      {wide && <span style={{ flexShrink: 0, marginTop: -4 }}><WideButton size={24} on={false} onToggle={wide.toggle} /></span>}
+      {wide && <CardWideButton onToggle={wide.toggle} style={{ marginTop: -3 }} />}
     </div>
+  );
+}
+
+/**
+ * Open wide on a card header, drawn as the chevron's twin (card-wide-icon.md,
+ * W1): a borderless 24 px target, a 12 px glyph at the chevron's stroke
+ * weight, ink-3 with the chevron's hover. The panel's boxed WideButton stays
+ * for the wide view's Back to the side, like the panel headers.
+ */
+export function CardWideButton({ onToggle, style }: { onToggle: () => void; style?: CSSProperties }) {
+  const { t } = useTranslation();
+  return (
+    <button
+      type="button"
+      data-wide-button
+      className="cth-askme-wideicon"
+      onClick={onToggle}
+      aria-label={t('panel.openWide')}
+      aria-pressed={false}
+      title={t('panel.openWide')}
+      style={{
+        flexShrink: 0, width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center',
+        border: 'none', borderRadius: 6, background: 'transparent', cursor: 'pointer', color: 'var(--cth-ink-3)', ...style
+      }}
+    >
+      {/* 12 px, not 14: the arrows fill the grid corner to corner. The
+          stroke matches the chevron's 2.2 at 14 px, about 1.3 px. */}
+      <Icon name="expand" size={0.75} style={{ strokeWidth: 2.55 }} />
+    </button>
   );
 }
 

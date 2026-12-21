@@ -84,6 +84,19 @@ test('only the long kinds carry Open wide (1A)', () => {
   }
 });
 
+test('Open wide on a card is the chevron\'s twin; the wide view keeps the boxed button (card-wide-icon.md, W1 to W3)', () => {
+  // Value: protects=the card header's two controls match; fails_when=a card header goes back to the panel's boxed button or the wide view loses it; seam=source pin (the drawn look is checked in wide-card.electron.test)
+  const fold = read('src/renderer/src/components/AskCardFold.tsx');
+  const board = read('src/renderer/src/components/AskMeTab.tsx');
+  assert.match(fold, /export function CardWideButton/);
+  assert.match(fold, /<Icon name="expand" size=\{0\.75\}/, 'a 12 px glyph');
+  assert.match(fold, /\{wide && <CardWideButton onToggle=\{wide\.toggle\}/, 'in the fold header');
+  assert.match(board, /\{rowWide && <CardWideButton onToggle=\{rowWide\.toggle\} \/>\}/, 'and on a Report card row');
+  assert.doesNotMatch(fold + board, /WideButton size=\{24\}/, 'the boxed button is gone from card headers');
+  assert.match(fold, /<WideButton size=\{28\} on onToggle=\{wide\.toggle\}/, 'the wide view keeps it');
+  assert.match(read('src/renderer/src/design/global.css'), /\.cth-askme-wideicon:hover \{ background: var\(--cth-neutral-soft\)/, 'the chevron\'s hover');
+});
+
 test('the card moves as one DOM node, so typed edits survive both ways (E1)', () => {
   // Value: protects=edits never lost on the move; fails_when=the card renders twice or remounts in the center; why_new=new component; seam=source pin, no DOM harness
   const src = read('src/renderer/src/shell/wideCard.tsx');

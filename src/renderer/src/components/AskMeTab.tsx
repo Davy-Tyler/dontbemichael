@@ -46,7 +46,7 @@ import { foundationDepartment, hiddenKeys, departmentsOnBoard, memberDepartment,
 import { AskMeDepartmentRow } from './AskMeDepartmentRow';
 import { attachmentsFromPaste, type PastedFile } from './pasteAttachments';
 import { withAttachments } from '@shared/ownerRequests';
-import { WideMeta, foldActionsStyle, foldCardStyle, type FoldControl, type FoldWide } from './AskCardFold';
+import { CardWideButton, WideMeta, foldActionsStyle, foldCardStyle, type FoldControl, type FoldWide } from './AskCardFold';
 import { WideButton } from '@/shell/PanelChrome';
 import { WideGone, WideSlot } from '@/shell/wideCard';
 import { cardCentered, longCard } from '@/shell/wideCenter';
@@ -748,7 +748,7 @@ export function AskMeTab() {
                     <path d="M6 9l6 6 6-6" />
                   </svg>
                 </span>
-                {rowWide && <WideButton size={24} on={false} onToggle={rowWide.toggle} />}
+                {rowWide && <CardWideButton onToggle={rowWide.toggle} />}
               </div>
               )}
             </div>
