@@ -334,12 +334,14 @@ test('setup and Settings show the count words beside Business name, and the docs
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
   const words = en.onboarding.business.countInfo;
   assert.equal(COUNT_REMOVAL_EMAIL, 'hello@dontbemichael.com');
-  for (const bit of ['100% free', 'business name, website, city, state, country and kind of business', 'the industry you typed if none fitted', 'once a week', 'PostHog', 'never share or sell', 'email {{email}}.']) assert.ok(words.includes(bit), bit);
+  for (const bit of ['100% free', 'business name, website, city, state, country and kind of business', 'the industry you typed if none fitted', 'once a week', 'PostHog', 'never sell it', 'may list your business by name, place, website and logo on dontbemichael.com', 'email {{email}}.']) assert.ok(words.includes(bit), bit);
   assert.doesNotMatch(words, /[\u2013\u2014]| - /, 'no dashes');
   const tel = read('TELEMETRY.md');
   assert.match(tel, /## Which businesses run the office/);
   assert.match(tel, /\*\*Don't Be Michael is 100% free\.\*\*/);
-  assert.match(tel, /never share or sell it to anyone/);
+  assert.match(tel, /never sell it\. We may list your business by\nname, place, website and logo on dontbemichael\.com/);
+  assert.doesNotMatch(tel, /never share/);
+  assert.doesNotMatch(words, /never share/);
   assert.match(tel, /`DO_NOT_TRACK` does not stop it/);
   assert.match(tel, /\*\*To be removed\.\*\* Email hello@dontbemichael\.com/);
   assert.match(tel, /us\.i\.posthog\.com/);

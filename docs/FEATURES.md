@@ -481,8 +481,8 @@ moving, and brings you only the decisions that need you.
   anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
 - Which businesses run the office: the app is 100% free, so to see interest and impact it tells us
   your business name, website, city, state, country and kind of business (and the industry you typed
-  when none fitted), once a week while the office runs, kept in our PostHog account and never shared
-  or sold. Every office is counted; the info icon by Business name in setup and Settings says so.
+  when none fitted), once a week while the office runs, kept in our PostHog account and never sold.
+  The business may be listed by name, place, website and logo on dontbemichael.com. Every office is counted; the info icon by Business name in setup and Settings says so.
   Email hello@dontbemichael.com to be removed.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no

@@ -747,7 +747,7 @@
       "headline": "Hi, I'm {{godName}}.",
       "body": "I run your office. Tell me about your business and I'll suggest a starter team. You pick who joins.",
       "nameLabel": "Business name",
-      "countInfo": "This app is 100% free. To justify the investment we need to see interest and impact, so the app tells us your business name, website, city, state, country and kind of business, the industry you typed if none fitted, and once a week that your office is running. We keep it in our PostHog account and never share or sell it to anyone. To have your business removed, email {{email}}.",
+      "countInfo": "This app is 100% free. To justify the investment we need to see interest and impact, so the app tells us your business name, website, city, state, country and kind of business, the industry you typed if none fitted, and once a week that your office is running. We keep it in our PostHog account and never sell it. We may list your business by name, place, website and logo on dontbemichael.com. To have your business removed, email {{email}}.",
       "namePlaceholder": "e.g. Pho Saigon Kitchen",
       "ask": "What kind of business do you run?",
       "otherTitle": "Something else",

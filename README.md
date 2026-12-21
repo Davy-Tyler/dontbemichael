@@ -350,7 +350,8 @@ later the AppImage does not start; use the `.deb` there.
 - **Which businesses run the office.** Don't Be Michael is 100% free. To justify the investment we
   need to see interest and impact, so once a week the app tells us your business name, website,
   city, state, country and kind of business, and the industry you typed if none fitted. We keep it
-  in our PostHog account and never share or sell it to anyone. To have your business removed, email
+  in our PostHog account and never sell it. We may list your business by name, place, website and logo
+  on dontbemichael.com. To have your business removed, from the site and from our records, email
   hello@dontbemichael.com. See [`TELEMETRY.md`](./TELEMETRY.md#which-businesses-run-the-office).
 - **No other usage data.** Beyond that record the app sends nothing about how you use it. Failures
   the developers can fix in code (a crash, a team member stuck in a loop) are reported
