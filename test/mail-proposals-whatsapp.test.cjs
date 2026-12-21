@@ -136,7 +136,8 @@ test('Ask for changes and Not now go through decide; Approve is refused for What
   const q = suggest(s, 'Other');
   assert.deepEqual(s.decide(q.id, 'decline', {}, 'Personal chat'), { ok: true });
   assert.equal(s.get(q.id).state, 'declined');
-  assert.match(out.msgs.at(-1).body, /chose not to send.*Personal chat/);
+  assert.match(out.msgs.at(-1).body, /chose not to send[^]*The owner's reason: Personal chat/, 'the reason travels as a request (dont-send-reason.md)');
+  assert.equal(out.msgs.at(-1).act, 'request');
 });
 
 test('removing WhatsApp withdraws waiting cards, per member or all, and never one being sent', (t) => {

@@ -164,6 +164,7 @@
     "mailEarlierTimes": "Find earlier times",
     "mailDecline": "Don't send",
     "mailNote": "What should change?",
+    "mailWhyNot": "Why not? Optional",
     "mailSendNote": "Send note",
     "mailCancel": "Cancel",
     "mailStanding": "From now on, send emails like this without asking",

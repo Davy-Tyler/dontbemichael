@@ -93,8 +93,11 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f, gone = false }
   const from = mailboxes?.find((m) => m.id === p.mailbox)?.address ?? p.mailbox;
   const [subject, setSubject] = useState(p.subject);
   const [body, setBody] = useState(p.body);
-  const [asking, setAsking] = useState(false);
+  // The note box: Ask for changes, or Don't send's optional reason
+  // (dont-send-reason.md, D1). Each keeps its own words.
+  const [asking, setAsking] = useState<'' | 'changes' | 'decline'>('');
   const [note, setNote] = useState('');
+  const [whyNot, setWhyNot] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   // The agent's offer to send this kind without asking from now on: off until
@@ -135,14 +138,15 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f, gone = false }
   // Open wide (needs-you-card-wide.md): the reading layout, and when the card
   // left the board meanwhile, why, with the owner's text to copy (2A).
   const wide = !!f.wide?.on;
-  const edited = subject !== p.subject || body !== p.body || !!note.trim();
+  const edited = subject !== p.subject || body !== p.body || !!note.trim() || !!whyNot.trim();
   const goneLine = useGoneLine(gone, edited,
     async () => goneReason(await window.cth.mailProposalState(p.id)),
     (r) => (r === 'answered' ? t('askMe.wideGoneAnswered', { godName }) : t('askMe.wideGoneTook', { name })));
   const title = group ? t('askMe.mailGroupTitle', { name, count: keptPeople.length }) : t('askMe.mailTitle', { name });
 
-  // The note goes with Ask for changes: the owner's own, or Find earlier
-  // times' fixed one on an email that offers times (owner, 2026-12-11).
+  // The note goes with Ask for changes (the owner's own, or Find earlier
+  // times' fixed one on an email that offers times, owner, 2026-12-11) and
+  // with Don't send, as the owner's optional reason (dont-send-reason.md).
   const decide = async (decision: ProposalDecision, changeNote: string = note): Promise<void> => {
     setBusy(true);
     setFailed(false);
@@ -157,7 +161,7 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f, gone = false }
       // Ask for changes carries the card as the owner left it too: wording
       // edited on the card was lost when only the note went (a business
       // owner, 2026-12-01).
-      const res = await window.cth.decideMailProposal(p.id, decision, decision !== 'decline' ? { subject, body, ...left } : {}, decision === 'changes' ? changeNote : undefined, standing);
+      const res = await window.cth.decideMailProposal(p.id, decision, decision !== 'decline' ? { subject, body, ...left } : {}, decision === 'changes' || decision === 'decline' ? changeNote : undefined, standing);
       if (!res.ok) setFailed(true);
       // Decided: a wide card goes back with no fuss (M6).
       else if (useStore.getState().wideCard?.key === `mail:${p.id}`) useStore.getState().setWideCard(null);
@@ -406,10 +410,16 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f, gone = false }
           )}
         </div>
       )}
-      {asking && (
+      {asking === 'changes' && (
         <GrowingTextarea
           className="cth-input" autoFocus value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} dir="auto"
           placeholder={t('askMe.mailNote')} aria-label={t('askMe.mailNote')} style={field}
+        />
+      )}
+      {asking === 'decline' && (
+        <GrowingTextarea
+          className="cth-input" autoFocus value={whyNot} onChange={(e) => setWhyNot(e.target.value)} disabled={busy} dir="auto"
+          placeholder={t('askMe.mailWhyNot')} aria-label={t('askMe.mailWhyNot')} style={field}
         />
       )}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, ...foldActionsStyle(wide) }}>
@@ -421,15 +431,21 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f, gone = false }
       {/* A card that left the board keeps its text; its buttons go off (2A). */}
       <fieldset disabled={gone} style={{ display: 'contents', border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       <div style={{ display: 'flex', gap: 7, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-        {asking ? (
+        {asking === 'changes' ? (
           <>
-            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(false)}>{t('askMe.mailCancel')}</PixelButton>
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('')}>{t('askMe.mailCancel')}</PixelButton>
             <PixelButton variant="primary" size="sm" disabled={busy || !note.trim()} onClick={() => void decide('changes')}>{t('askMe.mailSendNote')}</PixelButton>
+          </>
+        ) : asking === 'decline' ? (
+          <>
+            {/* The reason is optional: an empty box declines as before. */}
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('')}>{t('askMe.mailCancel')}</PixelButton>
+            <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => void decide('decline', whyNot.trim())}>{t('askMe.mailDecline')}</PixelButton>
           </>
         ) : (
           <>
-            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => void decide('decline')}>{t('askMe.mailDecline')}</PixelButton>
-            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(true)}>{t('askMe.mailChanges')}</PixelButton>
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('decline')}>{t('askMe.mailDecline')}</PixelButton>
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('changes')}>{t('askMe.mailChanges')}</PixelButton>
             <PixelButton variant="primary" size="sm" disabled={busy || !subject.trim() || !body.trim() || (group && (!!blank || !keptPeople.length))} onClick={() => void decide('approve')}>{group ? t('askMe.approveCount', { count: keptPeople.length }) : t('askMe.approve')}</PixelButton>
           </>
         )}

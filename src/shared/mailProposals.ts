@@ -393,7 +393,35 @@ export function whatsappMessage(
       ].join('\n')
     };
   }
-  return { act: 'inform', subject: 'WhatsApp reply not sent', body: `The owner chose not to send your WhatsApp reply to ${who}. Nothing was sent; do not send it another way.${note ? ` Note: ${note}` : ''}` };
+  if (note.trim()) {
+    return declinedWithReason('WhatsApp reply not sent, with the owner\'s reason', `your WhatsApp reply to ${who}`, note.trim(), [
+      'The reply as you suggested it (your draft, not the owner\'s words):',
+      p.body
+    ], 'suggest it again with suggest_reply');
+  }
+  return { act: 'inform', subject: 'WhatsApp reply not sent', body: `The owner chose not to send your WhatsApp reply to ${who}. Nothing was sent; do not send it another way.` };
+}
+
+/**
+ * Don't send with the owner's reason (docs/designs/dont-send-reason.md): an
+ * ordinary request carrying what was declined and why, so the member acts on
+ * it as on any message from the owner (itself, with teammates, or through
+ * Michael). No rule for kinds of reason (owner, 2026-12-21). The reason may
+ * ask for a later or changed send, which goes as a new proposal (D3); the
+ * declined one itself never sends (proposalSendProblem).
+ */
+function declinedWithReason(subject: string, about: string, reason: string, draft: string[], again: string): { act: 'request'; subject: string; body: string } {
+  return {
+    act: 'request',
+    subject,
+    body: [
+      `The owner chose not to send ${about}. Nothing was sent. Do not send it another way unless the owner's reason says to.`,
+      `The owner's reason: ${reason}`,
+      ...draft,
+      `If the reason asks for it to go later or in another form, ${again}; this one itself can no longer be sent.`,
+      'Act on this as you would on any message from the owner.'
+    ].join('\n')
+  };
 }
 
 /** The member's memory line for the owner's decision on a WhatsApp reply.
@@ -404,7 +432,9 @@ export function whatsappMemoryLine(p: MailProposal, outcome: 'sent' | 'changes' 
   const what = `your WhatsApp reply in a chat (${maskPhone(p.contact?.key) || 'WhatsApp'})`;
   if (outcome === 'sent') return edits ? `- From the owner (${today}), sending ${what} after editing it: ${one(edits)}\n` : `- From the owner (${today}): sent ${what} unchanged.\n`;
   if (outcome === 'changes') return `- From the owner (${today}), asking for changes to ${what}: ${one(note) || '(no note)'}${edits ? `. They had edited it first: ${one(edits)}` : ''}\n`;
-  return `- From the owner (${today}): do not send ${what}.${note ? ` ${one(note)}` : ''}\n`;
+  // With a reason it reads as the owner's decision and why, not a standing
+  // "do not send": the reason may ask for a later send (dont-send-reason.md, D3).
+  return one(note) ? `- From the owner (${today}): chose not to send ${what}. Their reason: ${one(note)}\n` : `- From the owner (${today}): do not send ${what}.\n`;
 }
 
 /**
@@ -674,10 +704,20 @@ export function decisionMessage(p: MailProposal, decision: ProposalDecision, edi
       ].join('\n')
     };
   }
+  if (note.trim()) {
+    const people = isGroup(p) ? (p.people ?? []).map((x) => (x.name ? `${x.name}, ${x.email}` : x.email)) : [];
+    return declinedWithReason('Email not sent, with the owner\'s reason', about, note.trim(), [
+      'The email as you proposed it (your draft, not the owner\'s words):',
+      ...(people.length ? [`To: ${people.join('; ')}`] : []),
+      `Subject: ${p.subject}`,
+      'Body:',
+      p.body
+    ], 'propose it again');
+  }
   return {
     act: 'inform',
     subject: 'Email not sent',
-    body: `The owner chose not to send ${about}. Nothing was sent; do not send it another way.${note ? ` Note: ${note}` : ''}`
+    body: `The owner chose not to send ${about}. Nothing was sent; do not send it another way.`
   };
 }
 
@@ -693,7 +733,9 @@ export function memoryLine(p: MailProposal, decision: ProposalDecision, edits: s
   // always approves unchanged and offer to send them without asking.
   if (decision === 'approve') return edits ? `- From the owner (${today}), approving ${what} after editing it: ${one(edits)}\n` : `- From the owner (${today}): approved ${what} unchanged.\n`;
   if (decision === 'changes') return `- From the owner (${today}), asking for changes to ${what}: ${one(note) || '(no note)'}${edits ? `. They had edited it first: ${one(edits)}` : ''}${cleared.length ? `. They cleared the ${cleared.join(' and ')}` : ''}\n`;
-  return `- From the owner (${today}): do not send ${what}.${note ? ` ${one(note)}` : ''}\n`;
+  // With a reason it reads as the owner's decision and why, not a standing
+  // "do not send": the reason may ask for a later send (dont-send-reason.md, D3).
+  return one(note) ? `- From the owner (${today}): chose not to send ${what}. Their reason: ${one(note)}\n` : `- From the owner (${today}): do not send ${what}.\n`;
 }
 
 /** Recipients by domain only ("a recipient at client.com"), for memory notes. */

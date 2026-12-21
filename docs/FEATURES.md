@@ -161,6 +161,9 @@ moving, and brings you only the decisions that need you.
 - The same new email to several people, such as an intro to each lead, comes as one card. You
   edit the text once, take off anyone it should not go to, preview it for any one person, and
   approve it once. Each person then gets their own email with their name and their own line.
+- Don't send asks why, and the answer is optional. A reason reaches the team member with the email
+  it drafted, and it acts on it like any message from you, such as dropping a follow up it planned
+  for someone who turned out not to be a fit.
 - When you keep approving the same kind of email unchanged, the team member can offer to send that
   kind without asking. You tick it on the card and can revoke it on its Access tab; a separate quick
   check reads each such email first, and anything that doesn't fit comes to you.

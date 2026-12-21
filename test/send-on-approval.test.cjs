@@ -127,6 +127,22 @@ test('ask for changes needs a note, and don\'t send stops it; both reach the age
   assert.equal(out.sends.length, 0);
 });
 
+test('don\'t send with a reason saves it, reaches the member as a request, and the declined email still never sends', async (t) => {
+  // Value: protects=the owner's reason travels end to end and the declined proposal stays unsendable even when the reason asks for a later send (dont-send-reason.md, D2, D3); fails_when=the reason is dropped on the server, goes as an inform, or unlocks the old proposal; why_new=Don't send reason; seam=none
+  const { approvals, call, out, cleanup } = setup();
+  t.after(cleanup);
+  const a = (await call('pam', 'propose', { mailbox: 'ceo', to: 'jyoti@example.org', subject: 'Re: Thanks for your time today', body: 'Just checking in.' })).body.proposal;
+  assert.deepEqual(approvals.decide(a, 'decline', {}, 'Not a fit; send her nothing more'), { ok: true });
+  assert.equal(approvals.get(a).note, 'Not a fit; send her nothing more');
+  const m = out.messages.at(-1);
+  assert.deepEqual([m.to, m.act, m.subject], ['pam', 'request', 'Email not sent, with the owner\'s reason']);
+  assert.match(m.body, /The owner's reason: Not a fit; send her nothing more\n/);
+  assert.match(m.body, /Subject: Re: Thanks for your time today\nBody:\nJust checking in\./);
+  assert.match(out.memory.at(-1)[1], /chose not to send your email to a recipient at example\.org, "Re: Thanks for your time today"\. Their reason: Not a fit; send her nothing more\n$/);
+  assert.equal((await call('pam', 'send', { mailbox: 'ceo', proposal: a })).status, 409, 'the declined proposal never sends');
+  assert.equal(out.sends.length, 0);
+});
+
 test('ask for changes carries the wording the owner edited on the card, word for word, with the note', async (t) => {
   // Value: protects=the owner's edits on the card survive Ask for changes; fails_when=only the note reaches the member and the new draft comes back without the owner's wording; why_new=a business owner edited an email and asked for a different attachment, and the edits were lost (2026-12-01); seam=none
   const { approvals, call, out, cleanup } = setup();

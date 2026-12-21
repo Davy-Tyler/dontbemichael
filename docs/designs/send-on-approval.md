@@ -96,6 +96,9 @@ approve in ASK ME."
 - Ask for changes: a request with the owner's note (also in memory notes):
   propose a new version.
 - Don't send: an inform; do not send it another way (also in memory notes).
+  With the owner's optional reason (dont-send-reason.md, 2026-12-21) it is a
+  request instead, carrying the draft and the reason, handled like any message
+  from the owner; the declined proposal itself still never sends.
 
 An approved proposal not sent within an hour goes to Michael once, so it is
 never stranded (his duty, kept in front of him).
