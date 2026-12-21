@@ -4,6 +4,7 @@ import { MailProposalCards } from '../../src/renderer/src/components/MailProposa
 import type { FoldControl } from '../../src/renderer/src/components/AskCardFold';
 import { useStore } from '../../src/renderer/src/store/store';
 import { CARD_CENTER_ID, cardCentered } from '../../src/renderer/src/shell/wideCenter';
+import { wideCardBack } from '../../src/renderer/src/shell/wideCard';
 import type { MailProposal } from '../../src/shared/mailProposals';
 import '../../src/renderer/src/i18n';
 import '../../src/renderer/src/design/tokens.css';
@@ -70,6 +71,14 @@ const key = (el: Element | null, k: string, meta = false): void => { el?.dispatc
   setState: (s: string | null) => { state = s; },
   failSends: (fail: boolean) => { decideOk = !fail; },
   list: (ids: string[]) => setList(ids.map(card)),
+  // The store's own actions, as the app calls them (coverage gaps 17 to 22).
+  openFile: () => useStore.getState().openFileTab({ id: '/notes/plan.md', title: 'plan', kind: 'text', who: {} } as never),
+  closeFile: () => useStore.getState().closeFileTab('/notes/plan.md'),
+  column: (c: string) => useStore.getState().setRightColumn(c as never),
+  wideDock: () => { useStore.setState({ dockWide: true } as never); useStore.getState().setDock(true); },
+  resetDock: () => useStore.setState({ dockWide: false, dockOpen: false } as never),
+  back: () => wideCardBack(),
+  clickRow: () => document.querySelector<HTMLButtonElement>('[data-column] [data-wide-row]')?.click(),
   read: () => {
     const t = body();
     const approve = button('Approve');
@@ -83,6 +92,10 @@ const key = (el: Element | null, k: string, meta = false): void => { el?.dispatc
       gone: document.querySelector('[data-wide-gone] [role="alert"]')?.textContent ?? null,
       copy: !!button('Copy text'),
       note: useStore.getState().wideCardNote?.text ?? null,
+      aside: useStore.getState().wideCard?.asideForFile ?? null,
+      view: useStore.getState().floorView,
+      row: document.querySelector('[data-column] [data-wide-row]')?.textContent ?? null,
+      focusOnHead: !!document.activeElement?.classList.contains('cth-askme-head') && !!document.querySelector('[data-column]')?.contains(document.activeElement),
       // The card header's Open wide, as drawn (card-wide-icon.md, W1).
       icon: (() => {
         const b = document.querySelector<HTMLButtonElement>('[data-column] .cth-askme-wideicon');

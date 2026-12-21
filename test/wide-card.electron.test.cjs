@@ -89,6 +89,25 @@ test('a wide email card keeps the owner\'s edits through every move and every wa
     // 2A: nothing typed: it just closes and the live line gives the reason alone.
     assert.equal(s.quiet.wideKey, null, 'a card with nothing typed closes');
     assert.equal(s.quiet.note, 'Kelly took this back.');
+
+    assert.equal(s.row.inCenter, true);
+    assert.equal(s.row.row, 'Open wide: Kelly wants to send an emailBack to the side', 'the indigo row names the card where it was');
+    assert.equal(s.rowBack.wideKey, null, 'the row brings the card back');
+    assert.equal(s.rowBack.inColumn, true);
+    assert.equal(s.rowBack.row, null, 'and the row is gone');
+
+    assert.equal(s.fileOpen.view, 'file');
+    assert.equal(s.fileOpen.aside, true, 'a file opened while wide puts the card aside');
+    assert.equal(s.fileOpen.inColumn, true, 'the card waits in the column');
+    assert.equal(s.fileClosed.aside, false, 'closing the last file brings it back wide');
+    assert.equal(s.fileClosed.inCenter, true);
+
+    assert.equal(s.person.wideKey, null, 'a person panel in the column ends the wide card');
+    assert.equal(s.dock.wideKey, null, 'the wide 1:1 opened last takes the center');
+
+    assert.equal(s.byHand.wideKey, null);
+    assert.equal(s.byHand.inColumn, true, 'sent back by hand, it is in the column');
+    assert.equal(s.byHand.focusOnHead, true, 'with focus on its header');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
