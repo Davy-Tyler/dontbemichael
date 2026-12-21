@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.9: a long card on Needs you opens wide.** Read and edit a long email draft at full
-> size, and speak to Michael with your Mac's own Dictation.
+> **New in 0.7.0: Don't send can say why.** Tell a team member why an email should not go, and
+> it acts on your reason next time.
 
 ## Contents
 

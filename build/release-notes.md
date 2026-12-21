@@ -1,4 +1,3 @@
-- **A long card on Needs you opens wide to read and edit.**
-- Speak to Michael: the mic button opens your Mac's Dictation.
-- Get Featured says why, and Send is your permission.
-- A reply to a long message is checked, not held.
+- **Don't send can say why, and the team member acts on it.**
+- The business count says we may list your business on our site.
+- Background checks wait for Claude's whole answer (issue 863).

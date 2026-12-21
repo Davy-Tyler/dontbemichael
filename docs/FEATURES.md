@@ -491,6 +491,16 @@ moving, and brings you only the decisions that need you.
 
 ## Part 2: Every change, release by release
 
+### 0.7.0 (2026-12-21)
+- Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
+  gets a request carrying the reason and its own draft, and its memory keeps the reason; with none,
+  the message is as before. The declined proposal can still never be sent.
+- The business count words say the business may be listed by name, place, website and logo on
+  dontbemichael.com, never sold, and removed from the site and the list by email.
+- Every background Claude check waits until the text reads as its answer, so a sentence written
+  before the answer is no longer taken as the whole answer (issue 863); an unreadable answer's report
+  says how it was laid out.
+
 ### 0.6.9 (2026-12-21)
 - A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in
   the middle of the window, beside the live Needs you column, never remembered. Esc, Back to the
