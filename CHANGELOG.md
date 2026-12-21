@@ -6,6 +6,19 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.6.9] (2026-12-21)
+
+### Added
+- **A long card on Needs you opens wide.** An email draft, a WhatsApp reply, a Work style update or a Report card has an Open wide button beside its arrow. It moves that one card to the middle of the window, beside the rest of Needs you, with larger text and its buttons always in view, so a long draft is easy to read and edit. Back to the side, Esc or the row where it was brings it back with your edits. In a small window Needs you folds to its slim strip while the card is wide. If the card is taken back or answered in your chat meanwhile, your edits stay on screen with Copy text.
+- **Speak to Michael instead of typing.** A microphone button in Talk to Michael and in Michael's chat opens your Mac's own Dictation, which types what you say into the box. On Windows it shows the shortcut for Windows voice typing. The app itself never uses the microphone. Thanks to the owner who asked for it (issue 855).
+
+### Changed
+- **Get Featured says why.** The panel beside your case study is now headed Get Featured and lists the reasons: your own story page on our website, seen by thousands of users, a link to your website that helps your search ranking, a chance to be featured by GAACC, and a page and PDF to share. Pressing Send is your permission to publish, so the separate tick is gone. Ask any time and we take it down.
+- **The weekly business count includes your website and the industry you typed.** When no kind of business fitted and you typed your own, that text is counted too, so we can add the kinds owners need. TELEMETRY.md and the info icon beside Business name say so.
+
+### Fixed
+- **A reply to a long message is checked, not held.** A reply to a message with more than 30 parts, or to several messages at once, failed its check every time and was held for Michael. The check now reads up to 200 parts (issue 859).
+
 ## [0.6.8] (2026-12-20)
 
 ### Changed

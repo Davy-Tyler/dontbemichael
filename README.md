@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.8: Pulse prices a Claude Team seat.** On Claude Team, Pulse reads your Standard
-> or Premium seat, and Pete can check the words on your own website's pages.
+> **New in 0.6.9: a long card on Needs you opens wide.** Read and edit a long email draft at full
+> size, and speak to Michael with your Mac's own Dictation.
 
 ## Contents
 

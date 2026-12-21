@@ -1,6 +1,6 @@
 # Don't Be Michael: features and changes
 
-Everything the app does today, and every release that got it here (0.0.1 to 0.6.8). Part 1 is
+Everything the app does today, and every release that got it here (0.0.1 to 0.6.9). Part 1 is
 written to be lifted onto the GitHub page and the website as it is; Part 2 is the full list, release
 by release.
 
@@ -488,6 +488,17 @@ moving, and brings you only the decisions that need you.
 
 ## Part 2: Every change, release by release
 
+### 0.6.9 (2026-12-21)
+- A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in
+  the middle of the window, beside the live Needs you column, never remembered. Esc, Back to the
+  side or its row brings it back with your edits; a small window folds the column to its strip; a
+  card taken back while wide keeps your edits on screen to copy. Its button is the arrow's twin.
+- A mic button in Talk to Michael and Michael's chat opens the Mac's own Dictation; Windows shows
+  the Win+H shortcut (issue 855). The app never uses the microphone itself.
+- The case study panel is Get Featured, with the reasons to send it; Send is the consent to publish.
+- The weekly business count adds the website and the industry typed when no kind fits.
+- A reply to a message with more than 30 parts is checked (up to 200) instead of held (issue 859).
+
 ### 0.6.8 (2026-12-20)
 - The privacy check keeps words a question says are on a page of your own website, such as a
   quote, a heading or results figures to look for, when the question links that page, so Pete can
@@ -512,8 +523,7 @@ moving, and brings you only the decisions that need you.
 - Reply cards link the other person's last email, and ours when it came after.
 - The street field says when it is looking up an address, and when nothing matched.
 - A plan limit break can be checked now, after a bigger plan or a new sign in (issue 847).
-- Each office tells us weekly which business runs it: name, website, city, state, country, kind and
-  the industry typed when no kind fits, to our
+- Each office tells us weekly which business runs it: name, city, state, country and kind, to our
   PostHog with no IP kept; no switch; never shared or sold; removal by email. Disclosed on the info
   icon beside Business name, in TELEMETRY.md and README.
 - Hook bridges leave only once their answer is written, so answers over 8 KB reach the engine whole.

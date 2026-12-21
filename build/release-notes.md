@@ -1,4 +1,4 @@
-- **Pulse prices a Claude Team seat, Standard or Premium.**
-- Pete can check the words on a page of your own website.
-- Any full path on an Ask me card opens; patches, logs and code read as text.
-- The check that a reply covers every part reads small spelling differences.
+- **A long card on Needs you opens wide to read and edit.**
+- Speak to Michael: the mic button opens your Mac's Dictation.
+- Get Featured says why, and Send is your permission.
+- A reply to a long message is checked, not held.
