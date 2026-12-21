@@ -1694,6 +1694,8 @@ const api = {
   /** Open the project's releases page for a notify-only update. */
   updateOpenRelease: (url?: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('update:openRelease', url),
+  /** Opens the system's own Dictation in the focused box (Mac only; false elsewhere). */
+  startDictation: (): Promise<boolean> => ipcRenderer.invoke('dictation:start'),
   /** Which OS this window runs on, for platform-specific copy. */
   platform: process.platform as string,
   arch: process.arch as string,

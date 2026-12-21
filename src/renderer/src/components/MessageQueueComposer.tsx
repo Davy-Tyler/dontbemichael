@@ -3,6 +3,7 @@ import { attachmentsFromPaste } from './pasteAttachments';
 import { useTranslation } from 'react-i18next';
 import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
+import { DictateButton } from './DictateButton';
 import { useStore, type Agent, type QueuedMessage } from '@/store/store';
 import { clearTerminalDraft, dismissTerminalPicker, terminalAutomationBlockFor } from './terminalPool';
 import type { TerminalAutomationBlock } from './terminalAutomation';
@@ -32,6 +33,7 @@ export interface MessageQueueComposerProps {
 export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
   const { t } = useTranslation();
   const queue = useStore((s) => s.messageQueues[agent.id]) ?? EMPTY_QUEUE;
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const enqueueMessage = useStore((s) => s.enqueueMessage);
   const removeQueuedMessage = useStore((s) => s.removeQueuedMessage);
   const releaseQueuedMessage = useStore((s) => s.releaseQueuedMessage);
@@ -324,6 +326,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         {godFailed && <div role="alert" style={{ fontSize: 11, color: 'var(--cth-ink-2)' }}>{Array.isArray(godFailed) ? t('dock.filesNotCopied', { files: godFailed.join(', '), godName: agent.name }) : t('dock.notSentNow')}</div>}
         <textarea
+          ref={boxRef}
           className="cth-input"
           value={text}
           onChange={(e) => setText(e.target.value)}
@@ -358,6 +361,7 @@ export function MessageQueueComposer({ agent }: MessageQueueComposerProps) {
             pushing Send off-screen. */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, rowGap: 6, flexWrap: 'wrap', minWidth: 0 }}>
           <span style={{ flex: 1 }} />
+          <DictateButton box={() => boxRef.current} />
           <PixelButton variant="secondary" size="sm" onClick={pickFiles}>
             <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
               <Icon name="plus" /> {t('queueComposer.files')}

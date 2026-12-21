@@ -67,6 +67,9 @@ moving, and brings you only the decisions that need you.
   and Michael fixes any card that doesn't. A card that points to a file is a short summary: the
   result in bold, at most three figures, one to a line, what needs you, then the file. Amounts
   read as plain text.
+- Speak instead of typing: the mic button in Talk to Michael opens your Mac's own Dictation in the
+  box (Windows shows the Win+H shortcut for its voice typing). The app never uses the microphone
+  itself.
 - Ask Michael anything from the Talk to Michael box: he answers in a conversation that opens above
   it on your latest question, with older ones folded behind Show earlier, and each question shows
   where it stands until it is answered. Waiting for you, and the red count, take you to Michael's

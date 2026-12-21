@@ -3523,5 +3523,9 @@
     "refreshDone": "Calendar read",
     "refreshFailed": "Calendar not read",
     "column": "Needs you"
+  },
+  "dictate": {
+    "start": "Speak instead of typing",
+    "windowsHint": "Press the Windows key and H together, then speak"
   }
 }

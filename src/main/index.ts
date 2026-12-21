@@ -7713,6 +7713,15 @@ const caseStudy = new CaseStudyService({
 });
 ipcMain.handle('caseStudy:prepare', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.prepare(i) : { state: 'idle' }; });
 ipcMain.handle('caseStudy:status', () => caseStudy.status());
+// The mic button in Michael's chat boxes (issue 855): on a Mac it opens the
+// system's own Dictation in the focused box, the same as Fn twice. macOS owns
+// the microphone and its permission; the app's own media gate stays closed.
+// Elsewhere there is no native route the app can start, so it answers false.
+ipcMain.handle('dictation:start', (evt) => {
+  if (process.platform !== 'darwin' || !fromAppPage(evt)) return false;
+  Menu.sendActionToFirstResponder('startDictation:');
+  return true;
+});
 ipcMain.handle('caseStudy:seen', (evt) => { if (!fromAppPage(evt)) return false; caseStudy.seen(); return true; });
 ipcMain.handle('caseStudy:open', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.open(i) : null; });
 ipcMain.handle('caseStudy:draft', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.draft(i) : { ok: false, reason: 'failed' }; });
