@@ -6,8 +6,12 @@
 
 - **Claude Opus 5.6 and Sonnet 5.6 are here.** New offices start on Opus 5.6. It needs Claude Code 2.1.354 or later; on an older one your team keeps working on the model before it.
 - **Michael tells you when a newer model comes.** A card on Needs you lists each team member with the model they are on. Tick who should move and press Upgrade: the app checks your Claude account can use the model, then each one switches when free and keeps their conversation. Nobody is moved unless you say so.
+- **A team member's question comes to you.** When Claude stops a member to ask "may I run this?", you get a card on Needs you in plain words: Allow once, Always allow or Don't allow. Nobody waits in a terminal any more.
+- **A good reply is never refused for the questions it asks,** and a reply waiting for your approval always reaches you.
 - **Don't send can say why,** so the team member learns your reason, keeps it in memory and acts on it, for example by not following up with someone who is not a fit.
 - **Background checks wait for Claude's whole answer,** so a reply is no longer held for Michael when Claude writes a sentence before its answer.
+- **Fewer settings.** Autonomy, Circuit breaker, Max turns and token budgets are gone. Team members always act, and a guard that only sends notes is always on.
+- **Fixes:** a member on Claude always starts Claude, a signed out Claude always asks you to sign in, and a message stopped by the loop guard reaches Michael with its text.
 - **The business count says we may list your business on our site,** never sell it, and take it off when you email us.
 
 Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvivekkumar/dontbemichael/blob/main/docs/FEATURES.md)

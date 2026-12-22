@@ -497,7 +497,27 @@ moving, and brings you only the decisions that need you.
 
 ## Part 2: Every change, release by release
 
-### Unreleased
+### 0.7.0 (2026-12-21)
+- Opus 5.6 and Sonnet 5.6 lead their groups in every model list, and a new office starts on Opus
+  5.6. On a Claude Code older than 2.1.354 a member starts on the newest model that version runs.
+- When a newer model comes, Michael's card on Needs you lists each member and the model for new
+  hires with the model they are on, all ticked. Upgrade first tests the model once with your Claude
+  account, then each ticked member restarts when free, one at a time, and keeps its conversation.
+  Not now, or an unticked row, stays off until a still newer model. Nobody moves without your click.
+- Pulse's model advice changes the member's start command too, so Apply and Undo really take effect
+  at the next start.
+- Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
+  gets a request carrying the reason and its own draft, and its memory keeps the reason; with none,
+  the message is as before. The declined proposal can still never be sent.
+- The check that a reply covers every part counts only what the sender wrote, subject included, so a
+  reply is never refused for its own questions, and a message that asks nothing passes. A reply for
+  the owner's approval that still skips a part after one fix comes to Needs you with that part
+  marked Not answered; under a standing approval it is filed there and not sent.
+- The business count words say the business may be listed by name, place, website and logo on
+  dontbemichael.com, never sold, and removed from the site and the list by email.
+- Every background Claude check waits until the text reads as its answer, so a sentence written
+  before the answer is no longer taken as the whole answer (issue 863); an unreadable answer's report
+  says how it was laid out.
 - A team member's "may I run this?" comes to Needs you instead of stalling in its terminal: plain
   words, the exact command, Allow once, Always allow (shell commands inside its usual limits only,
   listed on Capabilities with Remove) or Don't allow with an optional reason. Its own messages,
@@ -522,28 +542,6 @@ moving, and brings you only the decisions that need you.
 - The guard behind the circuit breaker is always on now, at its default limits. It tells a team
   member that repeats itself, keeps failing or stops getting anywhere, then Michael, and never ends
   one. An office that had switched it off, or chose Stop at once, moves to this.
-
-### 0.7.0 (2026-12-21)
-- Opus 5.6 and Sonnet 5.6 lead their groups in every model list, and a new office starts on Opus
-  5.6. On a Claude Code older than 2.1.354 a member starts on the newest model that version runs.
-- When a newer model comes, Michael's card on Needs you lists each member and the model for new
-  hires with the model they are on, all ticked. Upgrade first tests the model once with your Claude
-  account, then each ticked member restarts when free, one at a time, and keeps its conversation.
-  Not now, or an unticked row, stays off until a still newer model. Nobody moves without your click.
-- Pulse's model advice changes the member's start command too, so Apply and Undo really take effect
-  at the next start.
-- Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
-  gets a request carrying the reason and its own draft, and its memory keeps the reason; with none,
-  the message is as before. The declined proposal can still never be sent.
-- The check that a reply covers every part counts only what the sender wrote, subject included, so a
-  reply is never refused for its own questions, and a message that asks nothing passes. A reply for
-  the owner's approval that still skips a part after one fix comes to Needs you with that part
-  marked Not answered; under a standing approval it is filed there and not sent.
-- The business count words say the business may be listed by name, place, website and logo on
-  dontbemichael.com, never sold, and removed from the site and the list by email.
-- Every background Claude check waits until the text reads as its answer, so a sentence written
-  before the answer is no longer taken as the whole answer (issue 863); an unreadable answer's report
-  says how it was laid out.
 
 ### 0.6.9 (2026-12-21)
 - A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in

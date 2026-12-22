@@ -1,3 +1,6 @@
-- **Don't send can say why, and the team member acts on it.**
-- The business count says we may list your business on our site.
-- Background checks wait for Claude's whole answer (issue 863).
+- **Opus 5.6 and Sonnet 5.6, and Michael asks before anyone moves to a newer model.**
+- A team member's "may I run this?" comes to Needs you in plain words.
+- A good reply is never refused for the questions it asks (your approval cards always arrive).
+- Don't send can say why, and the team member acts on it.
+- Fewer settings: Autonomy, Circuit breaker, Max turns and token budgets are gone.
+- Fixes for issues 863, 866, 869 and 870.

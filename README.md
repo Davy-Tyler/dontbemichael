@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.7.0: Don't send can say why.** Tell a team member why an email should not go, and
-> it acts on your reason next time.
+> **New in 0.7.0: questions come to you.** When a team member needs a yes to run something, you get
+> a card in plain words: Allow once, Always allow or Don't allow.
 
 ## Contents
 

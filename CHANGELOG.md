@@ -12,15 +12,23 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 - **Claude Opus 5.6 and Sonnet 5.6.** Both lead their groups in every model list, at the same price as the 5.5 models, and a new office starts on Opus 5.6. They need Claude Code 2.1.354 or later. On an older one a member starts on the newest model that version runs.
 - **Michael tells you when a newer model comes.** A card on Needs you, "A newer model is here", lists each team member and the model for new hires, with the model they are on and the one they could move to. Everyone starts ticked. Upgrade first tests the new model once with your Claude account; if your account can't use it, the card says so and nobody is changed. Then each ticked member restarts when free, one at a time, never in the middle of work, and keeps its conversation. Not now, or a row you untick, stays off until a still newer model comes. The card works for future models without an app update.
 - **Don't send can say why.** Pressing Don't send on an email or WhatsApp reply on Ask me now opens a small box: Why not? It is optional. Leave it empty and the team member hears what it heard before. Type a reason, such as "we learned on a call they are not a fit", and the team member gets it as a request with its own draft, so it can act on it, for example by not following up with that person again. Its memory keeps your reason too. The declined email itself can never be sent.
+- **A team member's question comes to you.** Sometimes Claude stops a member to ask "may I run this?", and the member waited in its terminal where nobody saw it. The question is now a card on Needs you, in plain words with what could go wrong and the exact command. Press Allow once, Always allow (for that kind of command and that member only, listed under Capabilities with Remove) or Don't allow, with a reason if you like. The member carries on with other work and hears your answer. A question nobody answers lapses after a day.
 
 ### Changed
 - **The business count may show your business on our website.** The info icon beside Business name, TELEMETRY.md and the README now say we may list your business by name, place, website and logo on our site, that we never sell the record, and that an email to hello@dontbemichael.com takes it off the site and out of our list.
+- **Team members always act without asking.** The Autonomy setting is gone from Settings and from setup. An office that had it on Ask first moves to this when its members next start.
+- **Fewer settings to puzzle over.** Settings, Agents no longer has Circuit breaker or Advanced (Max turns per run), and Michael's panel no longer has a token limit for each member. The token count stays. Limits and budgets an office had set no longer apply.
+- **The guard behind the circuit breaker is always on.** It tells a member that repeats itself, keeps failing or gets nowhere, then Michael. It never stops a member.
+- **A shorter last step in setup.** It is now called Reliability, with one plain line for each choice and the rest behind the info icon. The line about staying awake fits a Mac without a battery too.
 
 ### Fixed
 - **A good reply is no longer refused for the questions it asks.** The check that a reply covers every part of the message it answers sometimes counted the questions your own reply asks as if the other person had asked them. No rewording could pass, so the email never reached you. The check now counts only what the other person wrote, their subject line included, and a message that asks nothing, such as "Thanks!", passes.
 - **You always get to see the reply.** When an email or WhatsApp reply waits for your approval and the check still finds something it skips after one fix, it now comes to Needs you with that part marked Not answered. You send it, edit it or ask for changes. Before, it was sent back again and then held for Michael.
 - **Pulse's model advice now takes effect.** Apply, Undo and the tip on All clear saved the new model but not the command a team member starts from, so the member kept its old model. All three now change both.
 - **Background checks wait for Claude's whole answer.** Claude sometimes writes a sentence before its answer, and the checks behind replies, hires, standing approvals, file fits, Work style updates, memory tidy, run comparison, case studies and the privacy check took that sentence as the whole answer. A reply was then held for Michael as unreadable. Each check now waits until the text reads as its answer (issue 863). A report about an unreadable answer now says how the answer was laid out, in fixed words.
+- **A member on Claude always starts Claude.** In an office whose engine is not Claude, Pete, any member set to Claude and the app's own checks could start the wrong program and stop at once. A member saved that way is corrected at its next start (issue 866).
+- **Signed out of Claude? The app asks you to sign in.** A member that stopped because Claude said it was signed out sometimes brought no card. It now always does, and the member starts again on its own after you sign in (issue 869).
+- **A message stopped by the loop guard is not lost.** When members reply to each other too many times and the app stops the thread, Michael now gets the message's text, and its sender is told it did not arrive (issue 870).
 
 ### How your team behaves differently
 | What | Before | Now |
@@ -32,6 +40,13 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 | A reply for your approval skips a part twice | Sent back again, then held for Michael | Comes to Needs you, the part marked Not answered. The same under a standing approval, where it is not sent |
 | A member who can't read the mailbox skips a part | Told to look at a list it may not have | Told to ask whoever gave it the reply to write |
 | Pulse's cheaper model advice | Names Sonnet 5.5, and did not take effect | Names Sonnet 5.6, and takes effect at the next start |
+| Claude asks a member "may I run this?" | The member waited in its terminal, then was restarted | The app holds it on Needs you and the member carries on; its own messages and the app's own tools never ask |
+| You press Don't allow | Not possible in the app | The member is told, with your reason, and not to get the same result another way |
+| Autonomy set to Ask first | Members asked before most steps | Gone; members always act |
+| A member goes over a turn limit or token budget | Its run was stopped | No limits; the guard sends notes and never stops anyone |
+| The guard switched off or set to Stop at once | Followed your setting | Always on, notes only |
+| A thread between members passes 12 replies | Michael heard the subject only | Michael gets the text and decides; the sender is told not to send it again |
+| Claude says a member is signed out | Sometimes no card | Always a card, and the member restarts after you sign in |
 
 ## [0.6.9] (2026-12-21)
 
