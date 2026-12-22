@@ -38,7 +38,14 @@ export function quickCheckOptions(deps: QuickCheckDeps) {
 export function standingFitCheck(deps: QuickCheckDeps): StandingFitCheck {
   return async (kind, email) => {
     try {
-      const result = await runHiddenModel(standingFitPrompt(kind, email, randomBytes(6).toString('hex')), quickCheckOptions(deps));
+      const result = await runHiddenModel(standingFitPrompt(kind, email, randomBytes(6).toString('hex')), {
+        ...quickCheckOptions(deps),
+        // Taken early only once it reads as the answer: Claude can write a
+        // sentence as its own block first, and the first block was read as the
+        // whole answer (issue 863). Otherwise the quiet screen after the turn
+        // takes the last text.
+        answerReady: (text) => parseStandingFit(text) !== null
+      });
       const verdict = result.ok && result.text ? parseStandingFit(result.text) : null;
       if (!verdict) deps.log?.({ kind: 'standing-check-unread', reason: result.ok ? 'unreadable' : hiddenFailReason(result), ...hiddenFailLog(result) });
       return verdict;

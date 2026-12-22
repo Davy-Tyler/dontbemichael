@@ -319,7 +319,12 @@ export class MemoryTidy {
       settingSources: 'user',
       settingsJson: JSON.stringify({ disableAllHooks: true }),
       env: this.getEnv(),
-      timeoutMs: TIMEOUT_MS
+      timeoutMs: TIMEOUT_MS,
+      // Taken early only once it reads as the answer: Claude can write a
+      // sentence as its own block first, and the first block was read as the
+      // whole answer (issue 863). Otherwise the quiet screen after the turn
+      // takes the last text.
+      answerReady: (text) => extractJson(text) !== undefined
     });
     if (!result.ok || !result.text) throw new Error(result.error ?? 'no response');
     const json = extractJson(result.text);

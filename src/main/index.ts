@@ -1869,6 +1869,7 @@ const trustLayer = makeTrustLayer({
     // disableAllHooks from --settings stops hooks from settings files).
     const cmd = readConfig().defaultCommand;
     const r = await runHiddenClaude(prompt, {
+      ...(info?.ready ? { answerReady: info.ready } : {}),
       model: TRUST_MODEL,
       cwd: dir,
       command: cmd && isClaudeProvider(inferAgentProvider(cmd)) ? cmd : 'claude',
@@ -7562,7 +7563,7 @@ const runCompare = new RunCompare({
   // The private record only: hive/log.jsonl is writable by members' shells.
   transcriptsOf: (agentId) => [...(transcriptsFromRecord(hive.privateSessionsText()).get(agentId)?.values() ?? [])],
   projectsRoot: claudeProjectsRoot,
-  runModel: (prompt) => {
+  runModel: (prompt, ready) => {
     const cfg = readConfig();
     // An empty folder only the app writes, never the office folder: no
     // CLAUDE.md a member left there can steer the suggestion (as standingFit).
@@ -7583,7 +7584,8 @@ const runCompare = new RunCompare({
       isolateConfig: true,
       thinking: false,
       env: memory.env(),
-      timeoutMs: RUN_COMPARE_TIMEOUT_MS
+      timeoutMs: RUN_COMPARE_TIMEOUT_MS,
+      ...(ready ? { answerReady: ready } : {})
     });
   },
   memberName: (agentId) => { try { return hive.registry().agents[agentId]?.name?.trim() || agentId; } catch { return agentId; } },
@@ -7647,7 +7649,7 @@ const caseStudy = new CaseStudyService({
   missions: () => readConfig().missions ?? [],
   tools: caseStudyTools,
   figures: (r) => { try { pulseTelemetry.flush(); } catch { /* the figures read what is saved */ } return pulse.caseStudyFigures(r); },
-  runModel: (prompt) => {
+  runModel: (prompt, ready) => {
     const cfg = readConfig();
     // An empty folder only the app writes, as the run comparison's.
     const cwd = officeDataPath(CASE_STUDY_DIR);
@@ -7656,7 +7658,7 @@ const caseStudy = new CaseStudyService({
       engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel, model: RUN_COMPARE_MODEL, cwd,
       command: cfg.defaultCommand ?? 'claude', noTools: true, settingSources: 'user',
       settingsJson: JSON.stringify({ disableAllHooks: true }), dropTranscript: true, isolateConfig: true, thinking: false,
-      env: memory.env(), timeoutMs: CASE_DRAFT_TIMEOUT_MS
+      env: memory.env(), timeoutMs: CASE_DRAFT_TIMEOUT_MS, ...(ready ? { answerReady: ready } : {})
     });
   },
   readLogo: () => {

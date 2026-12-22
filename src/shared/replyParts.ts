@@ -15,6 +15,8 @@
  * src/main/replyCheck.ts.
  */
 
+import { readObject } from './jsonReply';
+
 /** Every state a part can be in. The prompt, the parser, the card words and
  *  the house rule in hive.ts all read this one list (eng review A7). */
 export const PART_STATES = ['answered', 'acknowledged', 'declined', 'answered-before', 'no', 'not-checked'] as const;
@@ -182,12 +184,12 @@ function readWants(v: unknown): boolean | null {
 export function readReplyParts(answer: string): { parts: ReplyPart[] } | { unread: ReplyPartsUnread } {
   const a = answer.trim().replace(/^```[a-z]*\n?/i, '').replace(/\n?```$/, '').trim();
   if (!a) return { unread: 'empty' };
-  const start = a.indexOf('{');
-  const end = a.lastIndexOf('}');
-  if (start < 0 || end <= start) return { unread: 'json' };
-  let raw: unknown;
-  try { raw = JSON.parse(a.slice(start, end + 1)); } catch { return { unread: 'json' }; }
-  const list = raw && typeof raw === 'object' ? (raw as { parts?: unknown }).parts : undefined;
+  // Read the forgiving way the other checks do (jsonReply.ts): a note after
+  // the object, or a raw line break inside a label, no longer loses the answer
+  // (issue 863).
+  const raw = readObject(a);
+  if (!raw) return { unread: 'json' };
+  const list = raw.parts;
   if (!Array.isArray(list)) return { unread: 'shape' };
   if (!list.length) return { unread: 'no-parts' };
   if (list.length > REPLY_PARTS_READ_MAX) return { unread: 'too-many' };

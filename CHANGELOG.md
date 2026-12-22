@@ -6,6 +6,17 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.7.0] (2026-12-21)
+
+### Added
+- **Don't send can say why.** Pressing Don't send on an email or WhatsApp reply on Ask me now opens a small box: Why not? It is optional. Leave it empty and the team member hears what it heard before. Type a reason, such as "we learned on a call they are not a fit", and the team member gets it as a request with its own draft, so it can act on it, for example by not following up with that person again. Its memory keeps your reason too. The declined email itself can never be sent.
+
+### Changed
+- **The business count may show your business on our website.** The info icon beside Business name, TELEMETRY.md and the README now say we may list your business by name, place, website and logo on our site, that we never sell the record, and that an email to hello@dontbemichael.com takes it off the site and out of our list.
+
+### Fixed
+- **Background checks wait for Claude's whole answer.** Claude sometimes writes a sentence before its answer, and the checks behind replies, hires, standing approvals, file fits, Work style updates, memory tidy, run comparison, case studies and the privacy check took that sentence as the whole answer. A reply was then held for Michael as unreadable. Each check now waits until the text reads as its answer (issue 863). A report about an unreadable answer now says how the answer was laid out, in fixed words.
+
 ## [0.6.9] (2026-12-21)
 
 ### Added

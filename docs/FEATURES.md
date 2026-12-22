@@ -161,6 +161,9 @@ moving, and brings you only the decisions that need you.
 - The same new email to several people, such as an intro to each lead, comes as one card. You
   edit the text once, take off anyone it should not go to, preview it for any one person, and
   approve it once. Each person then gets their own email with their name and their own line.
+- Don't send asks why, and the answer is optional. A reason reaches the team member with the email
+  it drafted, and it acts on it like any message from you, such as dropping a follow up it planned
+  for someone who turned out not to be a fit.
 - When you keep approving the same kind of email unchanged, the team member can offer to send that
   kind without asking. You tick it on the card and can revoke it on its Access tab; a separate quick
   check reads each such email first, and anything that doesn't fit comes to you.
@@ -478,8 +481,8 @@ moving, and brings you only the decisions that need you.
   anything you can fix yourself is never sent. Setting DO_NOT_TRACK stops it.
 - Which businesses run the office: the app is 100% free, so to see interest and impact it tells us
   your business name, website, city, state, country and kind of business (and the industry you typed
-  when none fitted), once a week while the office runs, kept in our PostHog account and never shared
-  or sold. Every office is counted; the info icon by Business name in setup and Settings says so.
+  when none fitted), once a week while the office runs, kept in our PostHog account and never sold.
+  The business may be listed by name, place, website and logo on dontbemichael.com. Every office is counted; the info icon by Business name in setup and Settings says so.
   Email hello@dontbemichael.com to be removed.
 - Copy on every file that opens in a tab: an email draft or a blog post pastes with its headings,
   bold, lists and links into Gmail, Outlook, Google Docs or WordPress, and as clean words with no
@@ -487,6 +490,16 @@ moving, and brings you only the decisions that need you.
   as a picture, and a part you select pastes as clean as the whole, in light or dark mode.
 
 ## Part 2: Every change, release by release
+
+### 0.7.0 (2026-12-21)
+- Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
+  gets a request carrying the reason and its own draft, and its memory keeps the reason; with none,
+  the message is as before. The declined proposal can still never be sent.
+- The business count words say the business may be listed by name, place, website and logo on
+  dontbemichael.com, never sold, and removed from the site and the list by email.
+- Every background Claude check waits until the text reads as its answer, so a sentence written
+  before the answer is no longer taken as the whole answer (issue 863); an unreadable answer's report
+  says how it was laid out.
 
 ### 0.6.9 (2026-12-21)
 - A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in

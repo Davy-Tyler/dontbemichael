@@ -166,8 +166,9 @@ export function parseState(raw: string | null): CountState | null {
   }
 }
 
-/** The request body. `$set` makes each office one person in PostHog with a
- *  last seen date; `$ip: null` and `$geoip_disable` keep PostHog from storing
+/** The request body. `$set` makes each office one person in PostHog holding
+ *  its latest details; when it last ran is read from its latest event, so no
+ *  date is set here. `$ip: null` and `$geoip_disable` keep PostHog from storing
  *  an address or a location of its own (the project also discards client IP). */
 export function countEvent(key: string, id: string, r: CountRecord, week: string): Record<string, unknown> {
   const fields = { name: r.name, city: r.city, region: r.region, country: r.country, kind: r.kind, industry: r.industry, website: r.website };

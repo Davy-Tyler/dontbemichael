@@ -42,15 +42,18 @@ export function WhatsAppSuggestionCard({ p, refresh, look: lk, hide, fold: f, go
   const masked = maskPhone(p.contact?.key ?? p.to);
   const who = p.contact?.name ? `${p.contact.name} (${masked})` : masked;
   const [text, setText] = useState(p.approved?.body ?? p.body);
-  const [asking, setAsking] = useState(false);
+  // The note box: Ask for changes, or Don't send's optional reason
+  // (dont-send-reason.md, D1). Each keeps its own words.
+  const [asking, setAsking] = useState<'' | 'changes' | 'decline'>('');
   const [note, setNote] = useState('');
+  const [whyNot, setWhyNot] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canSend = windowOpen(p.lastInboundAt, Date.now());
   // Open wide, and gone while wide (needs-you-card-wide.md, 2A).
   const godName = useResolvedGodName();
   const wide = !!f.wide?.on;
-  const goneLine = useGoneLine(gone, text !== (p.approved?.body ?? p.body) || !!note.trim(),
+  const goneLine = useGoneLine(gone, text !== (p.approved?.body ?? p.body) || !!note.trim() || !!whyNot.trim(),
     async () => goneReason(await window.cth.mailProposalState(p.id)),
     (r) => (r === 'answered' ? t('askMe.wideGoneAnswered', { godName }) : t('askMe.wideGoneTook', { name })));
   const shown = error ?? p.sendError ?? null;
@@ -68,7 +71,7 @@ export function WhatsAppSuggestionCard({ p, refresh, look: lk, hide, fold: f, go
     setBusy(true);
     setError(null);
     try {
-      const res = await window.cth.decideWhatsApp(p.id, how, how === 'decline' ? undefined : text, how === 'changes' ? note : undefined);
+      const res = await window.cth.decideWhatsApp(p.id, how, how === 'decline' ? undefined : text, how === 'changes' ? note : how === 'decline' ? whyNot.trim() : undefined);
       if (!res.ok) setError(res.error && !CODES.has(res.error) ? res.error : t('askMe.mailFailed'));
       else if (useStore.getState().wideCard?.key === `mail:${p.id}`) useStore.getState().setWideCard(null);
     } catch {
@@ -110,10 +113,16 @@ export function WhatsAppSuggestionCard({ p, refresh, look: lk, hide, fold: f, go
         {/* The customer's asks, as the app's check found them (D18, D19). */}
         <ReplyAsks parts={readStoredParts(p.parts)} unchecked={p.partsUnchecked === true} edited={text !== (p.approved?.body ?? p.body)} heading={label} />
         {!canSend && <div style={meta}>{t('askMe.waWindowClosed')}</div>}
-        {asking && (
+        {asking === 'changes' && (
           <GrowingTextarea
             className="cth-input" autoFocus value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} dir="auto"
             placeholder={t('askMe.mailNote')} aria-label={t('askMe.mailNote')} style={field}
+          />
+        )}
+        {asking === 'decline' && (
+          <GrowingTextarea
+            className="cth-input" autoFocus value={whyNot} onChange={(e) => setWhyNot(e.target.value)} disabled={busy} dir="auto"
+            placeholder={t('askMe.mailWhyNot')} aria-label={t('askMe.mailWhyNot')} style={field}
           />
         )}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, ...foldActionsStyle(wide) }}>
@@ -127,15 +136,21 @@ export function WhatsAppSuggestionCard({ p, refresh, look: lk, hide, fold: f, go
         {goneLine && <WideGone line={goneLine} copy={() => text} />}
         <fieldset disabled={gone} style={{ display: 'contents', border: 0, margin: 0, padding: 0, minWidth: 0 }}>
         <div style={{ display: 'flex', gap: 7, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-          {asking ? (
+          {asking === 'changes' ? (
             <>
-              <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(false)}>{t('askMe.mailCancel')}</PixelButton>
+              <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('')}>{t('askMe.mailCancel')}</PixelButton>
               <PixelButton variant="primary" size="sm" disabled={busy || !note.trim()} onClick={() => void decide('changes')}>{t('askMe.mailSendNote')}</PixelButton>
+            </>
+          ) : asking === 'decline' ? (
+            <>
+              {/* The reason is optional: an empty box declines as before. */}
+              <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('')}>{t('askMe.mailCancel')}</PixelButton>
+              <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => void decide('decline')}>{t('askMe.mailDecline')}</PixelButton>
             </>
           ) : (
             <>
-              <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => void decide('decline')}>{t('askMe.mailDecline')}</PixelButton>
-              <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(true)}>{t('askMe.mailChanges')}</PixelButton>
+              <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('decline')}>{t('askMe.mailDecline')}</PixelButton>
+              <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('changes')}>{t('askMe.mailChanges')}</PixelButton>
               <PixelButton variant={canSend ? 'secondary' : 'primary'} size="sm" disabled={busy || !text.trim()} onClick={() => void decide('copy')}>{t('askMe.waCopy')}</PixelButton>
               {canSend && <PixelButton variant={addBalance ? 'secondary' : 'primary'} size="sm" disabled={busy || !text.trim()} onClick={() => void decide('send')}>{t('askMe.waSend')}</PixelButton>}
             </>

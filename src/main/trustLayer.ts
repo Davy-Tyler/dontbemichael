@@ -104,7 +104,7 @@ export interface TrustLayerDeps {
   /** Runs one no-tools model call; resolves to its text, or null (or why) on
    *  failure. `way` says whether it checks a message to Research or one from
    *  it, for a failure report (issue 808). */
-  run: (prompt: string, info?: { way: 'in' | 'out' }) => Promise<string | null | { error: string }>;
+  run: (prompt: string, info?: { way: 'in' | 'out'; ready?: (text: string) => boolean }) => Promise<string | null | { error: string }>;
   /** The owner's classes, read at each check. */
   settings: () => DataClassSettings;
   /** The office's AI team members' names, Michael's and Research's included,
@@ -348,11 +348,11 @@ export function makeTrustLayer(deps: TrustLayerDeps): TrustLayer {
   // line (v 2) and what was let through or stopped from its trust-checked line
   // (v 3), one per message, the same events its lists read (owner, 2026-10-16).
   const log = (e: Record<string, unknown>): void => deps.log?.({ ...e, v: 3 });
-  const askOnce = (prompt: string, way: 'in' | 'out'): Promise<{ text: string | null; error?: string; timedOut?: true }> => queue(async () => {
+  const askOnce = (prompt: string, way: 'in' | 'out', ready?: (text: string) => boolean): Promise<{ text: string | null; error?: string; timedOut?: true }> => queue(async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<{ error: string; timedOut: true }>((res) => { timer = setTimeout(() => res({ error: `no answer within ${Math.max(1, Math.round((deps.timeoutMs ?? TRUST_TIMEOUT_MS) / 1000))} seconds`, timedOut: true }), deps.timeoutMs ?? TRUST_TIMEOUT_MS); });
     try {
-      const r = await Promise.race([deps.run(prompt, { way }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : 'the check failed' })), timeout]);
+      const r = await Promise.race([deps.run(prompt, { way, ...(ready ? { ready } : {}) }).catch((e: unknown) => ({ error: e instanceof Error ? e.message : 'the check failed' })), timeout]);
       if (r && typeof r === 'object' && 'timedOut' in r) return { text: null, error: r.error, timedOut: true };
       return typeof r === 'string' ? { text: r } : r && typeof r === 'object' ? { text: null, error: r.error } : { text: null };
     } finally {
@@ -362,16 +362,16 @@ export function makeTrustLayer(deps: TrustLayerDeps): TrustLayer {
   // One retry for a check that failed before its time was up (no answer from a
   // session that was not ready); a slow one is not run twice. The retry waits
   // outside the queue, so other checks are not held up meanwhile.
-  const ask = async (prompt: string, way: 'in' | 'out'): Promise<{ text: string | null; error?: string }> => {
+  const ask = async (prompt: string, way: 'in' | 'out', ready?: (text: string) => boolean): Promise<{ text: string | null; error?: string }> => {
     const timeoutMs = deps.timeoutMs ?? TRUST_TIMEOUT_MS;
     const started = Date.now();
-    const first = await askOnce(prompt, way);
+    const first = await askOnce(prompt, way, ready);
     // A check that used its whole time is never run twice: the timer says so,
     // not the clock, which a timer can beat by a millisecond.
     if (first.text || first.timedOut || Date.now() - started >= timeoutMs) return { text: first.text, ...(first.error ? { error: first.error } : {}) };
     log({ kind: 'trust-retry', way });
     await new Promise((res) => setTimeout(res, deps.retryAfterMs ?? TRUST_RETRY_AFTER_MS));
-    const second = await askOnce(prompt, way);
+    const second = await askOnce(prompt, way, ready);
     return { text: second.text, ...(second.error ? { error: second.error } : {}) };
   };
 
@@ -401,7 +401,8 @@ export function makeTrustLayer(deps: TrustLayerDeps): TrustLayer {
     try { team = teamNamesForCheck(deps.teamNames?.() ?? []); } catch { /* no names: every name stays private */ }
     const original = `${subject}\n${body}`;
     const judge = async () => {
-      const r = await ask(inboundPrompt(subject, body, settings, randomBytes(8).toString('hex'), marked, team, publicTerms), 'in');
+      // Taken early only once it reads as a verdict (issue 863).
+      const r = await ask(inboundPrompt(subject, body, settings, randomBytes(8).toString('hex'), marked, team, publicTerms), 'in', (text) => parseInbound(text, settings, original) !== null);
       const verdict = r.text ? parseInbound(r.text, settings, original) : null;
       // What the owner allows that the question had and a rewrite left out
       // (owner, 2026-11-26: dontbemichael.com/blog became "the blog section"
@@ -457,7 +458,7 @@ export function makeTrustLayer(deps: TrustLayerDeps): TrustLayer {
       log({ kind: 'trust-layer', way: 'out', decision: 'deny', by: 'length' });
       return { decision: 'deny', reason: REFUSAL_TOO_LONG, by: 'length' };
     }
-    const { text, error } = await ask(outboundPrompt(subject, body, randomBytes(8).toString('hex')), 'out');
+    const { text, error } = await ask(outboundPrompt(subject, body, randomBytes(8).toString('hex')), 'out', (answer) => parseOutbound(answer) !== null);
     const v = text ? parseOutbound(text) : null;
     if (!v) {
       const by = text ? 'unreadable' : 'no-answer';

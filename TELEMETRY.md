@@ -3,7 +3,8 @@
 **Don't Be Michael is 100% free.** To justify the investment we need to see interest and impact, so
 the app tells us which businesses run the office: your business name, website, city, state, country
 and kind of business, the industry you typed if none fitted, and once a week that your office is
-running (below). We keep it in our PostHog account and never share or sell it to anyone. Beyond that
+running (below). We keep it in our PostHog account and never sell it. We may list your business by
+name, place, website and logo on dontbemichael.com. Beyond that
 the app does not report how you use it: no launch counts, no feature counts, no message counts, and
 no install id.
 
@@ -47,7 +48,11 @@ public project key, which can add records and never read them, so nobody else ca
 Each computer keeps `office-count.json` in its office's data folder: when it last sent and a hash of
 what it sent.
 
-**To be removed.** Email hello@dontbemichael.com and we delete your business from the list. While
+**Where it shows.** We may list your business by name, place, website and logo on dontbemichael.com
+(the home page's customers and map). We never sell the record, and nothing else from it is published.
+
+**To be removed.** Email hello@dontbemichael.com and we delete your business from the list and take
+it off the site. While
 the office keeps running it is counted again at its next weekly send.
 
 Builds from source never send: the key is built in only by official release CI.

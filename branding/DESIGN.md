@@ -2438,7 +2438,8 @@ line ends with: files are handed over the same way, a teammate asks for one and 
 (never "nobody opens another member's folder"). Where your data lives says, in place of the old no usage data
 sentence (owner, 2026-12-18), that Don't Be Michael is 100% free, that to justify the investment we
 need to see interest and impact, so the app tells us the business name, city, state, country and
-kind once a week, kept in our PostHog account and never shared or sold, and that an owner can email
+kind once a week, kept in our PostHog account and never sold, that the business may be listed by name,
+place, website and logo on dontbemichael.com (owner, 2026-12-21, replacing "never shared"), and that an owner can email
 hello@dontbemichael.com to be removed. It adds, after that
 sentence, that a case study from Pulse's Get featured is a submission the owner chooses to make, not usage
 data: it goes to us only when they press Send, from their own mailbox, and building one reads the logo from
@@ -2671,7 +2672,7 @@ holding three columns at 980 px and up and one column below. Each column is a 40
 `w-h3` title and one or two sentences in `ink-2`: Kept on your computer (lock on `indigo` soft: the
 team's work, memory and mailbox passwords are kept on your computer, the app sends no usage data
 beyond which businesses run the office (owner, 2026-12-18: business name, city, state, country and
-kind, once a week, to our PostHog account, never shared or sold; TELEMETRY.md, Which businesses run
+kind, once a week, to our PostHog account, never sold, and may be listed on dontbemichael.com; TELEMETRY.md, Which businesses run
 the office), and the code is open); You approve what matters (check on `neutral-soft`, never coral: no one pays a bill, promises
 a refund or posts in public without you, and emails wait for your OK unless you say otherwise, since
 0.3.2); Built to stop agents going rogue

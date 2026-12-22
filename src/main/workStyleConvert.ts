@@ -101,6 +101,13 @@ export async function convertWorkStyle(req: ConvertRequest, deps: ConvertDeps): 
       settingsJson: JSON.stringify({ disableAllHooks: true }),
       env: deps.env,
       timeoutMs: TIMEOUT_MS,
+      // Free text has no shape to tell a sentence written first from the
+      // answer, so it is taken once the turn is over: the last text, never a
+      // lead in saved as a member's Work style (issue 863). Instructions are
+      // whole once they hold the house opening line.
+      answerReady: req.to === 'instructions'
+        ? (text) => cleanAnswer(text).includes(instructionsOpening(req.ctx.business))
+        : () => false,
       ...(deps.onProgress ? {
         onThinking: (seconds: number) => deps.onProgress?.({ stage: 'thinking', seconds }),
         onScreenText: (shown: string) => {
@@ -400,7 +407,12 @@ export async function checkFocusArea(req: FocusCheckRequest, deps: ConvertDeps):
       // A quick judgment, like the hire check: no extended thinking.
       thinking: false,
       env: deps.env,
-      timeoutMs: TIMEOUT_MS
+      timeoutMs: TIMEOUT_MS,
+      // Taken early only once it reads as the answer: Claude can write a
+      // sentence as its own block first, and the first block was read as the
+      // whole answer (issue 863). Otherwise the quiet screen after the turn
+      // takes the last text.
+      answerReady: (text) => parseFocusCheck(text) !== null
     });
     const verdict = result.ok && result.text ? parseFocusCheck(result.text) : null;
     if (verdict) return verdict.ok ? { checked: true } : { checked: true, conflict: verdict.conflict };
