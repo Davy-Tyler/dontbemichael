@@ -30,7 +30,6 @@ test('the key ignores what Claude rewords on a rerun, for Bash only', () => {
 test('a rule is the program and its first plain word, git options skipped', () => {
   // Value: protects=E1 rule shape from the plan; fails_when=git -C dir reset keys on dir, or a path becomes a rule word; why_new=new parser; seam=none; no_claim=none beyond protects
   assert.deepEqual(m.commandRules('git -C dir reset --hard dffdc6a'), ['git reset']);
-  assert.deepEqual(m.commandRules('git -c core.x=y commit -m x'), ['git commit']);
   assert.deepEqual(m.commandRules('rm -f ../x'), ['rm']);
   assert.deepEqual(m.commandRules('rm -rf build'), ['rm build']);
   assert.deepEqual(m.commandRules('cd site && git checkout --theirs .'), ['git checkout']);
@@ -43,7 +42,10 @@ test('anything a rule cannot read for sure gets no rule', () => {
     'bash -c "git reset"', 'sh -c rm', 'env X=1 git reset', 'sudo rm x', 'xargs rm', 'eval git reset', '. ./x', 'source x',
     'git reset $(cat x)', 'git reset `x`', 'echo x > f', 'echo x >> f', 'cat <(x)', 'X=1 git reset', '$GIT reset',
     "git commit -m 'x'", 'git commit -m "x"', 'ls *.json', 'ls a?', 'ls [ab]', '(git reset)', '{ git reset; }',
-    'cat <<EOF', 'find . -delete', 'find . -exec rm {} +', 'python3 x.py', 'node x.js', './run.sh', '/usr/bin/git reset', 'git reset \\'
+    'cat <<EOF', 'find . -delete', 'find . -exec rm {} +', 'python3 x.py', 'node x.js', './run.sh', '/usr/bin/git reset', 'git reset \\',
+    // Git options and steps that run a program of the caller's choice.
+    'git -c core.sshCommand=/tmp/x push', 'git --exec-path=/tmp/x push', 'git --config-env=core.pager=X log', 'git push --receive-pack=/tmp/x ../y',
+    'git fetch --upload-pack /tmp/x ../y', 'git rebase --exec make main', 'git rebase -x make main', 'git submodule foreach make', 'git bisect run make'
   ]) assert.equal(m.commandRules(c), null, c);
 });
 
@@ -56,6 +58,7 @@ test('rules cover a command only when every part matches', () => {
   assert.equal(m.rulesCover(['git reset'], 'git reset --hard abc | sh'), false);
   assert.equal(m.rulesCover(['git reset', 'rm build'], 'git reset --hard abc && rm -rf build'), true);
   assert.equal(m.rulesCover(['git reset'], 'bash -c "git reset"'), false);
+  assert.equal(m.rulesCover(['git push'], 'git -c core.sshCommand=/tmp/x push origin main'), false);
   assert.equal(m.rulesCover([], 'git reset'), false);
 });
 
@@ -70,6 +73,9 @@ test('a member\'s own message files pass without a card (D5)', () => {
   assert.equal(own('Bash', { command: 'mv inbox/a.json inbox/.done/' }, '/O/hive/agents/pam'), true);
   assert.equal(own('Bash', { command: 'cd "/O/hive/agents/pam" && mv inbox/a.json inbox/.done/' }), true);
   assert.equal(own('Bash', { command: 'ls /O/hive/agents/pam/inbox' }), true);
+  assert.equal(own('Bash', { command: 'cp --target-directory=/etc inbox/a.json' }, '/O/hive/agents/pam'), false, 'an option can name a folder too');
+  assert.equal(own('Bash', { command: 'mv -t/etc inbox/a.json' }, '/O/hive/agents/pam'), false);
+  assert.equal(own('Bash', { command: 'cp -t.. inbox/a.json' }, '/O/hive/agents/pam'), false);
 });
 
 test('everything else is not plumbing and makes a card', () => {

@@ -121,6 +121,15 @@ function plainWord(w: string): boolean {
   return /^[A-Za-z0-9_][A-Za-z0-9_:+@%=-]*$/.test(w);
 }
 
+/** Git options and steps that run a program the caller names: a rule for "git
+ *  push" must not cover `git -c core.sshCommand=... push`. */
+function gitRunsAnother(t: readonly string[]): boolean {
+  return t.some((w) => /^--(config-env|exec-path|exec|upload-pack|receive-pack)(=|$)/.test(w))
+    || (t.includes('rebase') && t.includes('-x'))
+    || (t.includes('submodule') && t.includes('foreach'))
+    || (t.includes('bisect') && t.includes('run'));
+}
+
 /** The rule one part of a command needs, or null when it can have none. */
 export function ruleOfPart(part: string): string | null {
   const t = part.split(/\s+/).filter(Boolean);
@@ -129,10 +138,12 @@ export function ruleOfPart(part: string): string | null {
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(prog)) return null;
   if (!plainWord(prog) || WRAPPERS.has(prog.toLowerCase())) return null;
   if (t.some((w) => w === '-exec' || w === '-execdir' || w === '-delete' || w === '-ok')) return null;
+  if (prog === 'git' && gitRunsAnother(t)) return null;
   let i = 1;
   while (i < t.length) {
     const w = t[i];
-    if (prog === 'git' && (w === '-C' || w === '-c')) { i += 2; continue; }
+    if (prog === 'git' && w === '-c') return null;
+    if (prog === 'git' && w === '-C') { i += 2; continue; }
     if (w.startsWith('-')) { i += 1; continue; }
     break;
   }
@@ -272,6 +283,8 @@ export function isOwnPlumbing(tool: string, input: unknown, cwd: string, f: OwnF
     const w = words(part);
     if (!w || !w.length || !PLUMBING.has(w[0])) return false;
     const args = w.slice(1).filter((a) => !a.startsWith('-'));
+    // An option can name a folder (cp --target-directory=/x, mv -t/x).
+    if (w.slice(1).some((a) => a.startsWith('-') && /[=/~.:]/.test(a))) return false;
     if (w[0] === 'cd') {
       if (args.length > 1) return false;
       base = args.length ? resolvePath(args[0], base, f.home, pathMod) : f.home;

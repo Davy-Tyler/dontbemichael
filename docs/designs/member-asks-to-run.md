@@ -114,7 +114,7 @@ words (D4, owner "On the face (recommended)"), with the full text under See deta
   refuses unsandboxed commands (`allowUnsandboxedCommands: false`) never ask, as today.
 - **Always allow, exactly (E1).** Offered for Bash only; other tools get Allow once only. A rule is
   the program word plus its first word that is not an option, when that word is a plain name (no
-  `/`, `.`, `~`, `*` or quote), else the program word alone; for `git`, `-C <x>` and `-c <x>` are
+  `/`, `.`, `~`, `*` or quote), else the program word alone; for `git`, `-C <x>` is
   skipped first. So `git -C dir reset --hard` gives `git reset` and `rm -f ../x` gives `rm`. A later command is
   checked with the same derivation, so a rule covers its command in any folder (the E1 answer: a
   per member rule for the command's kind). Parts are split
@@ -123,7 +123,9 @@ words (D4, owner "On the face (recommended)"), with the full text under See deta
   matches a rule of that member. Nothing is a rule or matches one when it has any quote, `$`, `\`, `*`, `?`, `[`, `]`, `$(`, `<(`, backticks,
   `(`, `)`, `{`, `}`, `>`, `>>`, a leading `NAME=value` or a `$` first word, `eval`, `exec`, `source`, `.`, a here document, `-exec` or `-delete`, or starts with a wrapper word (`bash`, `sh`, `zsh`,
   `env`, `sudo`, `xargs`, `nohup`, `time`, `command`, `python`, `python3`, `node`, `perl`, `ruby`,
-  `osascript`). (`git -c` is fine: wrapper words are refused whatever their options, `sh -c` included.) Rules live in the app's data folder with the held
+  `osascript`). (Ship review, 2026-12-21: `git -c` gets no rule either, nor do `--exec-path`, `--config-env`, `--exec`,
+  `--upload-pack`, `--receive-pack`, `rebase -x`, `submodule foreach` and `bisect run`. Each can name a
+  program to run, so an always allowed `git push` would have covered any program.) Rules live in the app's data folder with the held
   asks (`member-asks.json` under `officeDataPath`, mode 0600, never a folder agents can write, and on
   the factory reset list), are listed under the member's Capabilities with Remove, and are dropped
   with the member when they are let go or replaced, together with that member's waiting and approved
