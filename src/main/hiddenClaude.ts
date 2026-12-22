@@ -11,6 +11,7 @@ import { ensureKilled } from './procKill';
 import { Terminal } from '@xterm/headless';
 import { ANSWER_MARK, screenAnswer, screenThinking } from './screenAnswer';
 import { tokenizeCommand } from '../shared/commandLine';
+import { claudeCommand } from '../shared/agentProvider';
 import { hiddenPromptInput, pasteSafe } from '../shared/pasteSafe';
 import { buildCmdCommandLine } from './pty';
 import { exitCause, missingCommand, plainLines, type MissingCommand, type PtyLaunch } from '../shared/agentExit';
@@ -282,7 +283,9 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     }
     opts = { ...opts, cwd };
 
-    const binary = tokenizeCommand((opts.command || 'claude').trim())[0] || 'claude';
+    // Callers pass the office default, which follows Michael's engine: only a
+    // Claude is run here (issue 866).
+    const binary = tokenizeCommand(claudeCommand(opts.command))[0];
     const exe = resolveCommand(binary);
     const disallowed = opts.disallowedTools ?? ['Edit', 'Write', 'NotebookEdit'];
     const addDirs = (opts.addDirs ?? []).filter((d) => d && existsSync(d));

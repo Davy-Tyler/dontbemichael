@@ -313,12 +313,42 @@ export function canReceiveInbox(provider: AgentProvider | undefined): boolean {
   return providerPreset(provider ?? 'claude').canReceiveInbox;
 }
 
+/** An executable's own name: 'C:\...\codex.exe' and '/usr/bin/codex' are both
+ *  'codex'. It is one path, never a command line, so it may hold a space. */
+function programName(exe: string): string {
+  const leaf = exe.split(/[\\/]/).pop() ?? exe;
+  return leaf.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
+}
+
 /** The bare executable from a command string ('codex --model x' → 'codex'). */
 function commandBinary(command: string | undefined): string {
-  const first = tokenizeCommand(command ?? '')[0] ?? '';
-  // strip a path + extension so 'C:\...\codex.exe' and '/usr/bin/claude' both map
-  const leaf = first.split(/[\\/]/).pop() ?? first;
-  return leaf.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
+  return programName(tokenizeCommand(command ?? '')[0] ?? '');
+}
+
+/** Which engine's program an executable is, as a fixed word a failure report
+ *  may carry (issue 866), never its path. */
+export const ENGINE_PROGRAMS = ['claude', 'codex', 'gemini', 'agy', 'other'] as const;
+export type EngineProgram = (typeof ENGINE_PROGRAMS)[number];
+export function engineProgram(exe: string | undefined): EngineProgram {
+  const name = programName((exe ?? '').trim());
+  return ENGINE_PROGRAMS.find((p) => p === name) ?? 'other';
+}
+
+/** The program a Claude member starts: the one given, unless it is another
+ *  engine's. The office default follows Michael's engine, so on an Antigravity
+ *  or Codex office it is not Claude, and that program quits on Claude's
+ *  options (issue 866). A program of any other name is left alone: it may be
+ *  the owner's own Claude. */
+export function claudeProgram(exe: string): string {
+  const program = engineProgram(exe);
+  return !exe.trim() || (program !== 'claude' && program !== 'other') ? 'claude' : exe;
+}
+
+/** The same for a whole command line, whose options are kept with a Claude and
+ *  dropped with another engine's program, since they are that engine's. */
+export function claudeCommand(command: string | undefined): string {
+  const exe = tokenizeCommand(command ?? '')[0] ?? '';
+  return command && claudeProgram(exe) === exe ? command : 'claude';
 }
 
 /** Infer the provider from a command (or honor an explicit override). Any

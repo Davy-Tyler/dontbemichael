@@ -197,6 +197,8 @@ import {
   argsWithAutoModeFlag,
   argsWithTurnCap,
   bridgeOf,
+  claudeProgram,
+  engineProgram,
   inferAgentProvider,
   isClaudeProvider,
   nonInteractiveEnvForProvider,
@@ -2324,6 +2326,8 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
     build: app.isPackaged ? 'packaged' : 'dev',
     // Issue 836: how Claude was started, and for a missing command which one.
     ...(info?.launch ? { launch: info.launch as string } : {}),
+    // Issue 866: which engine's program ended, which the member's engine cannot say.
+    ...(info?.command ? { program: engineProgram(info.command) as string } : {}),
     ...(missing ? { missing: missing as string } : {})
   };
 }
@@ -4131,6 +4135,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   const claudeProvider = isClaudeProvider(provider);
   opts.provider = provider;
   if (opts.hive) opts.hive = { ...opts.hive, provider };
+  // A Claude member whose command names another engine's program (issue 866:
+  // built from an office default that was not Claude, and saved that way)
+  // starts Claude. Before the missing Claude check, so that one asks for it.
+  if (claudeProvider) {
+    const program = claudeProgram(opts.command);
+    if (program !== opts.command) {
+      console.warn(`[spawn] ${opts.hive?.id ?? opts.id}: is on Claude but its command ran ${engineProgram(opts.command)}; starting Claude`);
+      opts.command = program;
+    }
+  }
   // Antigravity runs only where its shell sandbox does (owner, 2026-12-18, D4):
   // without it agy runs every command unsandboxed and says nothing.
   if (provider === 'antigravity') {

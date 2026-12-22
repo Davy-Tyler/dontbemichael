@@ -501,6 +501,9 @@ moving, and brings you only the decisions that need you.
   words, the exact command, Allow once, Always allow (shell commands inside its usual limits only,
   listed on Capabilities with Remove) or Don't allow with an optional reason. Its own messages,
   filings and notes and the app's own tools go through without asking. A yes lapses after a day.
+- In an office whose engine is not Claude, Pete (Research), any member set to Claude and the app's
+  own Claude checks now start Claude. They used to start the office's engine with Claude's options
+  and stop at once (#866). A member saved that way is corrected at its next start.
 
 ### 0.7.0 (2026-12-21)
 - Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member

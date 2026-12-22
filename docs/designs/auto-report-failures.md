@@ -354,7 +354,10 @@ because a Research stop in the app's first minute could not be placed (issue
 806). It also adds `launch`, how the engine was started (`exe`, `shim`, `cmd`,
 `direct`, `unresolved`, `script`), and for a `command-not-found` exit `missing`,
 which command the shell named (`claude`, `node`, `other`), because a Windows
-member's "is not recognized" could not say Claude from Node (issue 836).
+member's "is not recognized" could not say Claude from Node (issue 836). And
+`program`, which engine's program ended (`claude`, `codex`, `gemini`, `agy`,
+`other`, never its path), because `engine` is only what the member is recorded
+as and a Research on Claude had run another engine's program (issue 866).
 `hidden-call-failed` and `trust-check-failed` carry the same `launch` (`exe`,
 `cmd`, `direct`, `unresolved`) and `missing`, for the same reason from a
 background check (issue 837). `research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),

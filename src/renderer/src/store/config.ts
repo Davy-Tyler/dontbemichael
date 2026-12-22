@@ -12,6 +12,7 @@ import type { FirstDayRecord } from '@shared/firstDay';
 import {
   AGENT_PROVIDER_PRESETS,
   BUILD_ENGINES,
+  claudeCommand,
   providerPreset,
   inferAgentProvider,
   isClaudeProvider,
@@ -449,12 +450,12 @@ export function buildSpawnCommand(
   provider: AgentProvider = inferAgentProvider(config.defaultCommand)
 ): string {
   const preset = providerPreset(provider);
-  // Claude keeps the user's configured defaultCommand; every other provider
-  // (codex, gemini) uses its preset binary so the app works even without
-  // Claude installed.
+  // Claude keeps the user's configured defaultCommand when that is Claude (it
+  // follows Michael's engine, issue 866); every other provider (codex, gemini)
+  // uses its preset binary so the app works even without Claude installed.
   const base =
     provider === 'claude'
-      ? config.defaultCommand || preset.defaultCommand
+      ? claudeCommand(config.defaultCommand)
       : preset.defaultCommand;
   let cmd = base;
   if (preset.supportsModel && model && preset.modelFlag) {
