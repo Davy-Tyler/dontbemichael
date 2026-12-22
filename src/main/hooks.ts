@@ -13,7 +13,7 @@ import { INBOX_SWEEP_REASON, sweepsInbox } from '../shared/inboxSweep';
  */
 import type { RefusalGate } from '../shared/pulseSafety';
 import { createServer, type Server } from 'node:net';
-import { existsSync, lstatSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { Notification, type WebContents } from 'electron';
@@ -185,6 +185,18 @@ export type PlanSignal =
   | { kind: 'limit'; agentId: string; reason: OfficeStopReason }
   | { kind: 'prompt'; agentId: string }
   | { kind: 'turn'; agentId: string };
+
+/** How isOwnPlumbing reads links on disk. A link to nothing yet still leads
+ *  away (a write would make its target), so it reads as the disk's root. */
+const LINKS = {
+  real: (p: string): string => {
+    try { return realpathSync.native(p); } catch { /* not there, or a link to nothing */ }
+    try { return lstatSync(p).isSymbolicLink() ? nodePath.parse(p).root : p; } catch { return p; }
+  },
+  links: (dir: string): boolean => {
+    try { return readdirSync(dir, { withFileTypes: true }).some((e) => e.isSymbolicLink()); } catch { return false; }
+  }
+};
 
 export class HookServer {
   private server: Server | null = null;
@@ -1383,7 +1395,7 @@ export class HookServer {
     // A GitHub write the owner approved, already let through by its own gate.
     try { if (this.github?.held.isRunning(agentId, tool, input)) return allowAnswer(); } catch { /* falls to a card */ }
     const root = this.hive.root();
-    if (root && isOwnPlumbing(tool, input, cwd, { agentDir: join(root, 'agents', agentId), triageDir: join(root, 'triage'), home: homedir() }, nodePath)) return allowAnswer();
+    if (root && isOwnPlumbing(tool, input, cwd, { agentDir: join(root, 'agents', agentId), triageDir: join(root, 'triage'), home: homedir(), disk: LINKS }, nodePath)) return allowAnswer();
     try {
       const v = store.answer(agentId, tool, input, cwd);
       if (v.kind === 'allow') return allowAnswer();

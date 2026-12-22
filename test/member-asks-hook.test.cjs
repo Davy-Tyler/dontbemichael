@@ -66,6 +66,26 @@ test('the member\'s own messages and the app\'s own tools pass without a card', 
   assert.equal(store.waiting().length, 0);
 });
 
+test('a link in the member\'s own folder never opens a way out of it', { skip: process.platform === 'win32' }, async (t) => {
+  // Value: protects=the pass for own messages covers the real file, not only its name; fails_when=a link inside inbox or outbox lets a write or a read reach a file outside with no card; why_new=0.7.0 ship review (DeepSeek); seam=none; no_claim=links made after the check, or on Windows
+  const { store, ask } = await setup(t);
+  const me = path.join(home, 'hive', 'agents', 'nick');
+  const away = path.join(home, 'away');
+  fs.mkdirSync(path.join(away, 'deep'), { recursive: true });
+  fs.mkdirSync(path.join(me, 'outbox'), { recursive: true });
+  const made = [['k', path.join(away, 'secret')], ['d', path.join(away, 'deep')]].map(([n, to]) => { const p = path.join(me, 'outbox', n); fs.symlinkSync(to, p); return p; });
+  t.after(() => made.forEach((p) => fs.rmSync(p, { force: true })));
+  assert.equal(decision(ask('Write', { file_path: made[0], content: 'x' })).behavior, 'deny', 'a link to a file not there yet');
+  fs.writeFileSync(path.join(away, 'secret'), 's');
+  assert.equal(decision(ask('Write', { file_path: made[0], content: 'x' })).behavior, 'deny');
+  assert.equal(decision(ask('Write', { file_path: path.join(made[1], 'x.json'), content: 'x' })).behavior, 'deny');
+  for (const c of ['cat outbox/k', 'cat outbox/d/x', 'cat outbox/d/../secret', 'cat outbox/*', 'cd outbox/d && cat x']) {
+    assert.equal(decision(ask('Bash', { command: c }, { cwd: me })).behavior, 'deny', c);
+  }
+  assert.equal(store.waiting().length, 7);
+  assert.equal(decision(ask('Bash', { command: 'cat outbox/a.json' }, { cwd: me })).behavior, 'allow', 'its plain files still pass');
+});
+
 test('no answer where the terminal should still ask', async (t) => {
   // Value: protects=1:1, question tools and odd frames keep today's prompt; fails_when=the app answers for a session the owner is driving; why_new=new hook; seam=none; no_claim=none beyond protects
   const { hive, store, ask } = await setup(t);

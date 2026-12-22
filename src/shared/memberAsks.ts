@@ -121,13 +121,34 @@ function plainWord(w: string): boolean {
   return /^[A-Za-z0-9_][A-Za-z0-9_:+@%=-]*$/.test(w);
 }
 
-/** Git options and steps that run a program the caller names: a rule for "git
- *  push" must not cover `git -c core.sshCommand=... push`. */
-function gitRunsAnother(t: readonly string[]): boolean {
-  return t.some((w) => /^--(config-env|exec-path|exec|upload-pack|receive-pack)(=|$)/.test(w))
-    || (t.includes('rebase') && t.includes('-x'))
-    || (t.includes('submodule') && t.includes('foreach'))
-    || (t.includes('bisect') && t.includes('run'));
+/** Programs that start another one from their options, a file or their own
+ *  words (tar --to-command, rsync -e, npx): the owner allows those one by one. */
+const RUNNERS: ReadonlySet<string> = new Set(['tar', 'bsdtar', 'gtar', 'rsync', 'scp', 'sftp', 'npx', 'pnpx', 'bunx', 'uvx', 'awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'vi', 'vim', 'nvim', 'emacs', 'less', 'more', 'man', 'script', 'expect', 'lua', 'tclsh', 'xcrun', 'open', 'start', 'at', 'crontab', 'launchctl', 'stdbuf', 'setsid', 'caffeinate', 'flock', 'entr', 'busybox', 'tmux', 'screen']);
+const RUNS_NEXT_WORD: ReadonlySet<string> = new Set(['exec', 'x', 'dlx']);
+const CONTAINERS: ReadonlySet<string> = new Set(['docker', 'podman', 'kubectl', 'uv', 'pipx', 'poetry', 'conda']);
+/** An option that names a program to run, in any other program. */
+const RUNS_OPTION = /^-+[\w-]*(exec|command|cmd|prog(?!ress)|rsh|shell|pager|editor|plugin|hook)/i;
+
+/** The git steps a rule may cover. The rest run a program (submodule foreach,
+ *  bisect run, difftool), set one up for later (config), or may be the
+ *  member's own alias for anything. */
+const GIT_STEPS: ReadonlySet<string> = new Set(['add', 'commit', 'push', 'pull', 'fetch', 'status', 'log', 'diff', 'show', 'branch', 'checkout', 'switch', 'restore', 'reset', 'clean', 'stash', 'merge', 'rebase', 'tag', 'rm', 'mv', 'revert', 'cherry-pick', 'blame', 'describe', 'rev-parse', 'ls-files', 'worktree', 'init', 'clone', 'remote']);
+const GIT_RUNS = ['exec', 'exec-path', 'upload-pack', 'receive-pack', 'config', 'config-env', 'git-dir', 'work-tree', 'template'];
+
+/** Whether a git command can run a program the member names: a rule for "git
+ *  push" must not cover `git push --receive-pack=...`. Git takes a long option
+ *  cut short (--receive-p) and a short one joined to its value (-xmake). */
+function gitRunsAnother(step: string | undefined, t: readonly string[]): boolean {
+  if (!step || !GIT_STEPS.has(step)) return true;
+  return t.some((w) => {
+    if (w.includes('::')) return true; // ext::<program> as an address
+    if (w.startsWith('--')) {
+      const name = w.slice(2).split('=')[0];
+      return !!name && GIT_RUNS.some((o) => o.startsWith(name));
+    }
+    if (!w.startsWith('-')) return false;
+    return (step === 'rebase' && w.includes('x')) || (step === 'clone' && /[uc]/.test(w));
+  });
 }
 
 /** The rule one part of a command needs, or null when it can have none. */
@@ -136,18 +157,21 @@ export function ruleOfPart(part: string): string | null {
   if (!t.length) return null;
   const prog = t[0];
   if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(prog)) return null;
-  if (!plainWord(prog) || WRAPPERS.has(prog.toLowerCase())) return null;
-  if (t.some((w) => w === '-exec' || w === '-execdir' || w === '-delete' || w === '-ok')) return null;
-  if (prog === 'git' && gitRunsAnother(t)) return null;
+  const name = prog.toLowerCase();
+  if (!plainWord(prog) || WRAPPERS.has(name) || RUNNERS.has(name)) return null;
+  if (t.some((w) => w === '-delete' || w === '-ok' || w === '-okdir')) return null;
+  if (name !== 'git' && t.some((w) => RUNS_OPTION.test(w))) return null;
   let i = 1;
   while (i < t.length) {
     const w = t[i];
-    if (prog === 'git' && w === '-c') return null;
-    if (prog === 'git' && w === '-C') { i += 2; continue; }
+    if (name === 'git' && w.startsWith('-c')) return null;
+    if (name === 'git' && w === '-C') { i += 2; continue; }
     if (w.startsWith('-')) { i += 1; continue; }
     break;
   }
   const sub = t[i];
+  if (name === 'git' && gitRunsAnother(sub, t)) return null;
+  if (sub && (RUNS_NEXT_WORD.has(sub) || (sub === 'run' && CONTAINERS.has(name)))) return null;
   return sub && plainWord(sub) ? `${prog} ${sub}` : prog;
 }
 
@@ -223,14 +247,34 @@ export interface PathLike {
 /** A path as the member's shell or tool wrote it, made absolute. Git Bash on
  *  Windows writes /c/Users/...; that reads as C:\Users\... */
 export function resolvePath(raw: string, base: string, home: string, pathMod: PathLike): string {
+  const p = nativePath(raw, home, pathMod);
+  return pathMod.isAbsolute(p) ? pathMod.normalize(p) : pathMod.resolve(base, p);
+}
+
+function nativePath(raw: string, home: string, pathMod: PathLike): string {
   let p = raw.trim();
   if (p === '~') p = home;
-  else if (p.startsWith('~/') || p.startsWith('~\\')) p = pathMod.resolve(home, p.slice(2));
+  else if (p.startsWith('~/') || p.startsWith('~\\')) p = home + pathMod.sep + p.slice(2);
   if (pathMod.sep === '\\') {
     const m = /^\/([A-Za-z])(\/.*)?$/.exec(p);
     if (m) p = `${m[1].toUpperCase()}:${(m[2] ?? '/').replace(/\//g, '\\')}`;
   }
-  return pathMod.isAbsolute(p) ? pathMod.normalize(p) : pathMod.resolve(base, p);
+  return p;
+}
+
+/** Where a path really leads: each step follows a link before the next one is
+ *  taken, as the system does, so `link/..` is the folder above its target. */
+function realPath(raw: string, base: string, f: OwnFolders, pathMod: PathLike): string {
+  const real = f.disk!.real;
+  const p = nativePath(raw, f.home, pathMod);
+  const full = pathMod.isAbsolute(p) ? p : base + pathMod.sep + p;
+  const steps = full.split(pathMod.sep === '\\' ? /[\\/]+/ : /\/+/);
+  let at = steps[0] + pathMod.sep;
+  for (const s of steps.slice(1)) {
+    if (!s || s === '.') continue;
+    at = s === '..' ? pathMod.resolve(at, '..') : real(pathMod.resolve(at, s));
+  }
+  return at;
 }
 
 /** Whether `target` is `dir` or inside it. */
@@ -250,13 +294,35 @@ export interface OwnFolders {
   /** The hive's triage folder, where a member files for Michael. */
   triageDir: string;
   home: string;
+  /** The disk, so a link in a member's folder never opens a way out of it.
+   *  Left out only where no disk is read. */
+  disk?: {
+    /** Where one path leads, following a link; the path itself when nothing is there. */
+    real: (p: string) => string;
+    /** Whether a folder holds any link. */
+    links: (dir: string) => boolean;
+  };
 }
 
 const PLUMBING = new Set(['cd', 'ls', 'cat', 'mv', 'cp', 'mkdir', 'rm', 'head', 'tail', 'wc']);
 const OWN_SUBFOLDERS = ['inbox', 'outbox', 'memory'];
 
-function inOwnFolders(p: string, f: OwnFolders, pathMod: PathLike): boolean {
-  return OWN_SUBFOLDERS.some((s) => inside(p, pathMod.resolve(f.agentDir, s), pathMod));
+function inOwnFolders(p: string, f: OwnFolders, pathMod: PathLike, agentDir = f.agentDir): boolean {
+  return OWN_SUBFOLDERS.some((s) => inside(p, pathMod.resolve(agentDir, s), pathMod));
+}
+
+/** The same for where it really leads (always true with no disk to read). */
+function reallyOwn(raw: string, realBase: string, f: OwnFolders, pathMod: PathLike): boolean {
+  return !f.disk || inOwnFolders(realPath(raw, realBase, f, pathMod), f, pathMod, realPath(f.agentDir, '', f, pathMod));
+}
+
+/** A shell wildcard may only end a path, in a folder without links, and never
+ *  start with a dot: the shell reads `.?` as `..` too. */
+function safeWildcard(raw: string, realBase: string, f: OwnFolders, pathMod: PathLike): boolean {
+  if (!/[*?]/.test(raw)) return true;
+  const m = /^(.*[\\/])?([^\\/]+)$/.exec(raw);
+  if (!m || /[*?]/.test(m[1] ?? '') || m[2].startsWith('.')) return false;
+  return !f.disk || !f.disk.links(realPath(m[1] ?? '.', realBase, f, pathMod));
 }
 
 /**
@@ -270,14 +336,16 @@ export function isOwnPlumbing(tool: string, input: unknown, cwd: string, f: OwnF
   if (tool === 'Write' || tool === 'Edit' || tool === 'MultiEdit') {
     if (typeof i.file_path !== 'string' || !i.file_path.trim()) return false;
     const p = resolvePath(i.file_path, cwd, f.home, pathMod);
-    if (inOwnFolders(p, f, pathMod)) return true;
+    if (inOwnFolders(p, f, pathMod)) return reallyOwn(i.file_path, cwd, f, pathMod);
     // A filing is written once and never changed.
-    return tool === 'Write' && inside(p, f.triageDir, pathMod) && pathMod.normalize(p) !== pathMod.normalize(f.triageDir);
+    return tool === 'Write' && inside(p, f.triageDir, pathMod) && pathMod.normalize(p) !== pathMod.normalize(f.triageDir)
+      && (!f.disk || inside(realPath(i.file_path, cwd, f, pathMod), realPath(f.triageDir, '', f, pathMod), pathMod));
   }
   if (tool !== 'Bash' || typeof i.command !== 'string' || i.dangerouslyDisableSandbox === true) return false;
   const parts = splitOn(i.command);
   if (!parts.length || /<<|>|</.test(i.command)) return false;
   let base = cwd;
+  let realBase = f.disk ? realPath(cwd, '', f, pathMod) : cwd;
   let touched = false;
   for (const part of parts) {
     const w = words(part);
@@ -285,14 +353,18 @@ export function isOwnPlumbing(tool: string, input: unknown, cwd: string, f: OwnF
     const args = w.slice(1).filter((a) => !a.startsWith('-'));
     // An option can name a folder (cp --target-directory=/x, mv -t/x).
     if (w.slice(1).some((a) => a.startsWith('-') && /[=/~.:]/.test(a))) return false;
+    // ~name is another person's home.
+    if (args.some((a) => /^~[^\\/]/.test(a))) return false;
     if (w[0] === 'cd') {
-      if (args.length > 1) return false;
+      if (args.length > 1 || /[*?]/.test(args[0] ?? '')) return false;
+      if (f.disk) realBase = realPath(args[0] ?? f.home, realBase, f, pathMod);
       base = args.length ? resolvePath(args[0], base, f.home, pathMod) : f.home;
       continue;
     }
     if (!args.length) return false;
     for (const a of args) {
       if (!inOwnFolders(resolvePath(a, base, f.home, pathMod), f, pathMod)) return false;
+      if (!safeWildcard(a, realBase, f, pathMod) || !reallyOwn(a, realBase, f, pathMod)) return false;
     }
     touched = true;
   }

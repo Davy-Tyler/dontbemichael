@@ -164,6 +164,7 @@ export class MemberAskStore {
     if (!a || a.state !== 'waiting') return false;
     if (decision === 'always' && (a.outside || !a.rules?.length)) return false;
     const n = typeof note === 'string' ? note.trim().slice(0, NOTE_MAX) : '';
+    const before = { asks: this.asks.map((x) => ({ ...x })), rules: [...this.rules] };
     a.state = decision === 'deny' ? 'declined' : 'approved';
     a.decided = this.now();
     if (n) a.note = n;
@@ -172,7 +173,9 @@ export class MemberAskStore {
         if (!this.rules.some((r) => r.agentId === a.agentId && r.words === words)) this.rules.push({ agentId: a.agentId, words, created: this.now() });
       }
     }
-    this.save();
+    // Not saved, not answered: the card stays, and no rule is live that the
+    // owner was told had failed.
+    try { this.save(); } catch (e) { this.asks = before.asks; this.rules = before.rules; throw e; }
     try {
       this.deps.tell(a.agentId, decision === 'deny' ? declinedMessage(a, n) : allowedMessage(a, decision === 'always' ? a.rules : undefined), true);
     } catch (e) { console.error('[asks] tell', e); }

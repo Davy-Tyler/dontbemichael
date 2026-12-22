@@ -167,3 +167,21 @@ test('a store that cannot be saved throws, so the hook refuses', () => {
   const { s } = store({ path: path.join(os.tmpdir(), 'no-such-dir-asks', 'x', 'member-asks.json') });
   assert.throws(() => s.answer('nick', 'Bash', reset, '/IT'));
 });
+
+test('an answer that cannot be saved changes nothing, and the owner can answer again', { skip: process.platform === 'win32' }, () => {
+  // Value: protects=no rule or approval is live unless it was saved and the owner saw it work; fails_when=a failed save leaves an Always allow rule in force, or the card is gone with the member never told; why_new=0.7.0 ship review (coverage audit); seam=none; no_claim=a disk that fails between the write and the rename
+  const { s, told, dir } = store();
+  const { ask } = s.answer('nick', 'Bash', reset, '/IT');
+  fs.chmodSync(dir, 0o500);
+  try {
+    assert.throws(() => s.decide(ask.id, 'always'));
+    assert.throws(() => s.decide(ask.id, 'deny', 'Not today'));
+  } finally { fs.chmodSync(dir, 0o700); }
+  assert.deepEqual(s.rulesOf('nick'), []);
+  assert.equal(told.length, 0);
+  assert.equal(s.waiting().length, 1, 'the card still waits');
+  assert.equal(s.waiting()[0].note, undefined);
+  assert.equal(s.answer('nick', 'Bash', { command: 'git reset --hard other' }, '/IT').kind, 'held');
+  assert.equal(s.decide(ask.id, 'deny', 'Not today'), true);
+  assert.match(told[0].body, /Not today/);
+});

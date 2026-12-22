@@ -4152,6 +4152,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     if (program !== opts.command) {
       console.warn(`[spawn] ${opts.hive?.id ?? opts.id}: is on Claude but its command ran ${engineProgram(opts.command)}; starting Claude`);
       opts.command = program;
+      opts.args = []; // they are the other engine's (codex --model gpt...)
     }
   }
   // Claude's never-ask flag is added below, with its other flags; another

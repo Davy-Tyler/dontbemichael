@@ -45,8 +45,19 @@ test('anything a rule cannot read for sure gets no rule', () => {
     'cat <<EOF', 'find . -delete', 'find . -exec rm {} +', 'python3 x.py', 'node x.js', './run.sh', '/usr/bin/git reset', 'git reset \\',
     // Git options and steps that run a program of the caller's choice.
     'git -c core.sshCommand=/tmp/x push', 'git --exec-path=/tmp/x push', 'git --config-env=core.pager=X log', 'git push --receive-pack=/tmp/x ../y',
-    'git fetch --upload-pack /tmp/x ../y', 'git rebase --exec make main', 'git rebase -x make main', 'git submodule foreach make', 'git bisect run make'
+    'git fetch --upload-pack /tmp/x ../y', 'git rebase --exec make main', 'git rebase -x make main', 'git submodule foreach make', 'git bisect run make',
+    // The same options shortened or joined to their value, as git reads them.
+    'git push --receive-p=/tmp/x ../y', 'git fetch --upload-p /tmp/x ../y', 'git rebase --exe make main', 'git rebase -xmake main', 'git rebase -ixmake main',
+    'git --git-dir=/tmp/x push', 'git clone -u /tmp/x ../y', 'git clone -ccore.x=y ../y', 'git grep -Oless x', 'git difftool -x make', 'git config core.pager x', 'git fetch ext::/tmp/x', 'git',
+    // Other programs that start the one they are given.
+    'tar xf a.tar --to-command=/bin/sh', 'tar xf a.tar', 'rsync -e /tmp/x a b', 'find . -okdir rm', 'npx foo', 'npm exec foo', 'pnpm dlx foo', 'docker exec box ls', 'awk -f x.awk y', 'sort --compress-program=/tmp/x a', 'zip --unzip-command /tmp/x a'
   ]) assert.equal(m.commandRules(c), null, c);
+});
+
+test('ordinary commands still get their rule', () => {
+  // Value: protects=Always allow stays useful for everyday commands; fails_when=the refusals swallow a plain git, gh or file command; why_new=refusals widened in the 0.7.0 ship review; seam=none; no_claim=none beyond protects
+  const rows = { 'git push --force origin main': 'git push', 'git clean -fdx': 'git clean', 'git commit --amend --no-edit': 'git commit', 'git rebase --onto a b': 'git rebase', 'git checkout -b x': 'git checkout', 'git fetch --prune': 'git fetch', 'gh pr merge 5 --squash': 'gh pr', 'npm run build': 'npm run', 'npm install': 'npm install', 'rm -rf build': 'rm build', 'kill -9 123': 'kill 123' };
+  for (const [c, r] of Object.entries(rows)) assert.deepEqual(m.commandRules(c), [r], c);
 });
 
 test('rules cover a command only when every part matches', () => {
@@ -95,6 +106,9 @@ test('everything else is not plumbing and makes a card', () => {
   assert.equal(own('Bash', { command: 'mv inbox/a.json inbox/.done/', dangerouslyDisableSandbox: true }, '/O/hive/agents/pam'), false);
   assert.equal(own('Bash', { command: 'cd /O/hive/agents/pam' }), false, 'a bare cd touches nothing');
   assert.equal(own('Read', { file_path: '/O/hive/agents/pam/inbox/a.json' }), false);
+  // The shell reads .? and .* as .. too, and ~nick as another home.
+  for (const c of ['mv outbox/a.json outbox/.?/.?/nick/inbox/', 'cat inbox/.*', 'cat inbox/*/x', 'cd inbox && cat ~nick/x', 'cd in* && cat x']) assert.equal(own('Bash', { command: c }, '/O/hive/agents/pam'), false, c);
+  assert.equal(own('Bash', { command: 'mv inbox/*.json inbox/.done/' }, '/O/hive/agents/pam'), true, 'a plain wildcard in its own folder');
 });
 
 test('Windows paths: Git Bash and backslash paths read the same, and escapes still fail', () => {

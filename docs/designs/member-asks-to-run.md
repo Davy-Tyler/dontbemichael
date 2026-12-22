@@ -123,9 +123,14 @@ words (D4, owner "On the face (recommended)"), with the full text under See deta
   matches a rule of that member. Nothing is a rule or matches one when it has any quote, `$`, `\`, `*`, `?`, `[`, `]`, `$(`, `<(`, backticks,
   `(`, `)`, `{`, `}`, `>`, `>>`, a leading `NAME=value` or a `$` first word, `eval`, `exec`, `source`, `.`, a here document, `-exec` or `-delete`, or starts with a wrapper word (`bash`, `sh`, `zsh`,
   `env`, `sudo`, `xargs`, `nohup`, `time`, `command`, `python`, `python3`, `node`, `perl`, `ruby`,
-  `osascript`). (Ship review, 2026-12-21: `git -c` gets no rule either, nor do `--exec-path`, `--config-env`, `--exec`,
-  `--upload-pack`, `--receive-pack`, `rebase -x`, `submodule foreach` and `bisect run`. Each can name a
-  program to run, so an always allowed `git push` would have covered any program.) Rules live in the app's data folder with the held
+  `osascript`). (Ship review, 2026-12-21: anything that can name another program to run gets no
+  rule either, or an always allowed `git push` would cover any program. That is: programs that start
+  others (`tar`, `rsync`, `npx`, `awk`, `sed` and the like), `exec`, `x` and `dlx` steps, `docker run`,
+  options named for a command, shell, hook or pager, git steps outside a fixed list, and git's
+  `-c`, `--exec`, `--upload-pack`, `--receive-pack`, `rebase -x` and `ext::` addresses, shortened or
+  joined to their value too. `npm run` and `make` keep a rule: it says what it covers, inside the
+  member's limits. The own folder check also follows links on disk and refuses a wildcard that could
+  read as `..`.) Rules live in the app's data folder with the held
   asks (`member-asks.json` under `officeDataPath`, mode 0600, never a folder agents can write, and on
   the factory reset list), are listed under the member's Capabilities with Remove, and are dropped
   with the member when they are let go or replaced, together with that member's waiting and approved

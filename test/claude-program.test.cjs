@@ -36,8 +36,8 @@ test('#866: only another engine is swapped for Claude; the owner\'s own Claude c
 test('#866: a wrong command already saved is corrected at start, and background checks run only Claude', () => {
   // Value: protects=a member saved with another engine's program heals on restart, and a missing Claude is asked for instead of started; fails_when=main starts the saved program as is, corrects it after the missing Claude check, or the hidden runner takes the office default unchecked; why_new=#866; seam=source (main/index.ts cannot be loaded without electron)
   const main = read('src/main/index.ts');
-  const fix = main.search(/if \(claudeProvider\) \{\s*const program = claudeProgram\(opts\.command\);\s*if \(program !== opts\.command\) \{\s*console\.warn\([^\n]*\);\s*opts\.command = program;/);
-  assert.ok(fix > 0, 'the start corrects the program');
+  const fix = main.search(/if \(claudeProvider\) \{\s*const program = claudeProgram\(opts\.command\);\s*if \(program !== opts\.command\) \{\s*console\.warn\([^\n]*\);\s*opts\.command = program;\s*opts\.args = \[\];/);
+  assert.ok(fix > 0, 'the start corrects the program and drops the other engine\'s options');
   assert.ok(fix < main.indexOf('const claudeMissing = bin && claudeProvider'), 'before the missing Claude check');
   assert.match(read('src/main/hiddenClaude.ts'), /const binary = tokenizeCommand\(claudeCommand\(opts\.command\)\)\[0\];/);
 });
