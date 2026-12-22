@@ -23,9 +23,24 @@ export interface EngineSetupStatus {
   method?: 'account' | 'apiKey';
   /** Michael cannot start until this is done. */
   needed: boolean;
+  /** Claude ended a member's terminal saying it is signed out, while its sign
+   *  in check says otherwise or can't be read (#869): only a fresh sign in, or
+   *  a new key, settles it. With `forTeam`, Michael himself is not stopped. */
+  signInAgain?: boolean;
   /** Once ready: the terminals that could not start for want of Claude and
    *  should start now. Only those restart; agents already working keep going. */
   restart?: string[];
+}
+
+/** A terminal waiting on Claude: was it Michael's, and did Claude end it saying
+ *  it is signed out (`said`, #869) with the sign in check yet to agree. */
+export interface ClaudeBlocked { god: boolean; said?: boolean }
+
+/** Who Claude ended as signed out, against its own check: Michael (alone or
+ *  with others), only team members, or nobody. */
+export function saidSignedOut(blocked: Iterable<ClaudeBlocked>): 'michael' | 'team' | null {
+  const said = [...blocked].filter((b) => b.said);
+  return !said.length ? null : said.some((b) => b.god) ? 'michael' : 'team';
 }
 
 /** Whether Michael can start: installed, and not known to be signed out. */

@@ -401,9 +401,12 @@ export function setupCardShown(f: Pick<NeedsYouFeed, 'engineSetup' | 'stop'>): b
 /** The cards that hold the whole office until the owner acts: a stop only the
  *  owner can fix (sign in, credit) and Claude missing. While one is up, Needs
  *  you shows it alone (owner, 2026-12-01: a business user could not find the
- *  sign in card among 19 others), and how many cards wait behind it. */
+ *  sign in card among 19 others), and how many cards wait behind it. A member
+ *  Claude ended as signed out while Michael works on (#869) holds nobody else:
+ *  its card is first, and the rest stay. */
 export function officeBlockers(f: Pick<NeedsYouFeed, 'engineSetup' | 'stop'>): number {
-  return (stopNeedsOwner(f.stop) ? 1 : 0) + (setupCardShown(f) ? 1 : 0);
+  const teamOnly = !!f.engineSetup?.signInAgain && !!f.engineSetup.forTeam;
+  return (stopNeedsOwner(f.stop) ? 1 : 0) + (setupCardShown(f) && !teamOnly ? 1 : 0);
 }
 
 let offStop: (() => void) | null = null;

@@ -505,6 +505,10 @@ moving, and brings you only the decisions that need you.
 - In an office whose engine is not Claude, Pete (Research), any member set to Claude and the app's
   own Claude checks now start Claude. They used to start the office's engine with Claude's options
   and stop at once (#866). A member saved that way is corrected at its next start.
+- A team member whose Claude quits saying it is signed out always brings a card to Needs you with
+  Sign in (or Change key), even when Claude's own check says the account is signed in. The member
+  starts again on its own after the sign in. When only team members stopped, the other cards on
+  Needs you stay in view (#869).
 - The Autonomy setting is gone, from Settings and from setup: team members always act without
   asking. An office that had it on Ask first moves to this when its members next start. The setup
   step it was on is now called Reliability, with one plain line per option and the rest behind the

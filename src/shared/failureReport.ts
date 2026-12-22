@@ -478,6 +478,11 @@ export const EXIT_MISSING = ['claude', 'node', 'other'] as const;
 /** Which engine's program ended (issue 866): agentProvider.ts's ENGINE_PROGRAMS,
  *  kept here for the same reason. */
 export const EXIT_PROGRAM = ['claude', 'codex', 'gemini', 'agy', 'other'] as const;
+/** A signed out exit (issue 869): what the app last knew of the sign in, how
+ *  the team signs in, and agentExit.ts's EXIT_SCREENS, kept here too. */
+export const EXIT_SIGNIN = ['in', 'out', 'unknown'] as const;
+export const EXIT_AUTH = ['account', 'key'] as const;
+export const EXIT_SCREEN = ['full', 'line'] as const;
 export const EXIT_CLOSING = ['no', 'closing-time', 'quitting'] as const;
 export const EXIT_BUILD = ['packaged', 'dev'] as const;
 export const EXIT_OTHERS_WINDOW_MS = 5_000;
@@ -524,7 +529,8 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
   // launch and missing (issue 836): how Claude was started, and which command a
   // "command not found" named, each a fixed word. program (issue 866): which
   // engine's program ran, since the engine field is only what was recorded.
-  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), program: oneOf(...EXIT_PROGRAM) },
+  // signin, auth and screen (issue 869): only on a signed out exit.
+  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), program: oneOf(...EXIT_PROGRAM), signin: oneOf(...EXIT_SIGNIN), auth: oneOf(...EXIT_AUTH), screen: oneOf(...EXIT_SCREEN) },
   // Which check a file in Research's inbox failed (issue 807): it could not
   // be read, was not JSON, or was not one the app delivered.
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },

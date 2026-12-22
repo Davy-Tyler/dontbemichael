@@ -76,7 +76,9 @@ const GOODBYE = new RegExp([...'resumethissessionwith'].join('\\s*'), 'g');
 /** The cause the words themselves name, else null. */
 function namedCause(text: string): Exclude<ExitCause, 'stopped' | 'other' | 'not-found'> | null {
   if (/unknown option|unknown argument|unrecognized option|unexpected argument/.test(text)) return 'unknown-option';
-  if (/not logged in|please run \/login|invalid api key|authentication_error|oauth token has expired/.test(text)) return 'signed-out';
+  // Claude's full screen draws these words with cursor moves, not spaces, so
+  // the gaps are optional, as in its goodbye (#869).
+  if (/not\s*logged\s*in|please\s*run\s*\/login|invalid\s*api\s*key|authentication_error|oauth\s*token\s*has\s*expired/.test(text)) return 'signed-out';
   // A missing command and a missing file need different fixes (#815: one
   // "not found" from Windows could not tell them apart). A shell or cmd.exe
   // naming a command it cannot find is the command: Claude itself, or the
@@ -106,6 +108,25 @@ export function exitCause(tail: string | undefined): ExitCause {
   const last = goodbyes[goodbyes.length - 1];
   if (last?.index !== undefined) return namedCause(text.slice(last.index + last[0].length)) ?? 'stopped';
   return namedCause(text) ?? 'other';
+}
+
+/** Whether Claude itself said it is signed out as it ended (#869): the exit's
+ *  cause, and Claude's own sentence with its /login or key hint. A member's
+ *  last lines may speak of some other program that is "not logged in", which
+ *  is no reason to ask the owner to sign in to Claude. */
+export function claudeSaidSignedOut(tail: string | undefined): boolean {
+  if (exitCause(tail) !== 'signed-out') return false;
+  const text = plainLines(tail).slice(-LAST_LINES).join('\n').toLowerCase();
+  return /not\s*logged\s*in\W{0,6}(please\s*)?run\s*\/login|please\s*run\s*\/login|invalid\s*api\s*key\W{0,6}(please|fix)/.test(text);
+}
+
+/** Whether Claude had its full screen open when it ended, or only printed a
+ *  line and quit (#869): the first was ended by something, the second never
+ *  ran as a session. Fixed words only. */
+export const EXIT_SCREENS = ['full', 'line'] as const;
+export type ExitScreen = (typeof EXIT_SCREENS)[number];
+export function exitScreen(tail: string | undefined): ExitScreen {
+  return /─{10}|❯|shift\+tab/.test(plainLines(tail).join('\n')) ? 'full' : 'line';
 }
 
 /** Which command a shell or cmd.exe could not find (issue 836): Claude

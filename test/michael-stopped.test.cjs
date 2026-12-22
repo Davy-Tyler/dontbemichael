@@ -185,7 +185,7 @@ test('#836: a missing command report says which command and how Claude was start
     { build: 'packaged', closing: 'no', launch: 'shim', missing: 'node', others: '0', term: 'under-1m' });
   assert.deepEqual(F.cleanContext('agent-exit', { launch: 'C:\\npm\\claude.cmd', missing: 'claude.cmd' }), {}, 'only the closed words');
   const main = read('src/main/index.ts');
-  assert.match(main, /const missing = exitCause\(info\?\.tail\) === 'command-not-found' \? missingCommand\(info\?\.tail\) : null;/, 'missing only for a missing command');
+  assert.match(main, /const cause = exitCause\(info\?\.tail\);\s*const missing = cause === 'command-not-found' \? missingCommand\(info\?\.tail\) : null;/, 'missing only for a missing command');
   assert.match(main, /\.\.\.\(info\?\.launch \? \{ launch: info\.launch as string \} : \{\}\)/);
   const pty = read('src/main/pty.ts');
   assert.match(pty, /launch: typeof opts\.shellScript === 'string' \? 'script'\s*: lookup && !lookup\.found \? 'unresolved'\s*: !isWin \? 'direct'\s*: !needsCmd \? 'exe'\s*: shimSpawn \? 'shim' : 'cmd'/);

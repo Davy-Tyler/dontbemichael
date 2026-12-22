@@ -150,19 +150,24 @@ export async function readEngineSetupStatus(i: {
   hasKey: () => boolean;
   /** `claude auth status --json`, parsed; null when unreadable. */
   authStatus: (path: string) => Promise<{ signedIn: boolean; email?: string } | null>;
+  /** Who Claude ended as signed out (saidSignedOut, #869). When the check does
+   *  not say signed out too, the owner is still asked to sign in again. */
+  said?: 'michael' | 'team' | null;
 }): Promise<EngineSetupStatus> {
   if (!i.isClaude && !i.teamNeedsClaude) return { applies: false, installed: true, signedIn: null, needed: false };
   const team = !i.isClaude ? { forTeam: true } : {};
   if (!i.claudePath) return { applies: true, ...team, installed: false, signedIn: false, needed: true };
+  const again = (signedIn: boolean | null): Partial<EngineSetupStatus> =>
+    i.said && signedIn !== false ? { needed: true, signInAgain: true, ...(i.said === 'team' ? { forTeam: true } : {}) } : {};
   // An API key the owner chose signs every Claude agent in; no account needed.
   if (i.claudeAuth === 'apiKey') {
     const has = i.hasKey();
-    return { applies: true, ...team, installed: true, signedIn: has, method: 'apiKey', needed: engineSetupNeeded(true, has) };
+    return { applies: true, ...team, installed: true, signedIn: has, method: 'apiKey', needed: engineSetupNeeded(true, has), ...again(has) };
   }
   // A Claude too old to have `auth status` reads as unknown: never blocking.
   const auth = await i.authStatus(i.claudePath);
   const signedIn = auth ? auth.signedIn : null;
-  return { applies: true, ...team, installed: true, signedIn, method: 'account', ...(auth?.email ? { email: auth.email } : {}), needed: engineSetupNeeded(true, signedIn) };
+  return { applies: true, ...team, installed: true, signedIn, method: 'account', ...(auth?.email ? { email: auth.email } : {}), needed: engineSetupNeeded(true, signedIn), ...again(signedIn) };
 }
 
 /** Start the install only when Claude is missing and no install is running:

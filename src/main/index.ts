@@ -213,7 +213,8 @@ import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeIns
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
-import { exitCause, exitLine, missingCommand, type StoppedMember } from '../shared/agentExit';
+import { claudeSaidSignedOut, exitCause, exitLine, exitScreen, missingCommand, type StoppedMember } from '../shared/agentExit';
+import { saidSignedOut, type ClaudeBlocked } from '../shared/engineSetup';
 import { claudeCliFlags, claudeCliVersion, lastClaudeCliVersion } from './claudeCliVersion';
 import { AUTO_FAILURE_REPORTS } from '../shared/buildFeatures';
 import { APP_NAME, APP_DATA_DIR, APP_URL_SCHEME } from '../shared/appName';
@@ -2318,7 +2319,8 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
   while (recentAbnormalExits.length && now - recentAbnormalExits[0] > EXIT_OTHERS_WINDOW_MS) recentAbnormalExits.shift();
   const others = exitOthers(recentAbnormalExits.length);
   if (abnormal) recentAbnormalExits.push(now);
-  const missing = exitCause(info?.tail) === 'command-not-found' ? missingCommand(info?.tail) : null;
+  const cause = exitCause(info?.tail);
+  const missing = cause === 'command-not-found' ? missingCommand(info?.tail) : null;
   let closing: string = 'no';
   try { closing = closingTime.isActive() ? 'closing-time' : allowQuit || pendingSwitch ? 'quitting' : 'no'; } catch { /* before closing time exists */ }
   return {
@@ -2330,7 +2332,10 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
     ...(info?.launch ? { launch: info.launch as string } : {}),
     // Issue 866: which engine's program ended, which the member's engine cannot say.
     ...(info?.command ? { program: engineProgram(info.command) as string } : {}),
-    ...(missing ? { missing: missing as string } : {})
+    ...(missing ? { missing: missing as string } : {}),
+    // Issue 869: what the app believed about the sign in when Claude said it is
+    // signed out, how the team signs in, and whether Claude's screen was open.
+    ...(cause === 'signed-out' ? { ...signInFacts(), screen: exitScreen(info?.tail) as string } : {})
   };
 }
 
@@ -2341,6 +2346,8 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     // The next sign in read starts after this, never joining an older one.
     claudeAuth.invalidate();
     const changed = (): void => {
+      // A sign in that finished settles what Claude said before it (#869).
+      if (id === ENGINE_SIGNIN_PTY && exitCode === 0) settleSaidSignedOut();
       try { liveWebContents()?.send('engineSetup:changed', { id, exitCode: exitCode ?? null }); } catch { /* window gone */ }
     };
     // A sign in started on an API key office: the team moves to the account
@@ -2391,6 +2398,14 @@ ptyManager.setExitHandler((id, exitCode, info) => {
           line: exitLine(info?.tail), cause: exitCause(info?.tail), at: Date.now()
         });
         publishStopped();
+      }
+      // Claude quit saying it is signed out (#869): read the sign in again, ask
+      // the owner on Needs you whatever that says, and start this member once
+      // they signed in. Only its own words count, on a member that runs Claude.
+      if (abnormal && onClaudePlan(dyingAgent) && claudeSaidSignedOut(info?.tail)) {
+        claudeAuth.invalidate();
+        claudeBlocked.set(id, { god: isMichael, said: true });
+        noticeEngineSetup(id);
       }
     }
   } catch (e) { console.error('[pty] stopped member:', e); }
@@ -4195,6 +4210,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     const signedOutStart = !claudeMissing && claudeProvider && (readConfig().claudeAuth === 'apiKey'
       ? !integrations.hasSecret(providerKeyRef('anthropic'))
       : claudeAuth.last()?.signedIn === false);
+    // The card about this terminal (#869) goes as soon as it starts again.
+    if (claudeBlocked.get(opts.id)?.said) noticeEngineSetup(opts.id);
     if (signedOutStart) claudeBlocked.set(opts.id, { god: !!opts.hive?.isGod });
     else if (!claudeMissing) claudeBlocked.delete(opts.id);
     if (claudeMissing) {
@@ -4837,6 +4854,7 @@ ipcMain.handle('pty:kill', (_evt, id: string, opts?: unknown) => {
   const res = ptyManager.kill(id);
   teardownPty(id, { keepWorktree: restart });
   // The owner closed it: it no longer waits on Claude, so no card or restart.
+  if (claudeBlocked.get(id)?.said) noticeEngineSetup(id);
   claudeBlocked.delete(id);
   return res;
 });
@@ -6937,7 +6955,18 @@ function claudePathFast(): string | null {
  *  (pty id → was it Michael). Each stays until that terminal starts ready on
  *  Claude or on another engine. Once ready, exactly these restart; a member in
  *  it makes the step and the card apply even when Michael runs on another engine. */
-const claudeBlocked = new Map<string, { god: boolean }>();
+const claudeBlocked = new Map<string, ClaudeBlocked>();
+/** From here the sign in check alone decides (#869): it agreed that Claude is
+ *  signed out, or the owner signed in again or saved a new key. */
+function settleSaidSignedOut(): void {
+  for (const b of claudeBlocked.values()) delete b.said;
+}
+/** The sign in as the app last knew it, in fixed words for an exit's report. */
+function signInFacts(): Record<string, string> {
+  const key = readConfig().claudeAuth === 'apiKey';
+  const known = key ? integrations.hasSecret(providerKeyRef('anthropic')) : claudeAuth.last()?.signedIn;
+  return { signin: known === undefined ? 'unknown' : known ? 'in' : 'out', auth: key ? 'key' : 'account' };
+}
 /** Tell the step and Ask me to look again: the first notice at once, any more
  *  inside 2 s once at its end (a team restore sends one per member). */
 const noticeEngineSetup = makeNoticeCoalescer((id) => {
@@ -6982,8 +7011,10 @@ ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<Eng
     claudePath: isClaude || teamNeedsClaude ? claudePathFast() : null,
     claudeAuth: cfg.claudeAuth,
     hasKey: () => integrations.hasSecret(providerKeyRef('anthropic')),
-    authStatus: (path) => claudeAuth.read(path)
+    authStatus: (path) => claudeAuth.read(path),
+    said: saidSignedOut(claudeBlocked.values())
   });
+  if (status.applies && status.signedIn === false) settleSaidSignedOut();
   // Ready now: the terminals that could not start. Each leaves the list when it
   // actually starts on Claude (spawnAgentCore), so every reader sees the same.
   if (status.applies && !status.needed && claudeBlocked.size) return { ...status, restart: [...claudeBlocked.keys()] };
@@ -7032,6 +7063,7 @@ ipcMain.handle('engineSetup:useApiKey', async (_e, raw: unknown): Promise<{ ok: 
   const saved = integrations.setSecret(providerKeyRef('anthropic'), key);
   if (!saved.ok) return { ok: false, error: 'store' };
   writeConfig({ claudeAuth: 'apiKey' });
+  settleSaidSignedOut();
   try { liveWebContents()?.send('engineSetup:changed', { id: 'api-key', exitCode: null }); } catch { /* window gone */ }
   accountSignInFromKey = false;
   claudeAuthChanged();
