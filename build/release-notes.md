@@ -1,6 +1,5 @@
-- **Opus 5.6 and Sonnet 5.6, and Michael asks before anyone moves to a newer model.**
-- A team member's "may I run this?" comes to Needs you in plain words.
-- A good reply is never refused for the questions it asks (your approval cards always arrive).
-- Don't send can say why, and the team member acts on it.
-- Fewer settings: Autonomy, Circuit breaker, Max turns and token budgets are gone.
-- Fixes for issues 863, 866, 869 and 870.
+- **Michael asks before anyone moves to a newer model, like Opus 5.6.**
+- A team member's questions come to Needs you.
+- A good reply is never refused for its own questions.
+- Don't send can say why.
+- Fewer settings, and fixes for issues 863, 866, 869 and 870.
