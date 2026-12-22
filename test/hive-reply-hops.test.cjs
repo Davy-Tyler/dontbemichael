@@ -136,6 +136,7 @@ test('a file sent with the stopped message is not handed over (#870)', async (t)
   f.hive.fileHandover = (from, to, file) => { handed.push(file); return { path: `/x/${handed.length}` }; };
   const prev = runToCap(f, 'pam-1', 'jim-1', 'inform', { file: '/tmp/late.pdf' });
   assert.deepEqual(handed, []);
+  assert.match(f.received('god-1', 'Dropped a message going in circles: invoice 13').body, /A file came with this message\. It was not handed over/);
   f.post('jim-1', { to: 'pam-1', act: 'query', subject: 'a new thread', body: 'here', file: '/tmp/ok.pdf' });
   assert.deepEqual(handed, ['/tmp/ok.pdf'], 'any other message still carries its file');
   assert.ok(prev);

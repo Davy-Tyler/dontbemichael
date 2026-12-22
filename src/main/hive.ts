@@ -96,7 +96,7 @@ import { isOwnResearchDir, ownResearchDir, readResearchFile } from './researchNo
 import { resolveGodName } from '../shared/godIdentity';
 import { OFFICE_ROLES } from '../shared/officeRoles';
 import { APP_NAME } from '../shared/appName';
-import { isPeerAssignment, rerouteToMichael, hopDropNotice, hopDropSenderNote, replyHops } from '../shared/handoffRule';
+import { FILE_STAYED, isPeerAssignment, rerouteToMichael, hopDropNotice, hopDropSenderNote, replyHops } from '../shared/handoffRule';
 import { hopDropContext } from '../shared/failureReport';
 import {
   legacyOwnerSentDir, legacyOwnerStatePath, pluginsDisabledForSession,
@@ -4516,7 +4516,14 @@ export class HiveManager {
           // Delivered before a pass died: only archived now. A crash between
           // the delivery and its record delivers it again under the same id,
           // so the copy in the inbox replaces itself.
-          if (!journal?.delivered) { if (msg.hops <= HOP_CAP) this.carryFile(id, msg, partial); this.routeMessage(msg); record(true); }
+          if (!journal?.delivered) {
+            // The loop guard is about to stop this one: its file stays with the
+            // sender, and Michael's note says there was one (issue 870).
+            if (msg.hops <= HOP_CAP) this.carryFile(id, msg, partial);
+            else if ((partial as { file?: unknown }).file !== undefined) msg.body = `${msg.body}\n\n[${FILE_STAYED}]`;
+            this.routeMessage(msg);
+            record(true);
+          }
           // Stamped in place, then one rename archives it.
           stampSent();
           archived(join(outbox, '.sent')); // archive, don't reprocess

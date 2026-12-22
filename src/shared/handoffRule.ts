@@ -84,6 +84,9 @@ export function hopDropNotice(
   };
 }
 
+/** Said in Michael's note when the stopped message had a file with it. */
+export const FILE_STAYED = 'A file came with this message. It was not handed over: the sender still has it, so ask them for it if it is needed.';
+
 /** The note the sender gets for the same drop: its file is archived as sent,
  *  so without this it believes the message arrived, and tries again (issue
  *  870). Not for Michael, whose own note says it. */
