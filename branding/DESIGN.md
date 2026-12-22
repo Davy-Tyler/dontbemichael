@@ -3282,7 +3282,7 @@ guide PDF, which use them. Re-shoot after any visible change to these screens.
 | `onboarding-ready.png` | Onboarding step 6, Get Michael ready (installed, not signed in) |
 | `kelly-memory.png` | A person selected, Memory tab |
 | `hire.png` | The hire wizard, step 1 (Who) |
-| `settings-autonomy.png` | Settings, Agents (the default model, autonomy and the circuit breaker) |
+| `settings-autonomy.png` | Settings, Agents (the default model and the circuit breaker) |
 
 The original mockups (HTML and generators) live with the design session in
 `~/.gstack/projects/agentvivekkumar-dontbemichael/designs/business-first-redesign-20260930/`.
