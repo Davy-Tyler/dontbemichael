@@ -24,6 +24,17 @@ export function lastAssistantText(file: string): string | null {
   } catch { return null; }
 }
 
+/** Who wrote that last text: the model it names, or the error Claude Code wrote
+ *  in the answer's place ("model_not_found"; it names no real model then). */
+export function lastAnsweredBy(file: string): { model?: string; apiError?: string } | null {
+  try {
+    const rec = existsSync(file) ? lastTextIn(readFileSync(file, 'utf8').split('\n'))?.record : null;
+    if (!rec) return null;
+    if (rec.isApiErrorMessage) return { apiError: typeof rec.error === 'string' && rec.error ? rec.error : 'unknown' };
+    return typeof rec.message?.model === 'string' ? { model: rec.message.model } : null;
+  } catch { return null; }
+}
+
 /** How much of a transcript's end the latest line is looked for in. */
 const LATEST_TAIL_BYTES = 256 * 1024;
 
@@ -73,13 +84,21 @@ export function lastWordedLine(text: string): string | null {
   return last;
 }
 
+interface AssistantRecord {
+  type?: unknown;
+  timestamp?: unknown;
+  isApiErrorMessage?: unknown;
+  error?: unknown;
+  message?: { model?: unknown; content?: unknown[] };
+}
+
 /** The last non-empty assistant text block among transcript lines, with its
- *  record's timestamp. */
-function lastTextIn(lines: string[]): { text: string; timestamp?: unknown } | null {
+ *  record and the record's timestamp. */
+function lastTextIn(lines: string[]): { text: string; timestamp?: unknown; record: AssistantRecord } | null {
   for (let i = lines.length - 1; i >= 0; i--) {
     const trimmed = lines[i].trim();
     if (!trimmed) continue;
-    let rec: { type?: unknown; timestamp?: unknown; message?: { content?: unknown[] } };
+    let rec: AssistantRecord;
     try { rec = JSON.parse(trimmed); } catch { continue; }
     if (rec.type !== 'assistant') continue;
     const content = rec.message?.content;
@@ -87,7 +106,7 @@ function lastTextIn(lines: string[]): { text: string; timestamp?: unknown } | nu
     for (let j = content.length - 1; j >= 0; j--) {
       const block = content[j] as { type?: unknown; text?: unknown };
       if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
-        return { text: block.text.trim(), timestamp: rec.timestamp };
+        return { text: block.text.trim(), timestamp: rec.timestamp, record: rec };
       }
     }
   }

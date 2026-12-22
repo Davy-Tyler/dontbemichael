@@ -16,8 +16,10 @@ const { CLAUDE_MODEL_CLI_FLOOR, modelForCli, parseCliVersion } = loadTs('src/sha
 const { providerPreset } = loadTs('src/shared/agentProvider.ts');
 const catalog = require('../src/shared/modelCatalog.json');
 
-test('Opus 5.5 is the recommended manager model, and it has a version floor', () => {
-  assert.equal(providerPreset('claude').recommendedOrchestratorModel, 'claude-opus-5-5');
+test('Opus 5.6 is the recommended manager model, and it has a version floor', () => {
+  assert.equal(providerPreset('claude').recommendedOrchestratorModel, 'claude-opus-5-6');
+  assert.deepEqual(CLAUDE_MODEL_CLI_FLOOR['claude-opus-5-6'], { min: '2.1.354', fallback: 'claude-opus-5-5' });
+  assert.deepEqual(CLAUDE_MODEL_CLI_FLOOR['claude-sonnet-5-6'], { min: '2.1.354', fallback: 'claude-sonnet-5-5' });
   assert.deepEqual(CLAUDE_MODEL_CLI_FLOOR['claude-opus-5-5'], { min: '2.1.280', fallback: 'claude-opus-5' });
 });
 
@@ -33,6 +35,15 @@ test('an older Claude Code runs Opus 5 instead, and says why', () => {
     downgraded: { from: 'claude-opus-5-5', need: '2.1.280', have: '2.1.279' }
   });
   assert.equal(modelForCli('claude-opus-5-5[1m]', '2.0.14').model, 'claude-opus-5');
+});
+
+// Value: protects=Michael still starts on a Claude Code older than 2.1.280; fails_when=one step lands on Opus 5.5, which that version refuses; why_new=the first model whose fallback has a floor; seam=none; no_claim=live old versions
+test('the swap follows the chain until a model this Claude Code runs', () => {
+  assert.equal(modelForCli('claude-opus-5-6', '2.1.354').model, 'claude-opus-5-6');
+  assert.equal(modelForCli('claude-opus-5-6', '2.1.300').model, 'claude-opus-5-5');
+  assert.deepEqual(modelForCli('claude-opus-5-6', '2.1.270'), { model: 'claude-opus-5', downgraded: { from: 'claude-opus-5-6', need: '2.1.354', have: '2.1.270' } });
+  assert.equal(modelForCli('claude-sonnet-5-6', '2.1.283').model, 'claude-sonnet-5');
+  assert.deepEqual(modelForCli('claude-opus-5-6', null), { model: 'claude-opus-5-6' });
 });
 
 test('an unknown version never takes a model away', () => {
@@ -59,7 +70,8 @@ test('every fallback is a model the pickers offer', () => {
   const ids = catalog.providers.claude.map((m) => m.id);
   for (const [model, { fallback }] of Object.entries(CLAUDE_MODEL_CLI_FLOOR)) {
     assert.ok(ids.includes(fallback), `${model} falls back to ${fallback}, which is not in the catalog`);
-    assert.equal(CLAUDE_MODEL_CLI_FLOOR[fallback], undefined, `${fallback} must not itself need a newer CLI`);
+    // Following the chain always ends on a model every Claude Code runs.
+    assert.equal(CLAUDE_MODEL_CLI_FLOOR[modelForCli(model, '1.0.0').model], undefined, `${model} ends on a model that needs a newer CLI`);
   }
 });
 

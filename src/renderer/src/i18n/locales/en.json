@@ -665,7 +665,7 @@
     },
     "orchestrator": {
       "desc": "{{godName}} is your office manager. He reads your requests, breaks them into tasks, and hands them to the right team member. He runs the floor; you own the business. He runs on Claude Code. Pick which Claude model he uses.",
-      "cliAgent": "<strong>Claude Code</strong>, made by Anthropic, is the AI that powers your office. It runs right here on this computer. <strong>Your manager</strong> is always on and runs your whole office. We recommend Opus 5.5, the newest model.",
+      "cliAgent": "<strong>Claude Code</strong>, made by Anthropic, is the AI that powers your office. It runs right here on this computer. <strong>Your manager</strong> is always on and runs your whole office. We recommend Opus 5.6, the newest model.",
       "recommended": "Recommended",
       "workersOnly": "Workers only",
       "workersOnlyHint": "Can't drain hive mail yet, so it can't run your office. Still available when hiring workers.",
@@ -970,6 +970,21 @@
     "bodyPlural": "Claude Code {{version}} is installed, but {{count}} agents are still on the older version. Close the office and reopen to switch everyone over. Each agent saves its work first, so nothing is lost. Nothing restarts until you say so.",
     "later": "Later",
     "closeAndReopen": "Close office & reopen"
+  },
+  "newModels": {
+    "title": "A newer model is here",
+    "switching": "Switching to a newer model",
+    "newHires": "New hires",
+    "change": "{{from}} → {{to}}",
+    "how": "Each one switches when free and keeps their conversation.",
+    "notNow": "Not now",
+    "upgrade": "Upgrade",
+    "checking": "Checking {{model}}…",
+    "refused": "Your Claude account can't use {{model}} yet. Nobody was changed.",
+    "untick": "Untick it to upgrade the others.",
+    "unchecked": "Could not check {{model}}. Nobody was changed. Try again.",
+    "unsaved": "Some changes could not be saved. Try again.",
+    "failed": "{{name}} could not restart on {{model}}. Still trying."
   },
   "updateBadge": {
     "downloadingLabel": "downloading {{percent}}%",

@@ -94,7 +94,9 @@ import { PulseHealth } from '../shared/pulseHealth';
 import { PulseService } from './pulse';
 import { knownPrice } from './pricing';
 import bakedModelCatalog from '../shared/modelCatalog.json';
-import { parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
+import { offeredAtVersion, parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
+import type { NewModelContext } from '../shared/newModels';
+import { tokenizeCommand } from '../shared/commandLine';
 import { isPeriod } from '../shared/teamPerformance';
 import { makeResearchGoal } from './researchGoal';
 import { ownResearchDir } from './researchNotes';
@@ -109,6 +111,7 @@ import { TelemetryCollector } from './telemetry';
 import { CostLedgerTotals } from './costLifetime';
 import { RUN_COMPARE_MODEL, RUN_COMPARE_TIMEOUT_MS, RunCompare } from './runCompare';
 import { runHiddenModel } from './hiddenModel';
+import { testModel, type ModelTestResult } from './modelTest';
 import { CASE_DRAFT_TIMEOUT_MS, CaseStudyService, caseInput, savePaths } from './caseStudy';
 import { readSiteLogo } from './siteLogo';
 import type { CaseFont } from '../shared/caseStudy';
@@ -1140,7 +1143,9 @@ function pulseBackfillOnce(office: string): void {
     .catch((e) => console.error('[pulse] backfill:', e))
     .finally(() => { if (pulseBackfilling === office) pulseBackfilling = null; });
 }
-/** The model ladder: the remote catalog when cached and valid, else the baked one. */
+/** The model ladder: the remote catalog when cached and valid, else the baked
+ *  one. Only models this app version offers, as the pickers do, so advice never
+ *  names one an owner can't pick. */
 function pulseLadder(): Array<{ provider: string; id: string; label: string; tier?: 'top' | 'middle' | 'small' }> {
   let cat: ModelCatalog = bakedModelCatalog as ModelCatalog;
   try {
@@ -1148,7 +1153,7 @@ function pulseLadder(): Array<{ provider: string; id: string; label: string; tie
     const parsed = parseModelCatalog(cached?.catalog);
     if (parsed) cat = parsed;
   } catch { /* the baked catalog */ }
-  return Object.entries(cat.providers).flatMap(([provider, rows]) => rows.filter((r) => r.id).map((r) => ({ provider, id: r.id!, label: r.label, ...(r.tier ? { tier: r.tier } : {}) })));
+  return Object.entries(cat.providers).flatMap(([provider, rows]) => rows.filter((r) => r.id && offeredAtVersion(r, app.getVersion())).map((r) => ({ provider, id: r.id!, label: r.label, ...(r.tier ? { tier: r.tier } : {}) })));
 }
 /** Each member's provider and model, from the roster the renderer saves. */
 function pulseModels(): Array<{ agentId: string; provider: string; model: string | null }> {
@@ -4525,7 +4530,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         : cfg.defaultModel ?? modelForRole(opts.hive, cfg);
       if (m) args.push('--model', m);
     }
-    // A model newer than the installed Claude Code (Opus 5.5 needs 2.1.280+)
+    // A model newer than the installed Claude Code (Opus 5.6 needs 2.1.354+)
     // would be rejected and the agent would never start. Swap it for the
     // newest model this CLI knows. Applies to every Claude agent, whichever
     // picker chose the model, since this is the one door all spawns use.
@@ -6674,6 +6679,30 @@ ipcMain.handle('hero:payload', async (_evt, force: unknown) =>
 const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
 ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
   loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }));
+/** What the new model card needs beyond the list and the team
+ *  (shared/newModels.ts): the Claude Code a member would start on, the model
+ *  new hires get, and what the owner put off. */
+ipcMain.handle('models:context', async (): Promise<NewModelContext> => {
+  const cfg = readConfig();
+  const bin = ptyManager.commandPath(tokenizeCommand(cfg.defaultCommand || 'claude')[0] ?? 'claude');
+  return {
+    ready: !!cfg.onboardingComplete,
+    cliVersion: bin ? await claudeCliVersion(bin).catch(() => null) : null,
+    ...(cfg.defaultModel && inferAgentProvider(cfg.defaultCommand) === 'claude' ? { newHires: cfg.defaultModel } : {}),
+    notNow: cfg.newModelsNotNow ?? {}
+  };
+});
+/** The one short test before anyone moves to a model (modelTest.ts). Only a
+ *  Claude model on the list: the id becomes a --model value. */
+ipcMain.handle('models:test', async (_evt, model: unknown): Promise<ModelTestResult> => {
+  if (typeof model !== 'string' || !pulseLadder().some((r) => r.provider === 'claude' && r.id === model)) return 'unchecked';
+  // The standing check's folder: empty, trusted, only the app writes there.
+  const cwd = officeDataPath(STANDING_CHECK_DIR);
+  try { mkdirSync(cwd, { recursive: true }); ensureClaudePermissionsAccepted(cwd); } catch { /* the test says it could not run */ }
+  const result = await testModel(model, runHiddenClaude, { cwd, command: readConfig().defaultCommand ?? 'claude', env: memory.env() });
+  try { hive.appendLog({ kind: 'model-test', model, result }); } catch { /* best-effort */ }
+  return result;
+});
 
 /** The business types onboarding offers, each with its core agents merged in.
  *  A pack that fails to load is reported rather than thrown: onboarding's first

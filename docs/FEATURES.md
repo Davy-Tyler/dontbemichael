@@ -515,6 +515,14 @@ moving, and brings you only the decisions that need you.
   one. An office that had switched it off, or chose Stop at once, moves to this.
 
 ### 0.7.0 (2026-12-21)
+- Opus 5.6 and Sonnet 5.6 lead their groups in every model list, and a new office starts on Opus
+  5.6. On a Claude Code older than 2.1.354 a member starts on the newest model that version runs.
+- When a newer model comes, Michael's card on Needs you lists each member and the model for new
+  hires with the model they are on, all ticked. Upgrade first tests the model once with your Claude
+  account, then each ticked member restarts when free, one at a time, and keeps its conversation.
+  Not now, or an unticked row, stays off until a still newer model. Nobody moves without your click.
+- Pulse's model advice changes the member's start command too, so Apply and Undo really take effect
+  at the next start.
 - Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
   gets a request carrying the reason and its own draft, and its memory keeps the reason; with none,
   the message is as before. The declined proposal can still never be sent.

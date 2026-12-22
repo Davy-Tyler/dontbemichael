@@ -38,6 +38,7 @@ import type { IntegrationRecord, IntegrationTemplate } from '../shared/integrati
 export type { IntegrationRecord, IntegrationTemplate } from '../shared/integrations';
 import type { UpdateStatus } from '../shared/updateState';
 import type { CliUpdateStatus } from '../shared/cliUpdate';
+import type { NewModelContext } from '../shared/newModels';
 import type { OfficeBreakView } from '../shared/officeBreak';
 import type { SilentEpisode } from '../shared/silentEngine';
 export type { UpdateStatus } from '../shared/updateState';
@@ -283,7 +284,7 @@ export interface HarnessConfig {
   defaultCommand: string;
   defaultModel?: string;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
-   *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
+   *  'claude' / 'claude-opus-5-6'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
   godModel?: string;
   mailboxes?: MailboxRecord[];
@@ -304,6 +305,9 @@ export interface HarnessConfig {
   connectorsSeen?: string[];
   /** The connector carry-over ran; a new office sets it at setup. */
   connectorsMigrated?: boolean;
+  /** The new model card's Not now: member (or new hires) to the model put off
+   *  (shared/newModels.ts). */
+  newModelsNotNow?: { [holder: string]: string };
   embeddingModel: 'minilm' | 'embeddinggemma';
   missions?: ScheduledMission[];
   opsStandupSeeded?: boolean;
@@ -1651,6 +1655,10 @@ const api = {
   },
   /** The last known status, for a window that subscribed after the push. */
   cliUpdateCurrent: (): Promise<CliUpdateStatus | null> => ipcRenderer.invoke('cliUpdate:current'),
+  /** What Michael's new model card needs beyond the list and the team. */
+  newModelContext: (): Promise<NewModelContext> => ipcRenderer.invoke('models:context'),
+  /** One short test that this Claude account can use a model, before anyone moves to it. */
+  testModel: (model: string): Promise<'ok' | 'refused' | 'unchecked'> => ipcRenderer.invoke('models:test', model),
   /** Members whose terminal ended by itself, until they start again (agentExit.ts). */
   agentsStopped: (): Promise<StoppedMember[]> => ipcRenderer.invoke('agents:stopped'),
   onAgentsStopped: (cb: (list: StoppedMember[]) => void): (() => void) => {

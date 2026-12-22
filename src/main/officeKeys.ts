@@ -16,7 +16,7 @@ export const BUSINESS_KEYS = [
   'businessType', 'businessName', 'businessCity', 'companyProfile', 'businessFolder', 'officeFolder', 'registeredRepos',
   // setup and team
   'onboardingComplete', 'businessTeam', 'businessTeamStarted', 'businessTeamRetry', 'instructionsRewritten',
-  'firstTasksRemoved', 'firstDay', 'workStyleUpdatesDecided', 'agentCapabilities', 'autoDeliveryPausedAgents',
+  'firstTasksRemoved', 'firstDay', 'workStyleUpdatesDecided', 'agentCapabilities', 'autoDeliveryPausedAgents', 'newModelsNotNow',
   // mail and connectors
   'mailboxes', 'whatsapp', 'google', 'quickbooksClaude', 'connectorsOn', 'connectorsSeen', 'connectorsMigrated', 'claudeConnectors', 'mcpDefaults',
   // its Claude account
