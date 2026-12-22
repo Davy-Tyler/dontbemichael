@@ -612,6 +612,18 @@ test('a suggestion that skips a part files no card; Bird down files it as not ch
   assert.equal(b.suggested[0].partsUnchecked, true);
 });
 
+test('a suggestion the check marks is filed with the part not answered, and the member is told (D1)', async () => {
+  // Value: protects=the owner sees the suggestion itself, marked; fails_when=it is refused, filed without its parts, or filed silently; why_new=new outcome; seam=fake Bird, fake check; no_claim=how the card looks
+  const seen = fakeSeen();
+  seen.record([rowFor(msg('m1', 'inbound', DANA, 1000))]);
+  const marked = partsCheck({ go: false, forOwner: true, held: false, error: 'No suggestion was filed.', note: 'The card marks it "Not answered".', parts: [{ label: 'Invoice', wants: true, state: 'no' }], missing: [] });
+  const a = reqDeps({ seen, replyCheck: marked, answers: [json(200, { data: [msg('m3', 'inbound', DANA, 3000, { text: 'Ship? Invoice?' })] }), json(200, { data: [] })] });
+  const r = await handleWhatsAppRequest(a.deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday.' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(a.suggested[0].parts, [{ label: 'Invoice', wants: true, state: 'no' }]);
+  assert.match(r.body.next, /The card marks it "Not answered"/);
+});
+
 test('more than five customer messages since the last reply is unreadable, and media is named by kind', async () => {
   const many = Array.from({ length: 6 }, (_, i) => msg(`n${i}`, 'inbound', DANA, 5000 + i, { text: `ask ${i}` }));
   const client = { listMessages: async (q) => ({ data: q.direction === 'inbound' ? many : [] }) };

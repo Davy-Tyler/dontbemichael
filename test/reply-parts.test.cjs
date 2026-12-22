@@ -113,6 +113,70 @@ test('a long message keeps its verdict past the part limit (issue 859)', () => {
   assert.deepEqual(R.readReplyParts(answer([...covered, ['x', true, 'partly']])), { unread: 'state' });
 });
 
+// ── Only the sender's words count (docs/designs/reply-check-own-questions.md) ──
+
+const partsAnswer = (list) => JSON.stringify({ parts: list.map(([words, part, wants_reply = true, state = 'no']) => ({ words, part, wants_reply, state })) });
+const labels = (read) => read.parts.map((p) => p.label);
+
+test('a question our own reply asks is not a part of what the sender wrote (P1)', () => {
+  // Value: protects=a good reply that asks something back is never refused for its own questions; fails_when=the drop is removed or reads one side only; why_new=10 of 14 refusals in two offices had this cause; seam=none; no_claim=model wording (fixed answers)
+  const texts = {
+    reply: { subject: 'Re: Your message', text: 'Great to hear it.\n- Which model are\nyou using?\n- Would you switch if we supported it?' },
+    messages: [{ from: 'Dana', subject: 'Your message', text: 'Thank you! It is much cleaner now. When do you open on Monday' }],
+    earlier: 'Did you get the bill we sent?'
+  };
+  const read = R.readReplyParts(partsAnswer([
+    ['Which model are you using', 'Model'], ['WOULD you switch if we supported it?!', 'Switch'], ['Did you get the bill', 'Bill'], ['When do you open on Monday', 'Opening']
+  ]), texts);
+  assert.deepEqual(labels(read), ['Opening'], 'ours go, from this reply and the earlier one; theirs stays');
+  assert.equal(read.own, 3);
+  assert.equal(R.decideReply(read.parts).pass, false, 'their ask still counts');
+  assert.deepEqual(Object.keys(read.parts[0]).sort(), ['label', 'state', 'wants'], 'the words are never kept on a part');
+  // A reply that repeats their question before answering another keeps it.
+  const quoted = R.readReplyParts(partsAnswer([['do you wash windows', 'Windows']]), { reply: { text: 'You asked: do you wash windows? Thursday is fine.' }, messages: [{ from: 'D', text: 'Thursday? And do you wash windows?' }] });
+  assert.deepEqual(labels(quoted), ['Windows']);
+});
+
+test('when in doubt the part stays: an ask in the subject, loose, short or missing words, and before the cut to the limit', () => {
+  // Value: protects=a real miss is never dropped by the compare; fails_when=the subject is left out, the minimum goes, or the drop runs after the cut; why_new=eng E2 dropped a subject ask 5 of 5 times; seam=none; no_claim=every wording a model can return
+  const subject = { reply: { subject: 'Re: Can you send the March invoice?', text: 'Good to hear from you. Can you send the March invoice number?' }, messages: [{ from: 'D', subject: 'Can you send the March invoice?', text: 'Thanks, talk soon.' }] };
+  assert.deepEqual(labels(R.readReplyParts(partsAnswer([['Can you send the March invoice?', 'March invoice']]), subject)), ['March invoice']);
+  // Our subject alone never makes words ours.
+  const onlyOurSubject = { reply: { subject: 'Spring cleaning offer', text: 'Hello.' }, messages: [{ from: 'D', text: 'Tell me more.' }] };
+  assert.deepEqual(labels(R.readReplyParts(partsAnswer([['Spring cleaning offer', 'Offer']]), onlyOurSubject)), ['Offer']);
+  const texts = { reply: { text: 'Friday works. What size is the room?' }, messages: [{ from: 'D', text: 'Could you do Thursday' }] };
+  assert.deepEqual(labels(R.readReplyParts(partsAnswer([['Friday', 'Short'], ['please move it to Thursday', 'Loose'], ['', 'Empty'], [undefined, 'Missing'], [7, 'Not text']]), texts)), ['Short', 'Loose', 'Empty', 'Missing', 'Not text']);
+  // Thirty five of ours in front of one of theirs: ours go first, theirs is found.
+  const many = [...Array.from({ length: 35 }, () => ['What size is the room', 'Room']), ['Could you do Thursday', 'Thursday']];
+  const read = R.readReplyParts(partsAnswer(many), texts);
+  assert.deepEqual(labels(read), ['Thursday']);
+  assert.equal(read.own, 35);
+});
+
+test('the compare holds for accents, curly quotes and languages without spaces', () => {
+  // Value: protects=the rule works for every office, not only plain English; fails_when=the compare keeps punctuation, splits on spaces, or treats two spellings of one accent as different; why_new=new compare; seam=none; no_claim=none beyond protects
+  const ours = (reply, words) => R.readReplyParts(partsAnswer([[words, 'x'], ['the sender really asked', 'theirs']]), { reply: { text: reply }, messages: [{ from: 'D', text: 'Hi. The sender really asked' }] }).own;
+  assert.equal(ours('\u00bfA qu\u00e9 hora le conviene?', 'a que\u0301 hora le conviene'), 1, 'composed and split accents');
+  assert.equal(ours('Is it \u201cready\u201d, or don\u2019t you know?', 'is it "ready", or don\'t you know'), 1);
+  assert.equal(ours('\u8bf7\u95ee\u60a8\u5728\u4f7f\u7528\u54ea\u4e2a\u6a21\u578b\uff1f', '\u60a8\u5728\u4f7f\u7528\u54ea\u4e2a\u6a21\u578b'), 1);
+});
+
+test('a message that asks nothing passes; blank text or a question mark does not (E1, O1)', () => {
+  // Value: protects=a reply to "Thanks!" goes out, and an overlooked question never passes as nothing asked; fails_when=an empty list reads as a failed check again, or passes for any message; why_new=13 of 15 runs gave an empty list for such messages; seam=none; no_claim=a request with no question mark the model overlooks
+  const read = (text, answer = '{"parts":[]}') => R.readReplyParts(answer, { reply: { text: 'Glad to hear it. Which model are you using?' }, messages: [].concat(text).map((t) => ({ from: 'D', text: t })) });
+  for (const text of ['Thanks!', '\u{1F44D}', 'See https://example.org/a?b=1', ['Thanks!', 'Great.']]) assert.deepEqual(read(text), { parts: [], own: 0 }, String(text));
+  for (const text of ['', ' \n', 'Can you call me?', '\u4f60\u597d\u5417\uff1f', ['Thanks!', ''], ['Thanks!', 'When?']]) assert.deepEqual(read(text), { unread: 'no-parts' }, String(text));
+  const titled = (subject) => R.readReplyParts('{"parts":[]}', { reply: { text: 'Hello.' }, messages: [{ from: 'D', subject, text: 'Thanks!' }] });
+  assert.deepEqual(titled('Can you send the March invoice?'), { unread: 'no-parts' }, 'an ask in a new subject');
+  assert.deepEqual(titled('Re: Which day suits you?'), { parts: [], own: 0 }, 'our own question, repeated');
+  const onlyOurs = partsAnswer([['Which model are you using', 'Model']]);
+  assert.deepEqual(read('Thanks!', onlyOurs), { parts: [], own: 1 });
+  assert.equal(R.decideReply([]).pass, true);
+  assert.deepEqual(read('Can you call me?', onlyOurs), { unread: 'no-parts' }, 'their question was overlooked');
+  assert.match(R.replyPartsPrompt(reply, [brad]), /the reply itself asks the sender is never a part/);
+  assert.match(R.replyPartsPrompt(reply, [brad]), /"words":"\.\.\."/);
+});
+
 test('labels are one short line with no dashes', () => {
   const [p] = R.parseReplyParts('{"parts":[{"part":"Wording \u2014 new\\nline and a very long tail that keeps going on and on and on past the cap","wants_reply":true,"state":"no"}]}');
   assert.ok(p.label.length <= R.REPLY_CHECK_MAX.label);
@@ -146,9 +210,15 @@ test('the send back names missing parts, or only their numbers for a writer who 
   const numbered = R.sendBackText(parts, missing, { canRead: false, channel: 'email' });
   assert.doesNotMatch(numbered, /Wording|GAACC/);
   assert.match(numbered, /part 1 of 3; part 3 of 3/);
+  assert.match(numbered, /ask whoever gave you this reply to write/);
+  const marked = R.markedText(parts, missing, true);
+  assert.match(marked, /marks them "Not answered" for the owner: "Wording"; "GAACC"\./);
+  const markedBlind = R.markedText(parts, missing, false);
+  assert.doesNotMatch(markedBlind, /Wording|GAACC/, 'S21: the words never reach a writer who cannot read them');
+  assert.match(markedBlind, /part 1 of 3; part 3 of 3/);
   assert.match(R.sendBackText(parts, missing, { canRead: true, channel: 'whatsapp' }), /^No suggestion was filed/);
   assert.match(R.sendBackText(parts, missing, { canRead: true, channel: 'email', held: true, michael: 'Mike' }), /waits for Mike/);
-  for (const t of [named, numbered]) assert.doesNotMatch(t, /[\u2013\u2014]| - /, 'no dashes in agent text');
+  for (const t of [named, numbered, marked, markedBlind]) assert.doesNotMatch(t, /[\u2013\u2014]| - /, 'no dashes in agent text');
 });
 
 test('quoted history is not read as new asks', () => {

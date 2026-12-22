@@ -17,6 +17,8 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 - **The business count may show your business on our website.** The info icon beside Business name, TELEMETRY.md and the README now say we may list your business by name, place, website and logo on our site, that we never sell the record, and that an email to hello@dontbemichael.com takes it off the site and out of our list.
 
 ### Fixed
+- **A good reply is no longer refused for the questions it asks.** The check that a reply covers every part of the message it answers sometimes counted the questions your own reply asks as if the other person had asked them. No rewording could pass, so the email never reached you. The check now counts only what the other person wrote, their subject line included, and a message that asks nothing, such as "Thanks!", passes.
+- **You always get to see the reply.** When an email or WhatsApp reply waits for your approval and the check still finds something it skips after one fix, it now comes to Needs you with that part marked Not answered. You send it, edit it or ask for changes. Before, it was sent back again and then held for Michael.
 - **Pulse's model advice now takes effect.** Apply, Undo and the tip on All clear saved the new model but not the command a team member starts from, so the member kept its old model. All three now change both.
 - **Background checks wait for Claude's whole answer.** Claude sometimes writes a sentence before its answer, and the checks behind replies, hires, standing approvals, file fits, Work style updates, memory tidy, run comparison, case studies and the privacy check took that sentence as the whole answer. A reply was then held for Michael as unreadable. Each check now waits until the text reads as its answer (issue 863). A report about an unreadable answer now says how the answer was laid out, in fixed words.
 
@@ -26,6 +28,9 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 | Model of a new office | Opus 5.5 | Opus 5.6 (Opus 5.5 on Claude Code older than 2.1.354) |
 | A newer model comes | Nobody is told; you find it in the model list | Michael's card on Needs you asks once, and you decide for each member |
 | Changing to it | Restart from Michael's panel at once | From the card: when the member is free, one at a time |
+| A reply asks the customer something | Could be refused for not answering its own question | Its own questions never count as skipped parts |
+| A reply for your approval skips a part twice | Sent back again, then held for Michael | Comes to Needs you, the part marked Not answered. The same under a standing approval, where it is not sent |
+| A member who can't read the mailbox skips a part | Told to look at a list it may not have | Told to ask whoever gave it the reply to write |
 | Pulse's cheaper model advice | Names Sonnet 5.5, and did not take effect | Names Sonnet 5.6, and takes effect at the next start |
 
 ## [0.6.9] (2026-12-21)

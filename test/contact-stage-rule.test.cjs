@@ -109,6 +109,7 @@ test('rule 14 names every way a reply covers a part, and every agent and channel
   for (const st of PART_STATES) assert.match(EVERY_PART_HOUSE_RULE, said[st], st);
   assert.match(EVERY_PART_HOUSE_RULE, /from anyone \(the owner, Michael, a teammate, a customer\) and on any channel/);
   assert.match(EVERY_PART_HOUSE_RULE, /write the whole reply again covering it/);
+  assert.match(EVERY_PART_HOUSE_RULE, /A question of your own in the reply is fine and is never a skipped part/);
   assert.doesNotMatch(EVERY_PART_HOUSE_RULE, /[–—]| - /);
 });
 

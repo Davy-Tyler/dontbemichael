@@ -2316,7 +2316,7 @@ async function runMailRequest(
     return l?.theirs ? { theirLast: l.theirs, ...(l.ours ? { ourLast: l.ours } : {}) } : {};
   };
   /** The check's outcome, or null when there is nothing to check. */
-  const checkParts = async (path: 'send' | 'card', email: { to: string; subject: string; body: string }) => {
+  const checkParts = async (path: 'send' | 'card' | 'draft', email: { to: string; subject: string; body: string }) => {
     if (!REPLY_CHECK || !deps.replyCheck) return null;
     const first = replyStart();
     if (!first) return null;
@@ -2337,7 +2337,7 @@ async function runMailRequest(
   };
   /** What a filed card keeps of the check. */
   const partsOf = (out: Awaited<ReturnType<typeof checkParts>>): { parts?: ReplyPart[]; partsUnchecked?: boolean } =>
-    !out || !out.go ? {} : out.unchecked ? { partsUnchecked: true } : out.parts?.length ? { parts: out.parts } : {};
+    !out ? {} : !out.go ? (out.forOwner ? { parts: out.parts } : {}) : out.unchecked ? { partsUnchecked: true } : out.parts?.length ? { parts: out.parts } : {};
   const grantFlag = underGrant ? { grant: true } : {};
   // Files from the member's own folder (agent-attach-files.md). An approved
   // send carries the copies kept with its card, never the call's. None under a
@@ -2465,12 +2465,14 @@ async function runMailRequest(
         const money = !tooLong && !unreadable ? unfoundedMoneyReason({ kind: rule!.kind, answers }, checked) : null;
         // The parts check runs beside the fit check, so the wait stays one
         // check long (eng review A8). A reply that skips a part goes back to
-        // its writer, not to the owner: it is the writer's to fix (S11).
+        // its writer first (S11); the second time it goes to the owner, marked,
+        // and is never sent (reply-check-own-questions.md, A1).
         const partsCheck = checkParts('card', input);
         const verdict = money ? { fits: false as const, reason: money }
           : !tooLong && !unreadable && deps.fitCheck ? await deps.fitCheck(rule!.kind, checked).catch(() => null) : null;
         const partsOut = await partsCheck;
-        if (partsOut && !partsOut.go) return { status: 409, body: { error: partsOut.error } };
+        const marked = partsOut && !partsOut.go && partsOut.forOwner ? partsOut : null;
+        if (partsOut && !partsOut.go && !marked) return { status: 409, body: { error: partsOut.error } };
         // The check can take a minute: the approval, the access and the grant are
         // checked again before anything leaves, so a revoke in that time holds.
         const now = deps.getConfig();
@@ -2480,6 +2482,8 @@ async function runMailRequest(
           // the email goes out as any other send, whatever the check said.
           // The parts verdict still applies (S11): one the check could not
           // read is sent again, and then follows the Can send rules.
+          // One that skips a part goes back naming it.
+          if (marked) return { status: 409, body: { error: marked.error } };
           if (partsOut?.go && partsOut.unchecked) return { status: 409, body: { error: 'Not sent. The check that a reply covers every part of the message it answers could not run just now. Send the same reply again on your next turn.' } };
           const out = await svc.send(agentId, mailbox!, input, () => {
             const a = mailAccess(deps.getConfig(), agentId, mailbox, 'send', undefined, { present: deps.present });
@@ -2496,8 +2500,8 @@ async function runMailRequest(
         const stillProblem = standingProblem(still, agentId, mailbox!, input);
         const stillAccess = mailAccess(now, agentId, mailbox, 'send', standingId, { present: deps.present });
         if (stillProblem || !stillAccess.ok) return { status: 409, body: { error: stillProblem ?? (stillAccess.ok ? '' : stillAccess.reason) } };
-        if (!verdict?.fits || partsOut?.unchecked) {
-          const why = !verdict?.fits ? undefined : 'The check that it covers every part of the email it answers could not run, so the owner decides.';
+        if (!verdict?.fits || marked || (partsOut?.go && partsOut.unchecked)) {
+          const why = !verdict?.fits ? undefined : marked ? 'It does not cover every part of the email it answers, so the owner decides.' : 'The check that it covers every part of the email it answers could not run, so the owner decides.';
           const fitWhy = unreadable ? 'It answers an email the check could not read in full, so the owner decides.'
             : tooLong ? 'It is longer than the check can read, so the owner decides.'
               : verdict && !verdict.fits ? verdict.reason : 'The check could not confirm it fits.';
@@ -2511,7 +2515,7 @@ async function runMailRequest(
           const onCard = await lastOnCard();
           const p = deps.proposals.file({ agentId, mailbox: mailbox!, to: input.to, cc: input.cc, subject: input.subject, body: input.body, replyTo: input.replyTo, forward: input.forward, attachFrom: input.attachFrom, ...(thread ? { thread } : {}), ...(answersLink ? { answers: answersLink } : {}), ...onCard, ...(promises.length ? { promises } : {}), ...partsOf(partsOut) });
           try { deps.audit?.({ kind: 'mail-standing-refused', agentId, mailbox, standing: rule!.id, proposal: p.id }); } catch { /* the filing stands */ }
-          return { status: 200, body: { sent: false, proposal: p.id, state: 'waiting for the owner on Needs you', why: `Not sent under your standing approval: ${reason}`, next: 'It is on Needs you now. You will get a message when the owner decides; then send it with this proposal id.' } };
+          return { status: 200, body: { sent: false, proposal: p.id, state: 'waiting for the owner on Needs you', why: `Not sent under your standing approval: ${reason}`, next: `It is on Needs you now. You will get a message when the owner decides; then send it with this proposal id.${marked ? ` ${marked.note}` : ''}` } };
         }
         const out = await svc.send(agentId, mailbox!, input, () => {
           const problemNow = standingProblem(deps.proposals!.getStanding(standingId), agentId, mailbox!, input);
@@ -2642,8 +2646,9 @@ async function runMailRequest(
     }
     const readBytes = read.reduce((n, f) => n + f.size, 0);
     if (op === 'draft') {
-      // A saved draft is a reply the owner sends: checked like a card (S6).
-      const partsOut = await checkParts('card', input);
+      // A saved draft is a reply the owner sends: checked before it is
+      // saved (S6). It has no card to carry a mark, so it keeps its own path.
+      const partsOut = await checkParts('draft', input);
       if (partsOut && !partsOut.go) return { status: 409, body: { error: partsOut.error.replace(/^Not sent/, 'Not saved') } };
       return { status: 200, body: await svc.draft(mailbox!, read.length ? { ...input, files: attachments(read) } : input) };
     }
@@ -2651,9 +2656,11 @@ async function runMailRequest(
       if (!deps.proposals) return { status: 503, body: { error: 'Approvals are not available right now. Tell Michael.' } };
       if (!input.body.trim()) return { status: 400, body: { error: 'propose needs a "body".' } };
       // Checked before anything is kept: a reply that skips a part is not
-      // filed, and the member hears which part (S11).
+      // filed, and the member hears which part (S11). The second time it is
+      // filed with that part marked, for the owner to judge (D1).
       const partsOut = people ? null : await checkParts('card', input);
-      if (partsOut && !partsOut.go) return { status: 409, body: { error: partsOut.error.replace(/^Not sent/, 'Not proposed') } };
+      const marked = partsOut && !partsOut.go && partsOut.forOwner ? partsOut : null;
+      if (partsOut && !partsOut.go && !marked) return { status: 409, body: { error: partsOut.error.replace(/^Not sent/, 'Not proposed') } };
       const offer = str(body.offer_standing, STANDING_KIND_MAX)?.replace(/\s+/g, ' ').trim();
       // A reply's thread is read now and kept on the card: an id that names
       // nothing fails here, while the agent can still search again, instead of
@@ -2688,7 +2695,7 @@ async function runMailRequest(
         if (files) deps.outgoing!.drop(files.key);
         throw e;
       } finally { if (files) deps.outgoing!.settled(files.key); }
-      return { status: 200, body: { proposal: p.id, state: 'waiting for the owner on Needs you', ...(p.replaces ? { replaced: p.replaces, note: `This replaces your earlier proposal ${p.replaces} for the same email; that id no longer works.` } : {}), next: 'Nothing is sent yet. You will get a message when the owner decides: approved (then call send with this proposal id), changes asked, or not sent. Do not send it another way.' } };
+      return { status: 200, body: { proposal: p.id, state: 'waiting for the owner on Needs you', ...(p.replaces ? { replaced: p.replaces, note: `This replaces your earlier proposal ${p.replaces} for the same email; that id no longer works.` } : {}), next: `Nothing is sent yet. You will get a message when the owner decides: approved (then call send with this proposal id), changes asked, or not sent. Do not send it another way.${marked ? ` ${marked.note}` : ''}` } };
     }
     // A reply goes out only once the check finds every part covered, or after
     // Michael releases it (D7, S3). The same reply sent again while it is
