@@ -96,7 +96,8 @@ import { isOwnResearchDir, ownResearchDir, readResearchFile } from './researchNo
 import { resolveGodName } from '../shared/godIdentity';
 import { OFFICE_ROLES } from '../shared/officeRoles';
 import { APP_NAME } from '../shared/appName';
-import { isPeerAssignment, rerouteToMichael, hopDropNotice, replyHops } from '../shared/handoffRule';
+import { isPeerAssignment, rerouteToMichael, hopDropNotice, hopDropSenderNote, replyHops } from '../shared/handoffRule';
+import { hopDropContext } from '../shared/failureReport';
 import {
   legacyOwnerSentDir, legacyOwnerStatePath, pluginsDisabledForSession,
   privateOwnerSentDir, privateOwnerStatePath, privateRoot
@@ -2625,8 +2626,10 @@ export class HiveManager {
   }
   /** Ids of clean copies the trust layer produced; only these reach Research. */
   private researchCleared = new Set<string>();
-  /** Each routed message's hop count by id, this run only (replyHops). */
-  private hopsById = new Map<string, number>();
+  /** Each routed message's hop count by id, this run only (replyHops), with who
+   *  has written or been written to in its thread and when that began, for the
+   *  loop guard's report (issue 870). */
+  private hopsById = new Map<string, { hops: number; since: number; people: string[] }>();
   /** The sender's message behind each clean copy, by the copy's id and its
    *  thread, so Research's answer lands back in the sender's thread while
    *  Research never sees the sender's thread id (ship review). */
@@ -3805,28 +3808,45 @@ export class HiveManager {
   }
 
   private routeMessage(msg: HiveMessage, upkeep?: UpkeepKind, byOwner = false): void {
+    const reg = this.registry();
+    const godId = reg.godId ?? 'god';
+    const before = msg.hops > 0 && msg.in_reply_to ? this.hopsById.get(msg.in_reply_to) : undefined;
+    const to = this.recipientId(msg.to, reg, godId);
+    const thread = {
+      hops: msg.hops,
+      since: before?.since ?? Date.now(),
+      people: [...new Set([...(before?.people ?? []), msg.from, to])]
+    };
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
       // There's no human queue to fall back on; the god agent owns conflicts,
-      // so he is told rather than the drop being silent (owner, 2026-09-27).
-      this.appendLog({ kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id });
+      // so he is told rather than the drop being silent (owner, 2026-09-27),
+      // with the message's own words, and so is its sender (issue 870).
+      this.appendLog({
+        kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id,
+        context: hopDropContext({ people: thread.people, godId, act: msg.act, ms: Date.now() - thread.since })
+      });
+      if (msg.from === 'system') return;
+      const stopped = { ...msg, to };
       try {
-        const r = this.registry();
-        const god = r.godId ?? 'god';
-        if (msg.from !== 'system') {
-          this.deliver(this.normalize({ to: god, act: 'inform', ...hopDropNotice(msg, r.agents) }, 'system'), god);
-        }
+        this.deliver(this.normalize({ to: godId, act: 'inform', ...hopDropNotice(stopped, reg.agents) }, 'system'), godId);
       } catch { /* best-effort notice */ }
+      if (msg.from !== godId && reg.agents[msg.from]) {
+        try {
+          this.routeMessage(this.normalize({
+            to: msg.from, act: 'inform', in_reply_to: msg.id, conversation: msg.conversation,
+            ...hopDropSenderNote(stopped, reg.agents, resolveGodName(reg.agents[godId]?.name))
+          }, 'system'));
+        } catch { /* best-effort notice */ }
+      }
       return;
     }
     this.hopsById.delete(msg.id);
-    this.hopsById.set(msg.id, msg.hops);
+    this.hopsById.set(msg.id, thread);
     if (this.hopsById.size > HOPS_REMEMBERED) {
       const oldest = this.hopsById.keys().next().value;
       if (oldest !== undefined) this.hopsById.delete(oldest);
     }
-    const reg = this.registry();
-    const godId = reg.godId ?? 'god';
     // The hive has no separate human-approval queue — approvals are native to
     // each agent's Claude Code session (and approvable remotely). A message aimed
     // at "human" is handled by the god/orchestrator, the human's proxy here.
@@ -4318,7 +4338,7 @@ export class HiveManager {
           // the loop guard. Michael's answers to the owner are never counted.
           reg ??= this.registry();
           const toOwner = id === (reg.godId ?? 'god') && this.ownerAliases().has(String(msg.to).toLowerCase());
-          msg.hops = replyHops(msg.in_reply_to, typeof msg.in_reply_to === 'string' ? this.hopsById.get(msg.in_reply_to) : undefined, toOwner);
+          msg.hops = replyHops(msg.in_reply_to, typeof msg.in_reply_to === 'string' ? this.hopsById.get(msg.in_reply_to)?.hops : undefined, toOwner);
           // A file this pass already chose an id for (a pass that died before
           // archiving it) keeps that id and time; a new one is journaled before
           // it is delivered.
@@ -4496,7 +4516,7 @@ export class HiveManager {
           // Delivered before a pass died: only archived now. A crash between
           // the delivery and its record delivers it again under the same id,
           // so the copy in the inbox replaces itself.
-          if (!journal?.delivered) { this.carryFile(id, msg, partial); this.routeMessage(msg); record(true); }
+          if (!journal?.delivered) { if (msg.hops <= HOP_CAP) this.carryFile(id, msg, partial); this.routeMessage(msg); record(true); }
           // Stamped in place, then one rename archives it.
           stampSent();
           archived(join(outbox, '.sent')); // archive, don't reprocess

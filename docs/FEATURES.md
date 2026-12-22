@@ -509,6 +509,9 @@ moving, and brings you only the decisions that need you.
   Sign in (or Change key), even when Claude's own check says the account is signed in. The member
   starts again on its own after the sign in. When only team members stopped, the other cards on
   Needs you stay in view (#869).
+- When team members reply to each other past the limit of 12 and the app stops the thread, Michael
+  now gets the stopped message's text, not only its subject, and its sender is told it did not
+  arrive and not to send it again (#870).
 - The Autonomy setting is gone, from Settings and from setup: team members always act without
   asking. An office that had it on Ask first moves to this when its members next start. The setup
   step it was on is now called Reliability, with one plain line per option and the rest behind the

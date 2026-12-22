@@ -525,12 +525,29 @@ const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
   syscall: oneOf(...SYSCALLS)
 };
 
+export const LOOP_PEOPLE = ['2', '3', '4+'] as const;
+/** hive.ts's MessageAct, and `other` for a word an agent made up. */
+export const LOOP_ACTS = ['request', 'inform', 'propose', 'query', 'agree', 'refuse', 'done', 'other'] as const;
+
+/** The `loop-messages` context for one stopped thread, in fixed words. */
+export function hopDropContext(f: { people: readonly string[]; godId: string; act: string; ms: number }): Record<string, string> {
+  return {
+    people: f.people.length > 3 ? '4+' : f.people.length === 3 ? '3' : '2',
+    michael: f.people.includes(f.godId) ? 'yes' : 'no',
+    act: (LOOP_ACTS as readonly string[]).includes(f.act) ? f.act : 'other',
+    span: agoBucket(f.ms)
+  };
+}
+
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
   // launch and missing (issue 836): how Claude was started, and which command a
   // "command not found" named, each a fixed word. program (issue 866): which
   // engine's program ran, since the engine field is only what was recorded.
   // signin, auth and screen (issue 869): only on a signed out exit.
   'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), program: oneOf(...EXIT_PROGRAM), signin: oneOf(...EXIT_SIGNIN), auth: oneOf(...EXIT_AUTH), screen: oneOf(...EXIT_SCREEN) },
+  // A thread the loop guard stopped (issue 870): how many were in it, whether
+  // Michael was one, the stopped message's act and how long the thread ran.
+  'loop-messages': { people: oneOf(...LOOP_PEOPLE), michael: oneOf('yes', 'no'), act: oneOf(...LOOP_ACTS), span: ago },
   // Which check a file in Research's inbox failed (issue 807): it could not
   // be read, was not JSON, or was not one the app delivered.
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },

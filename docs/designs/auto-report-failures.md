@@ -362,7 +362,11 @@ as and a Research on Claude had run another engine's program (issue 866). A
 `out`, `unknown`), `auth` (`account`, `key`) and `screen`, whether Claude had
 its full screen open (`full`: something ended it) or only printed a line and
 quit (`line`: it never ran as a session), because ten Windows exits could not
-say which (issue 869).
+say which (issue 869). `loop-messages` adds `people`, how many were in the
+stopped thread (`2`, `3`, `4+`), `michael`, whether he was one (`yes`, `no`),
+`act`, the kind of message stopped, and `span`, how long the thread had run (a
+time band), because a report with only `hop-cap` could not tell a ping pong
+from a long piece of work (issue 870).
 `hidden-call-failed` and `trust-check-failed` carry the same `launch` (`exe`,
 `cmd`, `direct`, `unresolved`) and `missing`, for the same reason from a
 background check (issue 837). `research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),
