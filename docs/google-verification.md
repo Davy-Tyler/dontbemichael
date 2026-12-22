@@ -137,8 +137,8 @@ a better video is not expected to be enough while the scope stays. `gmail.modify
 the app does (list, read, attachments, labels, archive, junk, mark read, drafts, send), going by the
 scopes listed on each Gmail API method page. It is also restricted, so CASA still applies.
 
-Open decision (owner): move Gmail sign in to the Gmail API with `gmail.modify` (reopens GS-3), or
-keep the scope and send a new video.
+Decided 2026-12-21 (owner): move Gmail sign in to the Gmail API with `gmail.modify`, then change the
+scope, the wording and the video together. Plan and new wording: `docs/designs/gmail-api.md`.
 
 ### Gmail demo video, second version
 
