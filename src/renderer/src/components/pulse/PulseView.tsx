@@ -25,6 +25,7 @@ import { heldCause, notesPreview, HELD_TO_MEMORY, type HeldRow } from '@shared/h
 import { changesInContext, showAsMarks, withHidden, wordChanges, type ChangePart, type CheckedList, type CheckedRow } from '@shared/checkedRecord';
 import { OFFICE_OPEN_SUBJECT } from '@shared/officeOpen';
 import { useStore } from '@/store/store';
+import { setMemberModel } from '@/store/memberModel';
 import { useAppTheme } from '@/design/theme';
 import { family } from '@/scene/studio/theme';
 import { departmentOf, roleOf } from '@/scene/studio/layout';
@@ -223,7 +224,6 @@ function WhoBar({ by, colorOf, nameOf, height = 10, aria, onPick, pickLabel }: {
 export function PulseView() {
   const { t, i18n } = useTranslation();
   const agents = useStore((s) => s.agents);
-  const updateAgent = useStore((s) => s.updateAgent);
   const dark = useAppTheme() === 'dark';
   const { missions } = useMissions();
   const host = useRef<HTMLDivElement | null>(null);
@@ -355,7 +355,7 @@ export function PulseView() {
       if (r.kind === 'schedule' && a.change.kind === 'interval') text = t('pulse.appliedSchedule', { name: nameOf(a.agentId), job: jobOf(a.missionId), to: every(a.change.toMs, t) });
       if (r.kind === 'schedule' && a.change.kind === 'when') text = t('pulse.appliedWhen', { name: nameOf(a.agentId), job: jobOf(a.missionId), to: whenText(a.change.to, t) });
       if (r.kind === 'model') {
-        updateAgent(r.agentId, { model: r.to });
+        setMemberModel(r.agentId, r.to);
         appliedId = await window.cth.pulseModelApplied(a.id, r.agentId, r.from, r.to);
         text = t('pulse.appliedModel', { name: nameOf(r.agentId), model: a.change.kind === 'model' ? a.change.toLabel : r.to });
       }
@@ -369,7 +369,7 @@ export function PulseView() {
   const undo = async (appliedId: number): Promise<void> => {
     const r = await window.cth.pulseUndo(appliedId);
     if (!r.ok) { setNotice(t('pulse.staleUndo')); return; }
-    if (r.kind === 'model') updateAgent(r.agentId, { model: r.to ?? undefined });
+    if (r.kind === 'model') setMemberModel(r.agentId, r.to ?? undefined);
     setApplied((list) => list.filter((x) => x.appliedId !== appliedId));
     setNotice(t('pulse.undone'));
     await load();

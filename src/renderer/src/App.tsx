@@ -36,7 +36,9 @@ import { TopBar, NeedsYouStrip } from '@/shell/TopBar';
 import { setDialogsSuspended } from '@/shell/useDialog';
 import { useRestoreTeam } from '@/hooks/useRestoreTeam';
 import { NeedsYouBoard, RestoreTeamBanner } from '@/shell/NeedsYouBoard';
-import { setCaseStudyScreenOpen, setWorkStyleOffersSource, useNeedsYou } from '@/shell/useNeedsYou';
+import { refreshNewModels, setCaseStudyScreenOpen, setNewModelsSource, setWorkStyleOffersSource, useNeedsYou } from '@/shell/useNeedsYou';
+import { readNewModels } from '@/shell/newModels';
+import { MODEL_CATALOG_EVENT } from '@/store/config';
 import { readWorkStyleOffers } from '@/shell/workStyleOffers';
 import { columnAfterGoneHome } from '@/shell/closingFloor';
 import { watchReturningBindings } from '@/shell/releaseBindings';
@@ -295,6 +297,13 @@ export function App() {
   const feed = useNeedsYou();
   // New default job descriptions are offered on Needs you (workStyleUpdates.ts).
   useEffect(() => { setWorkStyleOffersSource(readWorkStyleOffers); }, []);
+  // Michael's new model card: read again when the online list brings a model.
+  useEffect(() => {
+    setNewModelsSource(readNewModels);
+    const again = (): void => refreshNewModels();
+    window.addEventListener(MODEL_CATALOG_EVENT, again);
+    return () => window.removeEventListener(MODEL_CATALOG_EVENT, again);
+  }, []);
   // A click on the not reporting desktop notice shows Needs you (issue #326, SD10).
   useEffect(() => window.cth.onSilentOpen?.(() => useStore.getState().openNeedsYou()), []);
   const locked = columnLocked(feed.status, feed.count);

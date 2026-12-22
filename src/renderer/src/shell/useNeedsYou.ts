@@ -15,6 +15,7 @@ import { foundationAsk, isSettled, isSnoozed, returnsAt, type FoundationsView } 
 import type { OntologyView } from '@shared/ontology';
 import { updateCardShown, updateNeed, type UpdateNeed } from '@shared/updateState';
 import { cliUpdateToastVisible, type CliUpdateStatus } from '@shared/cliUpdate';
+import { newModelsShown, type NewModelsView } from '@shared/newModels';
 import type { DegradedNotice } from '@shared/degradedNotices';
 
 const POLL_MS = 5000;
@@ -68,6 +69,9 @@ export interface NeedsYouFeed {
   /** The installed Claude Code version the owner put off with Later: the card
    *  stays off until a newer one is installed (owner D2, 2026-11-05). */
   cliUpdateLater: string | null;
+  /** Members who could move to a newer model: Michael's card (NewModelCard),
+   *  until the owner upgrades or puts it off; null until read. */
+  newModels: NewModelsView | null;
   /** A case study prepared in the background waits for the owner to open it:
    *  Michael's card on Ask me (CaseStudyCard), until opened or put off. */
   caseStudyWaiting: boolean;
@@ -109,7 +113,7 @@ const CLI_LATER_KEY = 'cth.cliUpdateLaterFor';
 function readCliLater(): string | null {
   try { return window.localStorage.getItem(CLI_LATER_KEY); } catch { return null; }
 }
-let feed: NeedsYouFeed = { status: 'unknown', tasks: [], requests: [], researchKept: [], ownerRequests: [], offers: [], proposals: [], githubHeld: [], calendarHeld: [], engineSetup: null, stop: null, silent: [], update: null, updateLater: null, cliUpdate: null, cliUpdateLater: readCliLater(), caseStudyWaiting: false, caseStudyOpen: false, updateRestarting: false, count: 0, reports: 0, researchNotice: false, knowledgeNotice: false, setupNotice: false, degraded: [], foundations: null, ontology: null };
+let feed: NeedsYouFeed = { status: 'unknown', tasks: [], requests: [], researchKept: [], ownerRequests: [], offers: [], proposals: [], githubHeld: [], calendarHeld: [], engineSetup: null, stop: null, silent: [], update: null, updateLater: null, cliUpdate: null, cliUpdateLater: readCliLater(), newModels: null, caseStudyWaiting: false, caseStudyOpen: false, updateRestarting: false, count: 0, reports: 0, researchNotice: false, knowledgeNotice: false, setupNotice: false, degraded: [], foundations: null, ontology: null };
 // The offers need the team and the packs, which this module does not import;
 // the app hands it the reader at start (App.tsx).
 let offersSource: (() => Promise<WorkStyleOffer[]>) | null = null;
@@ -119,6 +123,24 @@ let offerReads = 0;
 export function setWorkStyleOffersSource(source: () => Promise<WorkStyleOffer[]>): void {
   offersSource = source;
   readOffers();
+}
+
+// Who could move to a newer model needs the team and the model list, so the app
+// hands this reader over too (App.tsx).
+let newModelsSource: ((force?: boolean) => Promise<NewModelsView>) | null = null;
+let newModelReads = 0;
+export function setNewModelsSource(source: (force?: boolean) => Promise<NewModelsView>): void {
+  newModelsSource = source;
+  refreshNewModels();
+}
+/** Read the new model card again now: after a click on it, a failed restart, or
+ *  a new model list. */
+export function refreshNewModels(force = true): void {
+  if (!newModelsSource) return;
+  const mine = ++newModelReads;
+  void newModelsSource(force)
+    .then((newModels) => { if (mine === newModelReads) publish({ newModels }); })
+    .catch(() => { /* keep the last value */ });
 }
 
 // Offers change only with the team, the packs or a decision, so the 5 s poll
@@ -159,7 +181,7 @@ let taskReads = 0;
 let requestReads = 0;
 let ownerReads = 0;
 
-function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests' | 'researchKept' | 'ownerRequests' | 'offers' | 'proposals' | 'githubHeld' | 'calendarHeld' | 'engineSetup' | 'stop' | 'silent' | 'researchNotice' | 'knowledgeNotice' | 'setupNotice' | 'degraded' | 'foundations' | 'ontology' | 'update' | 'updateLater' | 'cliUpdate' | 'cliUpdateLater' | 'caseStudyWaiting' | 'caseStudyOpen' | 'updateRestarting'>>): void {
+function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests' | 'researchKept' | 'ownerRequests' | 'offers' | 'proposals' | 'githubHeld' | 'calendarHeld' | 'engineSetup' | 'stop' | 'silent' | 'researchNotice' | 'knowledgeNotice' | 'setupNotice' | 'degraded' | 'foundations' | 'ontology' | 'update' | 'updateLater' | 'cliUpdate' | 'cliUpdateLater' | 'newModels' | 'caseStudyWaiting' | 'caseStudyOpen' | 'updateRestarting'>>): void {
   // A poll that brings nothing new changes nothing, so nobody re-renders.
   const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => JSON.stringify(next[k]) !== JSON.stringify(feed[k]));
   if (!changed) return;
@@ -181,6 +203,7 @@ function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests
   // The update and case study cards count only while Ask me shows them.
   if (updateCardShown(merged.update, merged.updateLater) && !merged.updateRestarting) feed = { ...feed, count: feed.count + 1 };
   if (cliUpdateToastVisible(merged.cliUpdate, merged.cliUpdateLater)) feed = { ...feed, count: feed.count + 1 };
+  if (newModelsShown(merged.newModels)) feed = { ...feed, count: feed.count + 1 };
   if (merged.caseStudyWaiting && !merged.caseStudyOpen) feed = { ...feed, count: feed.count + 1 };
   for (const l of [...listeners]) l();
   reportToMain();
@@ -283,6 +306,7 @@ function readTasks(): void {
     .then((open) => { if (ownerMine === ownerReads) publish({ ownerRequests: Array.isArray(open) ? open : [] }); })
     .catch(() => { /* keep the last value */ });
   readOffers(false);
+  refreshNewModels(false);
   readEngine(false);
   readNotices(false);
   readFoundations(false);

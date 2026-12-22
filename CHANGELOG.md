@@ -9,13 +9,24 @@ Don't Be Michael keeps its own version line, starting at 0.0.1.
 ## [0.7.0] (2026-12-21)
 
 ### Added
+- **Claude Opus 5.6 and Sonnet 5.6.** Both lead their groups in every model list, at the same price as the 5.5 models, and a new office starts on Opus 5.6. They need Claude Code 2.1.354 or later. On an older one a member starts on the newest model that version runs.
+- **Michael tells you when a newer model comes.** A card on Needs you, "A newer model is here", lists each team member and the model for new hires, with the model they are on and the one they could move to. Everyone starts ticked. Upgrade first tests the new model once with your Claude account; if your account can't use it, the card says so and nobody is changed. Then each ticked member restarts when free, one at a time, never in the middle of work, and keeps its conversation. Not now, or a row you untick, stays off until a still newer model comes. The card works for future models without an app update.
 - **Don't send can say why.** Pressing Don't send on an email or WhatsApp reply on Ask me now opens a small box: Why not? It is optional. Leave it empty and the team member hears what it heard before. Type a reason, such as "we learned on a call they are not a fit", and the team member gets it as a request with its own draft, so it can act on it, for example by not following up with that person again. Its memory keeps your reason too. The declined email itself can never be sent.
 
 ### Changed
 - **The business count may show your business on our website.** The info icon beside Business name, TELEMETRY.md and the README now say we may list your business by name, place, website and logo on our site, that we never sell the record, and that an email to hello@dontbemichael.com takes it off the site and out of our list.
 
 ### Fixed
+- **Pulse's model advice now takes effect.** Apply, Undo and the tip on All clear saved the new model but not the command a team member starts from, so the member kept its old model. All three now change both.
 - **Background checks wait for Claude's whole answer.** Claude sometimes writes a sentence before its answer, and the checks behind replies, hires, standing approvals, file fits, Work style updates, memory tidy, run comparison, case studies and the privacy check took that sentence as the whole answer. A reply was then held for Michael as unreadable. Each check now waits until the text reads as its answer (issue 863). A report about an unreadable answer now says how the answer was laid out, in fixed words.
+
+### How your team behaves differently
+| What | Before | Now |
+|---|---|---|
+| Model of a new office | Opus 5.5 | Opus 5.6 (Opus 5.5 on Claude Code older than 2.1.354) |
+| A newer model comes | Nobody is told; you find it in the model list | Michael's card on Needs you asks once, and you decide for each member |
+| Changing to it | Restart from Michael's panel at once | From the card: when the member is free, one at a time |
+| Pulse's cheaper model advice | Names Sonnet 5.5, and did not take effect | Names Sonnet 5.6, and takes effect at the next start |
 
 ## [0.6.9] (2026-12-21)
 

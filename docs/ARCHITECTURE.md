@@ -198,10 +198,12 @@ src/
                              and tables, escaped only for a file tab); macOcr.ts reads scans and photos with
                              macOS Vision, winOcr.ts with the OCR built into Windows (both through PowerShell or the
                              system's own engine, no bundled Tesseract)
-    claudeCliVersion.ts      installed Claude Code version, for the Opus 5.5 / Opus 5 model floor, the hook floor
+    claudeCliVersion.ts      installed Claude Code version, for the model floors (Opus 5.6, 5.5, 5), the hook floor
                              (shared/modelCliFloor.ts: an agent's settings carry only the hooks that version takes,
                              and none with a floor when the version can't be read) and the Claude Code update
                              notice (index.ts records each agent's started version)
+    modelTest.ts             one short hidden Claude call that says whether this account can use a model, before the
+                             new model card moves anyone (models:test); reads who answered from the transcript
     hireCheck.ts             the distinct job check (hidden Claude call, rules as fallback): the hire wizard's, and in
                              change mode Edit agent's, where handoffs between two members are not an overlap
     workStyleConvert.ts      turns a plain work style into an agent's instructions and back, and writes the
@@ -454,6 +456,10 @@ src/
                              Remind me again on a closed business
     BackupRestore,           Settings, General, Backup: back up with a backup password, or restore (also on the first
                              setup screen of a new computer)
+    NewModelCard,            Michael's "A newer model is here" on Needs you: who could move (shared/newModels.ts reads the
+                             list's `replaces` and `minCli`), Upgrade and Not now (shell/newModels.ts, config
+                             newModelsNotNow), the change itself (store/memberModel.ts: model and start command, shared
+                             with Pulse) and the restart when free (hooks/modelMoves.ts, run by useHive's tick)
     CliUpdateNotice,         "team upgrade ready" title-bar chip and corner note; its click runs closing time
                              with relaunch, "later" waits for a newer version (localStorage cth.cliUpdateLaterFor)
     TasksKanban,             dependency-aware kanban board (the Tasks view); the owner closes a card as Done,

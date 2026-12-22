@@ -19,6 +19,7 @@ import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
 import type { ScheduledMission } from '@shared/missions';
+import type { ModelMove } from '../hooks/modelMoves';
 import { chooseRosterSource } from './rosterSource';
 import { renamePatches, swapName } from '@shared/hireTemplates';
 import type { Handoff, JobChangeEntry, JobVersion, PlainWords } from '@shared/jobChange';
@@ -55,6 +56,17 @@ export interface PendingRestart {
   now?: boolean;
   /** The last restart attempt failed; it is tried again on the next tick. */
   failed?: boolean;
+}
+
+/** Where the new model card's Upgrade stands (shell/newModels.ts). */
+export interface ModelUpgrade {
+  /** checking: the one test runs. refused: the account can't use it.
+   *  unchecked: the test could not run. unsaved: a change could not be saved. */
+  phase: 'checking' | 'refused' | 'unchecked' | 'unsaved';
+  /** The models the line names. */
+  labels: string[];
+  /** Other ticked models passed, so unticking the refused ones moves the rest. */
+  others?: boolean;
 }
 
 export interface BlockReason {
@@ -458,6 +470,11 @@ interface State {
    *  why, and whether the owner pressed Restart now. Cleared once restarted. */
   pendingRestart: Record<string, PendingRestart>;
   setPendingRestart: (agentId: string, entry: PendingRestart | undefined) => void;
+  /** Members waiting to restart on a newer model (hooks/modelMoves.ts). */
+  modelMoves: Record<string, ModelMove>;
+  setModelMove: (agentId: string, move: ModelMove | undefined) => void;
+  modelUpgrade: ModelUpgrade | null;
+  setModelUpgrade: (state: ModelUpgrade | null) => void;
   /** Park a message for an agent. Returns nothing; the flush loop delivers it.
    *  `meta.instruction`, when set, is what gets typed into the PTY instead of
    *  `text` (UI/card surfaces still show `text`). */
@@ -1386,6 +1403,14 @@ export const useStore = create<State>((set, get) => ({
     }
     return { pendingRestart: next };
   }),
+  modelMoves: {},
+  setModelMove: (agentId, move) => set((s) => {
+    const next = { ...s.modelMoves };
+    if (move) next[agentId] = move; else delete next[agentId];
+    return { modelMoves: next };
+  }),
+  modelUpgrade: null,
+  setModelUpgrade: (state) => set({ modelUpgrade: state }),
   dockOpen: false,
   dockFocus: undefined,
   dockNavigation: 0,

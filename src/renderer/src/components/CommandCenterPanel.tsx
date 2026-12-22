@@ -455,6 +455,8 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
               action: provider === previousProvider ? 'restarting…' : `switching to ${providerPreset(provider).label}…`
             };
         updateAgent(a.id, patch);
+        // This start already runs the model a waiting move was for, or the owner's newer pick.
+        useStore.getState().setModelMove(a.id, undefined);
       }
     } catch (error) {
       setRestartErrors((errors) => ({

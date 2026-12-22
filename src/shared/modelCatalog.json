@@ -2,18 +2,20 @@
   "version": 1,
   "providers": {
     "claude": [
+      { "id": "claude-opus-5-6", "tier": "top", "label": "Opus 5.6 · 1M", "minAppVersion": "0.7.0", "maxAppVersion": null, "minCli": "2.1.354", "replaces": ["claude-opus-5-5", "claude-opus-5-5[1m]", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-8[1m]"] },
       { "id": "claude-opus-5-5", "tier": "top", "label": "Opus 5.5 · 1M", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "claude-fable-5-2", "label": "Fable 5.2", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-fable-5-2", "label": "Fable 5.2", "minAppVersion": null, "maxAppVersion": null, "minCli": "2.1.321", "replaces": ["claude-fable-5-1", "claude-fable-5"] },
       { "id": "claude-fable-5-1", "label": "Fable 5.1", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-fable-5", "label": "Fable 5", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-5", "tier": "top", "label": "Opus 5 · 1M", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-4-8", "tier": "top", "label": "Opus 4.8", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-opus-4-8[1m]", "tier": "top", "label": "Opus 4.8 · 1M", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-sonnet-5-6", "tier": "middle", "label": "Sonnet 5.6", "minAppVersion": "0.7.0", "maxAppVersion": null, "minCli": "2.1.354", "replaces": ["claude-sonnet-5-5", "claude-sonnet-5", "claude-sonnet-4-6", "claude-sonnet-4-6[1m]"] },
       { "id": "claude-sonnet-5-5", "tier": "middle", "label": "Sonnet 5.5", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-sonnet-5", "tier": "middle", "label": "Sonnet 5", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-sonnet-4-6", "tier": "middle", "label": "Sonnet 4.6", "minAppVersion": null, "maxAppVersion": null },
       { "id": "claude-sonnet-4-6[1m]", "tier": "middle", "label": "Sonnet 4.6 · 1M", "minAppVersion": null, "maxAppVersion": null },
-      { "id": "claude-haiku-5-5", "tier": "small", "label": "Haiku 5.5", "minAppVersion": null, "maxAppVersion": null },
+      { "id": "claude-haiku-5-5", "tier": "small", "label": "Haiku 5.5", "minAppVersion": null, "maxAppVersion": null, "minCli": "2.1.293", "replaces": ["claude-haiku-4-5-20251001"] },
       { "id": "claude-haiku-4-5-20251001", "tier": "small", "label": "Haiku 4.5", "minAppVersion": null, "maxAppVersion": null }
     ],
     "codex": [

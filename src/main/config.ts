@@ -336,7 +336,7 @@ export interface HarnessConfig {
    *  Unset: the detected plan's list price. Pulse splits it by share of the work. */
   planPriceMonthly?: number;
   /** The model GOD runs on. Unset falls back to the provider preset's
-   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5-5'. */
+   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5-6'. */
   godModel?: string;
   /** Read only: the default MCP switches an older build saved. Nothing writes
    *  it now; the one-time Claude connectors carry-over reads its
@@ -371,6 +371,9 @@ export interface HarnessConfig {
   /** One-time guard: the old QuickBooks and "Your Claude account" choices were
    *  carried over to the connector list (owner, 2026-10-02, D9). */
   connectorsMigrated?: boolean;
+  /** The new model card's Not now: member (or new hires) to the model put off
+   *  (shared/newModels.ts). */
+  newModelsNotNow?: { [holder: string]: string };
   /** Embedding model for the palace: lightweight 'minilm' or multilingual 'embeddinggemma'. */
   embeddingModel: 'minilm' | 'embeddinggemma';
   /** Recurring auto-dispatch missions handled by the scheduler. */
@@ -486,7 +489,7 @@ const DEFAULTS: HarnessConfig = {
   autoMode: true,
   defaultCommand: 'claude',
   godProvider: 'claude',
-  godModel: 'claude-opus-5-5',
+  godModel: 'claude-opus-5-6',
   // Global default model for every agent that hasn't picked one explicitly — wins
   // over the role-based tiers (modelForRole) in the spawn handler, so all agents
   // (incl. god) default to Fable 5. A per-agent model choice still overrides it.
@@ -907,7 +910,7 @@ export function resetConfig(): HarnessConfig {
 /** Model ids by tier (Lane A #6.4). Kept in sync with the claude list in
  *  src/shared/modelCatalog.json, which `agentModels()` in
  *  src/renderer/src/store/config.ts reads. */
-const MODEL_GOD = 'claude-opus-5-5';                  // orchestration — highest capability
+const MODEL_GOD = 'claude-opus-5-6';                  // orchestration — highest capability
 const MODEL_WORKER = 'claude-sonnet-4-6';             // general execution
 const MODEL_HELPER = 'claude-haiku-4-5-20251001';     // narrow, cheap helpers
 

@@ -18,9 +18,8 @@ import {
   type AgentProvider,
   type AgentProviderPreset
 } from '@shared/agentProvider';
-import { isNewer } from '@shared/updateState';
 import modelCatalog from '@shared/modelCatalog.json';
-import type { CatalogModel, ModelCatalog } from '@shared/modelCatalogPayload';
+import { offeredAtVersion, type CatalogModel, type ModelCatalog } from '@shared/modelCatalogPayload';
 
 export {
   AGENT_PROVIDER_PRESETS,
@@ -118,7 +117,7 @@ export interface HarnessConfig {
   /** Default model for newly spawned agents (e.g. 'claude-sonnet-4-6[1m]'); unset = CLI default. */
   defaultModel?: string;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
-   *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
+   *  'claude' / 'claude-opus-5-6'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
   /** How Claude Code signs in: the owner's Claude account, or an Anthropic API key (mirrors src/main/config.ts). */
   claudeAuth?: 'account' | 'apiKey';
@@ -149,6 +148,9 @@ export interface HarnessConfig {
   connectorsSeen?: string[];
   /** One-time guard for the connector carry-over (main config.ts); a new office sets it at setup. */
   connectorsMigrated?: boolean;
+  /** The new model card's Not now: member (or new hires) to the model put off
+   *  (shared/newModels.ts). */
+  newModelsNotNow?: { [holder: string]: string };
   embeddingModel: 'minilm' | 'embeddinggemma';
   missions?: ScheduledMission[];
   opsStandupSeeded?: boolean;
@@ -321,31 +323,27 @@ export function runningAppVersion(): string {
   return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
 }
 
-/** Whether a catalog entry belongs in a picker on this build. Both bounds are
- *  inclusive of the release they name. Anything unparseable — an absent bound, a
- *  malformed one, an unknown app version — is ignored rather than hiding the
- *  model: a picker that silently loses every model is far worse than one that
- *  offers a model this build's CLI cannot run (the command field is editable and
- *  the CLI reports the bad slug). */
-function offeredAtVersion(model: CatalogModel, appVersion: string): boolean {
-  if (model.minAppVersion && isNewer(model.minAppVersion, appVersion)) return false;
-  if (model.maxAppVersion && isNewer(appVersion, model.maxAppVersion)) return false;
-  return true;
+/** The catalog's own rows for a provider on this build, for the new model card
+ *  (shared/newModels.ts), which reads more than the pickers show. */
+export function catalogRows(
+  provider: AgentProvider,
+  appVersion: string = runningAppVersion(),
+  providers: Record<string, CatalogModel[]> = CATALOG.providers
+): CatalogModel[] {
+  // An unknown provider falls back to the Claude list, as the hardcoded dispatch
+  // did.
+  return (providers[provider] ?? providers.claude ?? []).filter((model) => offeredAtVersion(model, appVersion));
 }
 
 /** The model preset list for a provider's picker, as of a given app version.
  *  `providers` is injectable so the version filter can be exercised against
- *  bounded entries — the shipped catalog is deliberately all-unbounded. */
+ *  invented bounds. */
 export function modelsForProviderAtVersion(
   provider: AgentProvider,
   appVersion: string,
   providers: Record<string, CatalogModel[]> = CATALOG.providers
 ): ModelOption[] {
-  // An unknown provider falls back to the Claude list, as the hardcoded dispatch
-  // did.
-  const entries = providers[provider] ?? providers.claude ?? [];
-  return entries
-    .filter((model) => offeredAtVersion(model, appVersion))
+  return catalogRows(provider, appVersion, providers)
     .map((model) => (model.id === undefined ? { label: model.label } : { id: model.id, label: model.label }));
 }
 

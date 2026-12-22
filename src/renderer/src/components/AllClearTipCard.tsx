@@ -19,6 +19,7 @@ import type { Outcome } from '@shared/teamPerformance';
 import { connectorGranted, connectorOn, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey } from '@shared/claudeConnectors';
 import { MICHAEL_ID } from '@shared/askMeRouting';
 import { useStore } from '@/store/store';
+import { setMemberModel } from '@/store/memberModel';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { useMissions, whenText } from './triggers/ScheduleList';
 import { AgentAvatar } from './AgentAvatar';
@@ -68,7 +69,6 @@ export function AllClearTipCard({ godName }: { godName: string }) {
   const { t } = useTranslation();
   const config = useHarnessConfig();
   const agents = useStore((s) => s.agents);
-  const updateAgent = useStore((s) => s.updateAgent);
   const { missions } = useMissions();
   const [advice, setAdvice] = useState<Advice[] | null>(null);
   const [outcomes, setOutcomes] = useState<Outcome[] | null>(null);
@@ -158,7 +158,7 @@ export function AllClearTipCard({ godName }: { godName: string }) {
         if (r.kind === 'schedule' && a.change.kind === 'interval') setDone(t('pulse.appliedSchedule', { name, job, to: every(a.change.toMs, t) }));
         if (r.kind === 'schedule' && a.change.kind === 'when') setDone(t('pulse.appliedWhen', { name, job, to: whenText(a.change.to, t) }));
         if (r.kind === 'model') {
-          updateAgent(r.agentId, { model: r.to });
+          setMemberModel(r.agentId, r.to);
           await window.cth.pulseModelApplied(a.id, r.agentId, r.from, r.to);
           setDone(t('pulse.appliedModel', { name, model: a.change.kind === 'model' ? a.change.toLabel : r.to }));
         }

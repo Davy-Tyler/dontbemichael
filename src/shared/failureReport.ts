@@ -243,6 +243,8 @@ export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'case-study-draft': 'none', 'case-study-logo': 'none', 'case-study-pdf': 'none', 'case-study-send': 'none', 'case-study-sent': 'none',
   'agent-hold': 'none', 'app-start': 'none', 'archive': 'none', 'card-reopen': 'none', 'clear': 'none',
   'clear-cancelled': 'none', 'clear-handoff-asked': 'none', 'closed-by-owner': 'none', 'compact': 'none',
+  // The new model card's one test shows its own outcome to the owner.
+  'model-test': 'none',
   'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'owner-answer-returned': 'none', 'owner-answer-unchecked': 'none', 'restart-request': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
   // A member gone quiet goes to Michael, who wakes them (memberQuiet.ts); a
   // turn cut off by sleep or an error is the office's, not a bug of the app.
