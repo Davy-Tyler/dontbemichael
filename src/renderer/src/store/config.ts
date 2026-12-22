@@ -45,15 +45,6 @@ export interface ScheduledMission {
   quietThresholdMs?: number;
 }
 
-/** Circuit-breaker thresholds (mirrors src/main/config.ts CircuitBreakerConfig). */
-export interface CircuitBreakerConfig {
-  enabled?: boolean;
-  hardStop?: boolean;
-  repeatedToolLimit?: number;
-  errorStormLimit?: number;
-  tokenVelocityPerMin?: number;
-}
-
 /** Enterprise Knowledge Graph config (mirrors src/main/config.ts KnowledgeGraphConfig). */
 export interface KnowledgeGraphConfig {
   enabled?: boolean;
@@ -161,15 +152,7 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** @deprecated Ignored since 2026-10-02: updates are always checked. */
   autoUpdate?: boolean;
-  costCapUsd?: number;
-  /** Hard total-token ceiling across active agents (the user-facing budget). */
-  costCapTokens?: number;
-  /** Per-agent total-token ceiling, keyed by agent id. Overrides the floor budget
-   *  for that agent's meter and trips the breaker for it alone. */
-  agentTokenCaps?: Record<string, number>;
   autoDeliveryPausedAgents?: string[];
-  maxTurns?: number;
-  circuitBreaker?: CircuitBreakerConfig;
   /** Company knowledge (the Knowledge Graph store). Default ON. */
   knowledgeGraph?: KnowledgeGraphConfig;
   /** TV-show office themes feature flag (Settings picker + switch flow). Default OFF. */

@@ -381,8 +381,8 @@ export function classifyLogEvent(
   return null;
 }
 
-/** The breaker arm a trip reason names, for `loop-agent`; null for the
- *  owner's own caps (token limit, cost cap, token cap), which are not bugs.
+/** The breaker arm a trip reason names, for `loop-agent`; null for any
+ *  other reason.
  *  The reason words are breaker.ts's (plainBreakerReason reads the same). */
 export function breakerArm(reason: unknown): 'repeat' | 'error-storm' | 'velocity' | 'no-progress' | null {
   if (typeof reason !== 'string') return null;
@@ -394,11 +394,11 @@ export function breakerArm(reason: unknown): 'repeat' | 'error-storm' | 'velocit
 }
 
 /** The `loop-agent` detail for one breaker decision, or null: a steer is
- *  only a nudge, and the owner's own caps are not bugs. */
+ *  only a nudge. */
 export function loopAgentDetail(action: string, reason: unknown): string | null {
   const arm = breakerArm(reason);
-  if (!arm || (action !== 'constrain' && action !== 'stop')) return null;
-  return `${arm}:${action === 'stop' ? 'stopped' : 'constrained'}`;
+  if (!arm || action !== 'constrain') return null;
+  return `${arm}:constrained`;
 }
 
 /* ── Context ──────────────────────────────────────────────────────────────── */
@@ -541,8 +541,8 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
   // The component the screen crashed in (componentFromStack).
   'screen-crash': { component: (v) => COMPONENT_RE.test(v) },
   'loop-agent': {
-    // The limit the arm tripped at, and where it came from: `invalid` is a
-    // value Settings kept that the breaker cannot use (0 or below).
+    // The limit the arm tripped at. `limitSet` and `hardStop` came from the
+    // breaker's settings, gone since 2026-12-21: older versions still send them.
     limit: whole(10_000_000),
     limitSet: oneOf('default', 'custom', 'invalid'),
     // What reached the limit: repeats, errors, tokens a minute or quiet beats.
@@ -619,9 +619,7 @@ export function syscallOf(err: unknown): string | null {
  *  Times are epoch ms, 0 when it never happened. */
 export interface BreakerFacts {
   limit: number;
-  limitSet: 'default' | 'custom' | 'invalid';
   hits: number;
-  hardStop: boolean;
   lastDistinctToolAt: number;
   /** The tool a repeat names, as the breaker saw it. */
   tool?: string;
@@ -639,9 +637,7 @@ export function loopAgentContext(arm: string, f: BreakerFacts, now: number): Rec
   const since = (t: number) => agoBucket(t > 0 ? now - t : -1);
   const out: Record<string, string> = {
     limit: String(Math.max(0, Math.round(f.limit))),
-    limitSet: f.limitSet,
     hits: String(Math.max(0, Math.round(f.hits))),
-    hardStop: f.hardStop ? 'on' : 'off',
     sinceTool: since(f.lastDistinctToolAt)
   };
   if (arm === 'repeat') out.tool = toolClass(f.tool);

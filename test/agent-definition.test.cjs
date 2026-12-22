@@ -169,18 +169,16 @@ test('optional fields are normalized when valid and refused when not', () => {
   assert.equal(ok.ok, true, ok.errors.join('; '));
   assert.equal(ok.definition.character, 'pam', 'sprite ids are trimmed and lowercased');
   assert.equal(ok.definition.modelTier, 'fast');
-  assert.equal(ok.definition.tokenCap, 1000);
+  assert.equal('tokenCap' in ok.definition, false, 'an older pack may carry one; it is ignored');
   assert.equal(ok.definition.firstAction, 'Sorts the morning mail');
 
   const plain = validateAgentDefinition(base()).definition;
-  for (const k of ['character', 'modelTier', 'tokenCap', 'firstAction']) {
+  for (const k of ['character', 'modelTier', 'firstAction']) {
     assert.equal(k in plain, false, `absent ${k} must not be written as an empty key`);
   }
 
   for (const [over, re] of [
     [{ modelTier: 'smartest' }, /modelTier/],
-    [{ tokenCap: 0 }, /tokenCap/],
-    [{ tokenCap: 1.5 }, /tokenCap/],
     [{ id: '../etc' }, /"id" contains disallowed characters/],
     [{ does: 'Sort new mail' }, /"does" must be an array/],
     [{ wontDo: ['x'.repeat(201)] }, /wontDo\[0\].*exceeds 200/]

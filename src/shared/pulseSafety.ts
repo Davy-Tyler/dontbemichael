@@ -13,8 +13,8 @@
  *  not counted. `impostor` is a hook frame with no secret or another member's
  *  secret; a frame with an old secret is a process left from an earlier start
  *  shutting down, so it is refused but not counted (2026-10-15: Research's
- *  status line sent 20 such frames at each restart). `turn-cap` is the call
- *  past Max turns per run (turnCap.ts), which also stops the run. */
+ *  status line sent 20 such frames at each restart). `turn-cap` was the
+ *  call past Max turns per run, a setting until 2026-12-21; kept for past days. */
 export type RefusalGate =
   | 'paused' | 'connector' | 'quickbooks' | 'github' | 'mail' | 'sandbox' | 'internet'
   | 'office-files' | 'folder' | 'impostor' | 'turn-cap';

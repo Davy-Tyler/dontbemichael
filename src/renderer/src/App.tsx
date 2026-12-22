@@ -697,7 +697,6 @@ export function App() {
         <AddAgentModal
           onClose={closeAddAgentReview}
           config={config}
-          onConfigChange={setConfig}
         />
       )}
 

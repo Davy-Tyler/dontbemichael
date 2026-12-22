@@ -11,6 +11,10 @@ Asked by: obertscloud on #782. They run their own fork with Antigravity and say 
 but on 2026-12-10 they reported Google credits burned within hours with three members on
 Gemini. They have not opened a pull request, so we build it.
 
+
+Note (2026-12-21): token limits and Max turns per run were removed for every engine
+([remove-breaker-settings.md](remove-breaker-settings.md)); the turn cap and token cap lines below are history.
+
 ## Problem
 
 Owners with a Google AI plan (Google One AI Pro or Ultra) want their team to run on it

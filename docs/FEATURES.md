@@ -467,9 +467,8 @@ moving, and brings you only the decisions that need you.
 - Team members and Michael can run on Google's Antigravity CLI instead of Claude Code. Every office
   wall still applies: each member stays in its own folder, Antigravity keeps its shell walled in, a
   step the app cannot check is refused, and your own Antigravity settings are never changed. Mail
-  works there too; other connectors need Claude. Its token limit is greyed (Antigravity reports no
-  token counts), Pulse shows Google plan, and the turn limit holds. Offered on Mac, Linux and
-  Windows 11 24H2 or later, where Antigravity can wall its shell; greyed with the reason elsewhere.
+  works there too; other connectors need Claude. Antigravity reports no token counts, and Pulse
+  shows Google plan. Offered on Mac, Linux and Windows 11 24H2 or later, where Antigravity can wall its shell; greyed with the reason elsewhere.
 - If your settings file was damaged, setup says that is why it starts again and where a copy of
   the file was kept.
 - When Michael or a card sends you somewhere in Settings, the words are a button that opens Settings right there, on
@@ -508,6 +507,12 @@ moving, and brings you only the decisions that need you.
   asking. An office that had it on Ask first moves to this when its members next start. The setup
   step it was on is now called Reliability, with one plain line per option and the rest behind the
   info icon.
+- Settings, Agents loses Circuit breaker and Advanced (Max turns per run), and each team member
+  loses its token limit and usage bar in Michael's panel; the token count stays. Limits and token
+  budgets an office had set no longer apply, and a shared hire's token cap is ignored.
+- The guard behind the circuit breaker is always on now, at its default limits. It tells a team
+  member that repeats itself, keeps failing or stops getting anywhere, then Michael, and never ends
+  one. An office that had switched it off, or chose Stop at once, moves to this.
 
 ### 0.7.0 (2026-12-21)
 - Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member

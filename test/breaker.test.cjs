@@ -37,13 +37,7 @@ function test(name, fn) {
   catch (e) { failures++; console.error(`FAIL  ${name}\n      ${e.message}`); }
 }
 
-/** A breaker with fixed config (no caps, hardStop off). */
-function makeBreaker(over = {}) {
-  return new CircuitBreaker(() => ({
-    enabled: true, hardStop: false, repeatedToolLimit: 8, errorStormLimit: 5,
-    tokenVelocityPerMin: 60000, ...over
-  }));
-}
+function makeBreaker() { return new CircuitBreaker(); }
 
 /** Cumulative sample helper. */
 function sample(agentId, ts, output, input = 1000) {
@@ -245,47 +239,6 @@ test('recordCompactEnd without a compaction in flight is a no-op', () => {
   beat(b, 'a', sample('a', T0 + BEAT, 500), false, T0 + BEAT);
   const d = beat(b, 'a', sample('a', T0 + 2 * BEAT, 1000), false, T0 + 2 * BEAT);
   assert.equal(d.state.level, 'steering', `reason: ${d.state.reason}`); // still trips normally
-});
-
-// ── #189: the per-agent cap measures work, not cached context ───────────────
-// Cached input is re-billed on every request, so the all-kinds total grows with
-// the request count against a fixed context, not with what the agent does. The
-// measured incidents: two agents crossed a 4M cap 4–6 minutes into a session
-// with 98.6% / 99.2% of the counted figure being cacheRead.
-
-test('per-agent cap does not trip on cached context (the #189 incident shape)', () => {
-  const b = makeBreaker({ agentTokenCaps: { a: 4_000_000 } });
-  // Agent A at its crossing row: 56,884 tokens of work under 4,102,505 of cache reads.
-  const s = { ...sample('a', T0, 50_000, 6_884), cacheRead: 4_102_505 };
-  const d = beat(b, 'a', s, true, T0);
-  assert.equal(d.state.level, 'healthy', `reason: ${d.state.reason}`);
-});
-
-test('per-agent cap still trips on work tokens, and the reason names the metric', () => {
-  const b = makeBreaker({ agentTokenCaps: { a: 4_000_000 } });
-  const s = { ...sample('a', T0, 1_500_000, 2_000_000), cacheCreation: 600_000, cacheRead: 9_000_000 };
-  const d = beat(b, 'a', s, true, T0);
-  assert.equal(d.state.level, 'steering', `reason: ${d.state.reason}`);
-  const work = (4_100_000).toLocaleString(), cap = (4_000_000).toLocaleString(), total = (13_100_000).toLocaleString();
-  assert.ok(d.state.reason.startsWith(`token limit: ${work} work tokens over the agent cap of ${cap}`), d.state.reason);
-  assert.ok(d.state.reason.includes(`${total} total`), d.state.reason); // the display figure is still reported
-});
-
-test('cache writes count toward the agent cap; cache reads do not', () => {
-  const reads = { ...sample('a', T0, 400, 500), cacheRead: 200 };      // 900 work, 1,100 total
-  const writes = { ...sample('a', T0, 400, 500), cacheCreation: 200 }; // 1,100 work
-  const b1 = makeBreaker({ agentTokenCaps: { a: 1_000 } });
-  assert.equal(beat(b1, 'a', reads, true, T0).state.level, 'healthy');
-  const b2 = makeBreaker({ agentTokenCaps: { a: 1_000 } });
-  assert.equal(beat(b2, 'a', writes, true, T0).state.level, 'steering');
-});
-
-test('the floor-wide token budget still counts all kinds (only the per-agent arm changed)', () => {
-  const b = makeBreaker({ costCapTokens: 4_000_000 });
-  const s = { ...sample('a', T0, 50_000, 6_884), cacheRead: 4_102_505 };
-  const d = beat(b, 'a', s, true, T0);
-  assert.equal(d.state.level, 'steering', `reason: ${d.state.reason}`);
-  assert.ok(d.state.reason.startsWith('token cap: floor total'), d.state.reason);
 });
 
 // ── fix 2: recent distinct tool activity counts as progress ─────────────────
@@ -525,36 +478,30 @@ test('a healthy beat de-escalates one level', () => {
   assert.equal(d.state.level, 'healthy');
 });
 
-// ── a limit of 0 typed in Settings ──────────────────────────────────────────
+// ── no settings (owner, 2026-12-21) ─────────────────────────────────────────
 
-test('a limit of 0 never trips an idle member, even with hard stop on', () => {
-  // Settings takes 0 in "Same step repeated", "Errors in a row" and "Usage per
-  // minute". It used to trip every member on the next beat (`0 >= 0`), hold
-  // each one the beat after, and stop them all with hard stop on.
-  const b = makeBreaker({ hardStop: true, repeatedToolLimit: 0, errorStormLimit: 0, tokenVelocityPerMin: 0 });
-  for (let i = 0; i < 4; i++) {
-    const now = T0 + i * BEAT;
-    for (const id of ['pam', 'jim']) {
-      const d = beat(b, id, sample(id, now, i * 10), true, now);
-      assert.equal(d.state.level, 'healthy', `${id} beat ${i}: ${d.state.reason}`);
-      assert.equal(d.action, 'none');
-    }
+test('a member that keeps looping is held at constrained, never ended', () => {
+  // Value: protects=the guard never ends a member, whatever an older version saved ("Stop at once"); fails_when=the ladder climbs past constrained or a beat acts again on a held member; why_new=the hard stop setting is gone; seam=none
+  const b = makeBreaker();
+  for (let i = 0; i < 8; i++) b.recordToolUse('a', 'Bash', { cmd: 'same' });
+  const seen = [];
+  for (let i = 0; i < 6; i++) {
+    const d = beat(b, 'a', null, true, T0 + i * BEAT);
+    seen.push(`${d.state.level}:${d.action}`);
   }
+  assert.deepEqual(seen, ['steering:steer', 'constrained:constrain', 'constrained:none', 'constrained:none', 'constrained:none', 'constrained:none']);
 });
 
-test('a limit of 0 falls back to the default, so a real loop still trips', () => {
-  const b = makeBreaker({ repeatedToolLimit: 0, errorStormLimit: 0 });
-  for (let i = 0; i < 7; i++) b.recordToolUse('a', 'Bash', { cmd: 'same' });
-  assert.equal(beat(b, 'a', null, true, T0).state.level, 'healthy', 'under the default of 8');
-  b.recordToolUse('a', 'Bash', { cmd: 'same' });
-  assert.match(beat(b, 'a', null, true, T0 + BEAT).state.reason, /looping: 8/);
-  for (let i = 0; i < 5; i++) b.recordError('b');
-  assert.match(beat(b, 'b', null, true, T0).state.reason, /error storm: 5/);
+test('the app starts the guard with no settings, so a saved Off or limit is ignored', () => {
+  // Value: protects=an office that had switched the guard off or set its own limits gets it back at the defaults; fails_when=the breaker reads the saved config again; why_new=the settings are gone but old values stay in config.json; seam=source pin, index.ts needs Electron
+  const index = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  assert.match(index, /const breaker = new CircuitBreaker\(\);/);
+  assert.equal(CircuitBreaker.length, 0, 'it takes no config');
 });
 
-test('a trip hands the report what the breaker knew: limit, its source, the error run', () => {
-  // Value: protects=an error storm report tells a 0 in Settings from a run that never cleared from a real storm (issue 661); fails_when=diagnosis loses the limit's source, the statuses or the run's times, or a distinct tool call leaves an old run behind; why_new=issue 661; seam=none
-  const b = makeBreaker({ errorStormLimit: 0, repeatedToolLimit: undefined });
+test('a trip hands the report what the breaker knew: the limit and the error run', () => {
+  // Value: protects=an error storm report tells a run that never cleared from a real storm (issue 661); fails_when=diagnosis loses the limit, the statuses or the run's times, or a distinct tool call leaves an old run behind; why_new=issue 661; seam=none
+  const b = makeBreaker();
   b.recordToolUse('a', 'Bash', { cmd: 'ls' }, T0);
   b.recordApiSuccess('a', 'compact', T0 + 1_000);
   b.recordError('a', 'repl_main_thread', 529, T0 + 10_000);
@@ -563,11 +510,10 @@ test('a trip hands the report what the breaker knew: limit, its source, the erro
   b.recordApiSuccess('a', 'compact', T0 + 40_000); // a side call got through; the run goes on
   const d = b.diagnosis('a', 'error-storm');
   assert.deepEqual(
-    { limit: d.limit, limitSet: d.limitSet, hits: d.hits, codes: d.errorCodes, start: d.errorRunStartedAt, last: d.lastErrorAt, ok: d.lastApiSuccessAt, tool: d.lastDistinctToolAt },
-    { limit: 5, limitSet: 'invalid', hits: 8, codes: [500, 500, 500, 500, 500], start: T0 + 10_000, last: T0 + 30_005, ok: T0 + 40_000, tool: T0 }
+    { limit: d.limit, hits: d.hits, codes: d.errorCodes, start: d.errorRunStartedAt, last: d.lastErrorAt, ok: d.lastApiSuccessAt, tool: d.lastDistinctToolAt },
+    { limit: 5, hits: 8, codes: [500, 500, 500, 500, 500], start: T0 + 10_000, last: T0 + 30_005, ok: T0 + 40_000, tool: T0 }
   );
-  assert.equal(b.diagnosis('a', 'repeat').limitSet, 'default', 'an empty field is the default');
-  assert.equal(makeBreaker().diagnosis('a', 'repeat').limitSet, 'custom', 'a usable value the owner set');
+  assert.equal(b.diagnosis('a', 'repeat').limit, 8);
   b.recordToolUse('a', 'Read', { file: 'x' }, T0 + 50_000);
   const after = b.diagnosis('a', 'error-storm');
   assert.deepEqual([after.hits, after.errorCodes, after.errorRunStartedAt], [0, [], 0], 'a distinct tool call ends the run and its details');

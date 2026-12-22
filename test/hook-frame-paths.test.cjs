@@ -159,7 +159,7 @@ test('a long paste still starts the turn the app knows about', unix, async (t) =
 test('a big save still ends at the app, and keys in the loop check as it would whole', unix, async (t) => {
   // Value: protects=a Write over the frame limit still feeds the breaker, the wake watchdog and the end of a stuck episode, and a loop of big rewrites of one file still reads as a loop; fails_when=the hook program sends the whole input after the call and the app drops the frame, or trims it so two files share a key or one file keys differently than whole; why_new=found in review (reproduced: no PostToolUse for a 300 KB Write); seam=a stand in breaker, keyed with the real one
   const { home, hive, seen, uses, shim } = await listening(t);
-  const key = (input) => new CircuitBreaker(() => ({})).toolKey('Write', input);
+  const key = (input) => new CircuitBreaker().toolKey('Write', input);
   const body = 'x'.repeat(300_000);
   const report = { file_path: path.join(home, 'report.md'), content: body };
   const notes = { file_path: path.join(home, 'notes.md'), content: body };

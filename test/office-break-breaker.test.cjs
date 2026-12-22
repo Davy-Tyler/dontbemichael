@@ -43,14 +43,14 @@ function apiError(agentId, status, error) {
 /** The office as main runs it: telemetry feeds the breaker through the same
  *  rule index.ts uses, and a stopped turn clears that member's count. Kelly
  *  runs on another engine. */
-async function office(t, hardStop = false) {
+async function office(t) {
   const telemetry = new TelemetryCollector({ host: '127.0.0.1', port: 0 });
   await telemetry.start();
   t.after(() => telemetry.stop());
   const clock = { t: Date.UTC(2026, 9, 21, 14, 0, 0) };
   const store = { s: null, load() { return this.s; }, save(s) { this.s = s; } };
   const stop = new OfficeBreak(store, () => clock.t);
-  const breaker = new CircuitBreaker(() => ({ hardStop }));
+  const breaker = new CircuitBreaker();
   const onClaudePlan = (id) => id !== 'kelly';
   telemetry.onApiError((id) => { if (countsTowardErrorStorm(stop.view(), onClaudePlan(id))) breaker.recordError(id); });
   const error = async (id, n = 1) => {
@@ -69,8 +69,8 @@ async function office(t, hardStop = false) {
 }
 
 test('a stop with checks every 15 minutes never makes an error storm', async (t) => {
-  // Value: protects=a member with work waiting is not held back, or with stop at once closed, because the account can't answer; fails_when=refused turns during a stop or a check count toward the storm, or the retries of the turn that hit the stop do; why_new=the design said the breaker ignores the stop's errors and nothing did; seam=the real collector, breaker and office break, wired as index.ts wires them
-  const o = await office(t, true);
+  // Value: protects=a member with work waiting is not held back because the account can't answer; fails_when=refused turns during a stop or a check count toward the storm, or the retries of the turn that hit the stop do; why_new=the design said the breaker ignores the stop's errors and nothing did; seam=the real collector, breaker and office break, wired as index.ts wires them
+  const o = await office(t);
   // 2:00 pm: Pam's turn fails after the engine retried it, then the stop starts.
   await o.error('pam', 6);
   o.refused('pam');

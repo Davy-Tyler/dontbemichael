@@ -59,7 +59,7 @@ export interface AgentUsageSample {
  *  the shared type so both lanes import one shape. */
 export interface BreakerState {
   agentId: string;
-  level: 'healthy' | 'steering' | 'constrained' | 'stopped';
+  level: 'healthy' | 'steering' | 'constrained';
   reason: string;
   ts: number;
 }

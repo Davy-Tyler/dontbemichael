@@ -50,19 +50,18 @@ test('Agents & Models has no API keys panel: no kept engine reads one', () => {
   assert.equal(fs.existsSync(path.resolve(__dirname, '../src/renderer/src/components/AiEnginesSettings.tsx')), false);
   const modal = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/components/SettingsModal.tsx'), 'utf8');
   assert.doesNotMatch(modal, /AiEnginesSettings|showByokSettings/);
-  assert.match(modal, /settings\.agentsModels\.maxTurns/, 'Max turns stays (owner, 2026-09-25)');
 });
 
 test('Agents & Models and Autonomy & Budgets are one Agents tab (owner, 2026-10-01)', () => {
   const modal = fs.readFileSync(path.resolve(__dirname, '..', 'src/renderer/src/components/SettingsModal.tsx'), 'utf8');
   assert.match(modal, /const VISIBLE_SECTIONS: Section\[\] = \['General', 'Company profile', 'Prerequisites', 'Agents', 'Connections', 'Research & privacy', 'Memory & Knowledge'\];/);
   assert.doesNotMatch(modal, /'Autonomy & Budgets'|'Agents & Models'/);
-  // One tab, in this order: the model, the circuit breaker, then max turns. The
-  // Autonomy switch is gone (owner, 2026-12-21).
+  // One tab: how the team signs in, the model and the plan. The Autonomy switch,
+  // the circuit breaker's settings and Max turns are gone (owner, 2026-12-21).
   const tab = modal.slice(modal.indexOf("{activeSection === 'Agents' && ("), modal.indexOf("{/* MEMORY & KNOWLEDGE */}"));
   const at = (k) => { const i = tab.indexOf(k); assert.ok(i > 0, k); return i; };
-  assert.ok(at("t('settings.agentsModels.defaultModel')") < at("t('settings.autonomy.breaker')"));
-  assert.ok(at("t('settings.autonomy.breaker')") < at("t('settings.agentsModels.maxTurns')"));
+  assert.ok(at("t('settings.agentsModels.defaultModel')") < at("t('settings.agentsModels.planPrice')"));
+  assert.doesNotMatch(modal, /circuitBreaker|maxTurns|costCap|settings\.autonomy\./);
   for (const loc of ['en']) {
     const nav = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', `src/renderer/src/i18n/locales/${loc}.json`), 'utf8')).settings.nav;
     assert.ok(nav.agents, `${loc}: Agents label`);

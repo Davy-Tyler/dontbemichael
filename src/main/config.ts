@@ -15,7 +15,6 @@ import {
   providerPreset,
   type AgentProvider
 } from '../shared/agentProvider';
-import { MAX_AGENT_TOKEN_CAP } from '../shared/tokenCaps';
 import { expandTilde, normalizeHiveHome } from './fs';
 import { isHeldRename, RENAME_RETRY_MS, sleepSync, writeFileAtomic } from './atomicFile';
 import type { IntegrationRecord } from '../shared/integrations';
@@ -214,26 +213,6 @@ export function heartbeatMessage(body: string | undefined, digest: string): stri
   return own && own !== HEARTBEAT_MISSION.body.trim() ? `${own}\n\n${digest}` : digest;
 }
 
-/** Circuit-breaker thresholds (Lane A #6.6b). The breaker runs inside the
- *  heartbeat beat, so it only ticks when the heartbeat is enabled. Trip
- *  conditions are behavioral by default; `costCapUsd` is the only $-based one and
- *  is unset by default (a hardcoded dollar default would be arbitrary). Defaults
- *  are deliberately conservative and steer-first — `hardStop` is OFF unless the
- *  user opts in, so the breaker never auto-kills a healthy long-runner. */
-export interface CircuitBreakerConfig {
-  /** Master switch for breaker evaluation within the beat. Default true. */
-  enabled?: boolean;
-  /** Allow the top of the ladder (kill PTY + archive). Default false = the
-   *  breaker may steer/constrain but never hard-stops until the user opts in. */
-  hardStop?: boolean;
-  /** Consecutive identical tool calls (same name+input) before tripping. */
-  repeatedToolLimit?: number;
-  /** Consecutive api_error / retry events before tripping. */
-  errorStormLimit?: number;
-  /** Output-token velocity (tokens/min, diffed across beats) before tripping. */
-  tokenVelocityPerMin?: number;
-}
-
 /** Company knowledge (the Knowledge Graph store + agent access tool).
  *  The owner adds their own documents, sheets, PDFs and images; agents search
  *  them on demand via the `kg` CLI and MemPalace. Always on since 2026-10-19
@@ -405,37 +384,14 @@ export interface HarnessConfig {
   /** One-time guard for the built-in heartbeat mission (mirrors opsStandupSeeded
    *  so a user who deletes the heartbeat doesn't get it re-added every boot). */
   heartbeatSeeded?: boolean;
-  /** DEPRECATED (v0.3.4): config-file only, no UI anywhere. Hard dollar ceiling
-   *  across all active agents. Still enforced if present so legacy configs keep
-   *  their guard, but the token cap (costCapTokens) is the real budget —
-   *  scheduled for removal next release. */
-  costCapUsd?: number;
-  /** Hard TOKEN ceiling (total tokens across all active agents) before the
-   *  breaker trips. The user-facing budget — set in Settings. Opt-in like the
-   *  $-cap; total = input + output + cacheRead + cacheCreation, summed across the
-   *  floor (the biggest token spender is blamed). */
-  costCapTokens?: number;
-  /** Per-agent token ceiling, keyed by agent id. When an agent's own WORK tokens
-   *  (input + output + cacheCreation — cacheRead excluded, see breaker.ts #189)
-   *  exceed its cap the breaker trips that agent alone (independent of the floor
-   *  budget, which sums all kinds). Set from each agent's card in the Command
-   *  Center. */
-  agentTokenCaps?: Record<string, number>;
   /** Agent ids whose automatic inbox/queue delivery is paused. Pending messages
    *  stay durable until the operator explicitly resumes delivery. */
   autoDeliveryPausedAgents?: string[];
-  /** Tool calls an agent may make per run (since its last prompt) when set;
-   *  unset = no cap. Counted by the hook server (turnCap.ts), because Claude
-   *  Code's `--max-turns` works in print mode only. A coarse runaway guard
-   *  independent of the breaker. */
-  maxTurns?: number;
   /** Registered integrations (Phase 2) — labeled REST endpoints workers reach through
    *  the loopback secret broker. METADATA ONLY: each record carries a `secretRef`
    *  handle, never the secret value (secrets live encrypted in a separate file via
    *  Electron safeStorage — see src/main/integrations.ts). Default []. */
   integrations?: IntegrationRecord[];
-  /** Circuit-breaker thresholds (Lane A #6.6b). Unset = conservative defaults. */
-  circuitBreaker?: CircuitBreakerConfig;
   /** Company knowledge (the Knowledge Graph store). Default ON. */
   knowledgeGraph?: KnowledgeGraphConfig;
   /** Fire native desktop notifications on agent lifecycle events (idle finish / waiting for input). */
@@ -852,34 +808,6 @@ function routedToOffice(current: HarnessConfig, merged: HarnessConfig, patch: Pa
   }
   out.offices = officesWith(out, id, home, business) as Record<string, OfficeEntry>;
   return out;
-}
-
-/** Set or clear one agent's token ceiling against the latest config on disk.
- *
- * Renderer config objects are snapshots. Replacing `agentTokenCaps` from one of
- * those snapshots loses caps written since the snapshot was read (most visibly
- * while reviewing a batch of imported hires). Keep the read-modify-write in the
- * synchronous main process so each call merges with the result of the previous
- * one before returning the updated config to the renderer. */
-export function setAgentTokenCap(agentId: unknown, tokenCap: unknown): HarnessConfig {
-  if (typeof agentId !== 'string' || agentId.trim().length === 0) {
-    throw new Error('invalid agent token cap');
-  }
-  if (
-    tokenCap !== undefined
-    && (
-      typeof tokenCap !== 'number'
-      || !Number.isInteger(tokenCap)
-      || tokenCap <= 0
-      || tokenCap > MAX_AGENT_TOKEN_CAP
-    )
-  ) throw new Error('invalid agent token cap');
-
-  const current = readConfig();
-  const agentTokenCaps = { ...(current.agentTokenCaps ?? {}) };
-  if (tokenCap === undefined) delete agentTokenCaps[agentId];
-  else agentTokenCaps[agentId] = tokenCap;
-  return writeConfig({ agentTokenCaps });
 }
 
 /** Wipe the persisted config back to first-run defaults so the app boots into

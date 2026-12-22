@@ -9,14 +9,14 @@ import type { HarnessConfig } from './config';
 import { isOfficeId } from '../shared/officeRecord';
 
 /** What belongs to a business: who it is, its team, mail and connectors, its
- *  Claude account, schedules, Research, knowledge, owner messages, integrations
- *  and budget (plan, T3). */
+ *  Claude account, schedules, Research, knowledge, owner messages and
+ *  integrations (plan, T3). */
 export const BUSINESS_KEYS = [
   // who the business is
   'businessType', 'businessName', 'businessCity', 'companyProfile', 'businessFolder', 'officeFolder', 'registeredRepos',
   // setup and team
   'onboardingComplete', 'businessTeam', 'businessTeamStarted', 'businessTeamRetry', 'instructionsRewritten',
-  'firstTasksRemoved', 'firstDay', 'workStyleUpdatesDecided', 'agentCapabilities', 'agentTokenCaps', 'autoDeliveryPausedAgents',
+  'firstTasksRemoved', 'firstDay', 'workStyleUpdatesDecided', 'agentCapabilities', 'autoDeliveryPausedAgents',
   // mail and connectors
   'mailboxes', 'whatsapp', 'google', 'quickbooksClaude', 'connectorsOn', 'connectorsSeen', 'connectorsMigrated', 'claudeConnectors', 'mcpDefaults',
   // its Claude account
@@ -30,8 +30,8 @@ export const BUSINESS_KEYS = [
   'knowledgeGraph', 'knowledgeOnSeeded', 'knowledgeOnNoticeSeen', 'embeddingModel',
   // owner messages
   'ownerAnswerKeys', 'ownerDockKeys',
-  // integrations and budget
-  'integrations', 'costCapTokens', 'costCapUsd',
+  // integrations
+  'integrations',
   // the one time notice after the move (D11)
   'setupNoticePending'
 ] as const satisfies readonly (keyof HarnessConfig)[];
@@ -39,7 +39,7 @@ export const BUSINESS_KEYS = [
 /** How the app itself behaves, the same for every business. The engine and
  *  model choices stay here until a login per office lands (plan, T4). */
 export const INSTALL_KEYS = [
-  'harnessHome', 'recentHives', 'offices', 'officesMigrated', 'audience', 'maxTurns', 'circuitBreaker', 'notifications',
+  'harnessHome', 'recentHives', 'offices', 'officesMigrated', 'audience', 'notifications',
   'strongKeepalive', 'autoUpdate', 'terminalTheme', 'tvShowOffices',
   'godProvider', 'godModel', 'defaultModel', 'defaultCommand', 'providerDefaultModels'
 ] as const satisfies readonly (keyof HarnessConfig)[];

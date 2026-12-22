@@ -601,8 +601,8 @@ export function useHive(config: HarnessConfig | null): void {
     const last = ptyLastOutput.current[ptyId];
     return typeof last === 'number' && last > 0 ? now - last : null;
   };
-  // #5C/#7C.4 — latest circuit-breaker level per agent. When 'constrained'/
-  // 'stopped' the avatar is pinned to 'looping' and hook events must NOT flip it
+  // #5C/#7C.4 — latest circuit-breaker level per agent. When 'constrained'
+  // the avatar is pinned to 'looping' and hook events must NOT flip it
   // back to 'working' (the flicker the spec calls out); only a genuine Stop clears it.
   const breakerLevel = useRef<Record<string, string>>({});
   // Whether each agent was idle when its compaction began. Claude compacts an
@@ -775,10 +775,10 @@ export function useHive(config: HarnessConfig | null): void {
       // A member is in once their engine has started, not after their first
       // work: one with nothing to do would read as still coming (owner, 2026-10-30).
       if (engineStarted(e.event, e.source) && self.action === ACTION_CLOCKING_IN) updateAgent(e.agentId, { action: '' });
-      // Breaker precedence (#5C): a constrained/stopped agent stays 'looping'
+      // Breaker precedence (#5C): a constrained agent stays 'looping'
       // regardless of in-flight tool/prompt/compact events.
       const blevel = breakerLevel.current[e.agentId];
-      const breakerArmed = blevel === 'constrained' || blevel === 'stopped';
+      const breakerArmed = blevel === 'constrained';
       // Hook events are the authoritative status source for real agents (the
       // pty-stream parser only refines the on-floor action/station).
       if (e.event === 'PreCompact') {
@@ -860,7 +860,7 @@ export function useHive(config: HarnessConfig | null): void {
       breakerLevel.current[s.agentId] = s.level;
       const { updateAgent, agents } = useStore.getState();
       if (!agents.some((a) => a.id === s.agentId)) return;
-      if (s.level === 'constrained' || s.level === 'stopped') {
+      if (s.level === 'constrained') {
         updateAgent(s.agentId, { status: 'looping', action: s.reason || 'breaker armed', carrying: undefined });
       }
       // 'healthy'/'steering' clear the pin; the next hook event refreshes status.
@@ -974,9 +974,9 @@ export function useHive(config: HarnessConfig | null): void {
       const { agents, updateAgent } = useStore.getState();
       for (const a of agents) {
         if (!a.ptyId || a.status !== 'working') continue;
-        // Never fight the breaker pin (a constrained/stopped agent stays 'looping').
+        // Never fight the breaker pin (a constrained agent stays 'looping').
         const bl = breakerLevel.current[a.id];
-        if (bl === 'constrained' || bl === 'stopped') continue;
+        if (bl === 'constrained') continue;
         const last = lastOut[a.ptyId];
         if (typeof last === 'number' && last > 0 && now - last > QUIESCE_IDLE_MS) {
           updateAgent(a.id, { status: 'idle', action: 'idle', carrying: undefined });

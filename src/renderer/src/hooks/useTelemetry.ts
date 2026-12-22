@@ -37,7 +37,7 @@ export interface ToolSpan {
 
 export interface BreakerState {
   agentId: string;
-  level: 'healthy' | 'steering' | 'constrained' | 'stopped';
+  level: 'healthy' | 'steering' | 'constrained';
   reason: string;
   ts: number;
 }

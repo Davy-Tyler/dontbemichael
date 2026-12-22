@@ -74,7 +74,7 @@ test('an api_request log reports a success, and an api_error does not', async (t
 test('a turn that logs several api_errors and then succeeds leaves an idle agent healthy', async (t) => {
   const { telemetry, endpoint } = await started(t);
   const token = telemetry.tokenFor('agent-1');
-  const breaker = new CircuitBreaker(() => ({ enabled: true, hardStop: true, errorStormLimit: 5 }));
+  const breaker = new CircuitBreaker();
   // The same wiring as src/main/index.ts.
   telemetry.onApiError((id, source) => breaker.recordError(id, source));
   telemetry.onApiSuccess((id, source) => breaker.recordApiSuccess(id, source));
@@ -100,7 +100,7 @@ test('a side call that gets through between main loop errors does not hold the s
   // the main request gives up. The storm must still trip.
   const { telemetry, endpoint } = await started(t);
   const token = telemetry.tokenFor('agent-1');
-  const breaker = new CircuitBreaker(() => ({ enabled: true, hardStop: true, errorStormLimit: 5 }));
+  const breaker = new CircuitBreaker();
   telemetry.onApiError((id, source) => breaker.recordError(id, source));
   telemetry.onApiSuccess((id, source) => breaker.recordApiSuccess(id, source));
   for (let turn = 1; turn <= 5; turn++) {

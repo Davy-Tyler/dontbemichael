@@ -83,7 +83,7 @@ src/
     transcript.ts            reads ~/.claude/projects/ JSONL transcripts for real token/cost telemetry
     telemetry.ts             live OTel collector + usage/cost feed for observability
     usage.ts / pricing.ts    UsageProvider seam + per-model cost attribution
-    breaker.ts / control.ts  cost/runaway circuit breaker (steer/constrain/stop) + HITL gate / steer / stop
+    breaker.ts / control.ts  always on runaway guard (steer/constrain, no settings) + HITL gate / steer / stop
     memoryTidy.ts            the background tidy up of each agent's memory index: a cheap Haiku call turns the notes in
                              memory/inbox.md into itemised changes, applied by shared/memoryIndex.ts (HIVE.md section 7)
     ownerNotes.ts            the owner's own notes for members' memory (Ask me answers, email decisions, words to Michael

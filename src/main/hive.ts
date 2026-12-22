@@ -2516,7 +2516,7 @@ export class HiveManager {
         memoryLine
       ].filter(Boolean).join('\n');
     }
-    const guardrailsLine = 'Guardrails: a circuit breaker watches the floor: a "Circuit breaker: steer/constrain" message means you are looping or overspending, so STOP repeating, summarize what you tried, and follow it. Be token-frugal (a floor-wide or per-agent token budget can pause you). The shared plan has two parts: board.md (freeform; god is the sole scribe) and tasks.json (structured kanban: todo, doing, waiting, blocked, done).' + (meta.isGod ? ' You alone write tasks.json; team members file what they need in the triage folder of the hive, which you work oldest first.' : ' Only god writes tasks.json: never change a card yourself, file what your work needs as one new file in the triage folder of the hive, and tell god what changed.');
+    const guardrailsLine = 'Guardrails: a circuit breaker watches the floor: a "Circuit breaker: steer/constrain" message means you look stuck, so STOP repeating, summarize what you tried, and follow it. Be token-frugal. The shared plan has two parts: board.md (freeform; god is the sole scribe) and tasks.json (structured kanban: todo, doing, waiting, blocked, done).' + (meta.isGod ? ' You alone write tasks.json; team members file what they need in the triage folder of the hive, which you work oldest first.' : ' Only god writes tasks.json: never change a card yourself, file what your work needs as one new file in the triage folder of the hive, and tell god what changed.');
     return [
       `You are "${meta.name}" (${meta.id}), an autonomous agent in a collaborating hive of AI agents.`,
       `Your private workspace is ${dir}. The shared hive is ${root}. Full protocol: ${inRoot('PROTOCOL.md')}.`,
@@ -7223,13 +7223,12 @@ background (what led to the question and why it matters) in the card's
 \`"description"\`, so the owner can read it under See full context. ${CARD_DESCRIPTION_LAYOUT} Do NOT park human questions in other files of your own (no \`HumanQuestion.md\`): a team member's filing in \`triage/\` is the only other place one waits,
 and never sit idle waiting for a reply — move on to other work and pick the answer up when it arrives.
 
-## Guardrails: circuit breaker & token budgets
+## Guardrails: circuit breaker
 A circuit breaker watches every agent for runaway behavior (looping on the same tool, error storms,
-overspending). It escalates gently: \`steer\` → \`constrain\` → \`stop\`. If a \`Circuit breaker: steer\`
+using tokens with no progress). It escalates gently: \`steer\` → \`constrain\`. If a \`Circuit breaker: steer\`
 or \`Circuit breaker: constrain\` message lands in your inbox, you ARE the problem it caught — stop
 repeating, summarize what you've tried, and do exactly what the message says (constrain = go read-only
-and get god's sign-off before more tool calls). Be **token-frugal**: the floor has a token budget and
-each agent can have its own token limit; crossing it trips the breaker. Prefer references over pasted
+and get god's sign-off before more tool calls). Be **token-frugal**: prefer references over pasted
 content, and \`/compact\` your own session when context gets heavy.
 
 ## Fleet monitoring (orchestrator)

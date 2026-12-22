@@ -233,15 +233,6 @@ export interface KnowledgeGraphConfig {
   rootPath?: string;
 }
 
-/** Circuit-breaker thresholds (Lane A #6.6b). Mirrors src/main/config.ts. */
-export interface CircuitBreakerConfig {
-  enabled?: boolean;
-  hardStop?: boolean;
-  repeatedToolLimit?: number;
-  errorStormLimit?: number;
-  tokenVelocityPerMin?: number;
-}
-
 export interface HarnessConfig {
   onboardingComplete: boolean;
   /** Onboarding audience ('technical' | 'non-technical'). No longer asked during
@@ -323,12 +314,7 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** @deprecated Ignored since 2026-10-02: updates are always checked. */
   autoUpdate?: boolean;
-  costCapUsd?: number;
-  costCapTokens?: number;
-  agentTokenCaps?: Record<string, number>;
   autoDeliveryPausedAgents?: string[];
-  maxTurns?: number;
-  circuitBreaker?: CircuitBreakerConfig;
   /** Company knowledge (the Knowledge Graph store). Default ON. */
   knowledgeGraph?: KnowledgeGraphConfig;
   /** Terminal theme, mirrored into each agent's per-session Claude settings. */
@@ -466,7 +452,7 @@ export interface AgentControlSnapshot {
 /** Circuit-breaker state (Lane A #6 → this lane's avatars/meter). */
 export interface BreakerState {
   agentId: string;
-  level: 'healthy' | 'steering' | 'constrained' | 'stopped';
+  level: 'healthy' | 'steering' | 'constrained';
   reason: string;
   ts: number;
 }
@@ -716,9 +702,6 @@ const api = {
     ipcRenderer.invoke('config:damagedCopy'),
   updateConfig: (patch: Partial<HarnessConfig>): Promise<HarnessConfig> =>
     ipcRenderer.invoke('config:update', patch),
-  /** Set or clear one per-agent token ceiling against main's latest config. */
-  setAgentTokenCap: (agentId: string, tokenCap?: number): Promise<HarnessConfig> =>
-    ipcRenderer.invoke('config:setAgentTokenCap', agentId, tokenCap),
   ensureHarnessHome: (path: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('config:ensureHome', path),
   /** Change the harness home folder. 'move' copies the existing hive + palace

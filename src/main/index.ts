@@ -43,7 +43,7 @@ import { decodeCaseLogo, drawCaseSvg } from './caseLogoImage';
 import { RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_WORK_STYLE } from '../shared/research';
 import { initAutoUpdater, abortPendingRestart } from './updater';
 import {
-  readConfig, readStoredConfig, officeDataPath, businessDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, setAgentTokenCap, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
+  readConfig, readStoredConfig, officeDataPath, businessDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
   modelForRole, OPS_STANDUP_MISSION, OPS_STANDUP_BUILT_IN_BODIES, OPS_STANDUP_FOCUS, OPS_STANDUP_BUILT_IN_FOCUSES, HEARTBEAT_MISSION, heartbeatMessage, FOUNDATIONS_CHECK_MISSION, FOUNDATIONS_CHECK_BUILT_IN_FOCUSES, FOUNDATIONS_CHECK_FOCUS, type HarnessConfig, type ScheduledMission
 } from './config';
 import { terminalLaunches } from './terminalAtFolder';
@@ -195,7 +195,6 @@ import { SilentWatch, type WatchMember } from './silentWatch';
 import { mailFor, noticeForOpened, transcriptSince, waitingOnClaude, TRANSCRIPT_TAIL_BYTES, type SilentEpisode } from '../shared/silentEngine';
 import {
   argsWithAutoModeFlag,
-  argsWithTurnCap,
   bridgeOf,
   claudeProgram,
   engineProgram,
@@ -578,13 +577,9 @@ const telemetry = new TelemetryCollector({
 // untouched; telemetry has a transcript fallback built in, so it works before any
 // live OTel arrives.
 const usageProvider: UsageProvider = telemetry;
-// Circuit breaker (Lane A #6.6b) — the REAL policy (replaces Lane C's interim
-// glue). POLICY only; the heartbeat beat feeds it signals (via usageProvider) +
-// enforces its decisions. Config read live so a settings change applies next beat.
-const breaker = new CircuitBreaker(() => {
-  const c = readConfig();
-  return { ...(c.circuitBreaker ?? {}), costCapUsd: c.costCapUsd, costCapTokens: c.costCapTokens, agentTokenCaps: c.agentTokenCaps };
-});
+// Circuit breaker: POLICY only; the beat below feeds it signals (via usageProvider)
+// and sends what it decides. Always on, at fixed limits (owner, 2026-12-21).
+const breaker = new CircuitBreaker();
 // Always-on beats (decoupled from the optional heartbeat): the live fleet snapshot
 // Michael reads + the breaker beat, so guardrails + monitoring work even when the
 // heartbeat mission is disabled (it ships off).
@@ -3279,7 +3274,7 @@ ipcMain.handle('office:addCredit', () => { void shell.openExternal(ANTHROPIC_BIL
  *  it to the durable cost ledger (the SOLE durable cost store), tick the breaker,
  *  emit each BreakerState on control:breakerState (Seam 2), and enforce any
  *  escalation. God is in the LEDGER (cost visibility) but NOT the breaker inputs
- *  (the heartbeat manages god; we never auto-steer/kill the orchestrator). */
+ *  (the heartbeat manages god; we never steer the orchestrator). */
 function runBreakerBeat(progressWindowMs: number): void {
   if (!hive.enabled()) return;
   const reg = hive.registry();
@@ -3346,28 +3341,20 @@ function runBreakerBeat(progressWindowMs: number): void {
     if (d.action === 'none') continue;
     const name = reg.agents[d.state.agentId]?.name ?? d.state.agentId;
     const reason = d.state.reason;
-    // A member stuck in a loop is a failure report; a spending or token cap is
-    // the owner's setting and is not (docs/designs/auto-report-failures.md).
+    // A member stuck in a loop is a failure report (docs/designs/auto-report-failures.md).
     const loop = loopAgentDetail(d.action, reason);
     const arm = breakerArm(reason);
     // What the breaker knew, as closed fields, so the report tells one cause
-    // from another (issue 661): the limit and where it came from, the error run.
+    // from another (issue 661): the limit, what reached it, the error run.
     if (loop && arm) {
       failures.reportFailure('loop-agent', undefined, {
         detail: loop, agentId: d.state.agentId, context: loopAgentContext(arm, breaker.diagnosis(d.state.agentId, arm), now)
       });
     }
-    if (d.action === 'steer' || d.action === 'constrain') {
-      // The member hears it; on a constrain Michael does too (breakerMessages).
-      // No toast: a constrain is a soft pause Michael handles (only Michael
-      // notifies, docs/designs/michael-only-notifications.md).
-      for (const m of breakerMessages(d, name, reg.godId ?? 'god')) hive.send(m, 'breaker');
-    } else if (d.action === 'stop') {
-      const ptyId = ptyForAgent(d.state.agentId);
-      if (ptyId) { try { ptyManager.kill(ptyId); } catch { /* already gone */ } teardownPty(ptyId); }
-      // A stop halts that agent's work, so the owner hears it, from Michael.
-      ownerToast(michaelName(), `I stopped ${name}: ${reason}`);
-    }
+    // The member hears it; on a constrain Michael does too (breakerMessages).
+    // No toast: a constrain is a soft pause Michael handles (only Michael
+    // notifies, docs/designs/michael-only-notifications.md).
+    for (const m of breakerMessages(d, name, reg.godId ?? 'god')) hive.send(m, 'breaker');
   }
 }
 
@@ -4573,11 +4560,6 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         .trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
       if (label) args.push('--remote-control-session-name-prefix', label);
     }
-    // Max turns per run is counted by the hook server (turnCap.ts), because
-    // Claude Code honours --max-turns in print mode only. The flag is still
-    // passed: it costs nothing, and a --max-turns already in the command (the
-    // owner's, or one a shared hire brought in) can only lower it, never raise it.
-    args.splice(0, args.length, ...argsWithTurnCap(args, cfg.maxTurns));
     // Resume: an explicit session id (Add Agent "resume session" field, #2) wins,
     // else this agent's last recorded session (#1 restore-on-restart / #6.6a).
     // Seed the transcript into the target cwd's Claude project dir first — Claude
@@ -5050,9 +5032,6 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
   }
   return next;
 });
-ipcMain.handle('config:setAgentTokenCap', (_evt, agentId: unknown, tokenCap: unknown) =>
-  setAgentTokenCap(agentId, tokenCap)
-);
 ipcMain.handle('config:ensureHome', (_evt, path: unknown) => {
   if (typeof path !== 'string' || path.length === 0) return { ok: false, error: 'invalid path' };
   return ensureHarnessHome(path);
