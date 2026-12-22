@@ -188,3 +188,10 @@ export function offeredAtVersion(model: CatalogModel, appVersion: string): boole
   if (model.maxAppVersion && isNewer(appVersion, model.maxAppVersion)) return false;
   return true;
 }
+
+/** Whether any of these lists offers the model in this app version. Asked of the
+ *  saved online list AND the one the app ships with: right after an update the
+ *  saved one can be older than the app and miss its newest models. */
+export function listsModel(provider: string, id: string, appVersion: string, lists: ReadonlyArray<ModelCatalog | null>): boolean {
+  return lists.some((c) => (c?.providers[provider] ?? []).some((m) => m.id === id && offeredAtVersion(m, appVersion)));
+}

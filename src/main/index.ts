@@ -94,7 +94,7 @@ import { PulseHealth } from '../shared/pulseHealth';
 import { PulseService } from './pulse';
 import { knownPrice } from './pricing';
 import bakedModelCatalog from '../shared/modelCatalog.json';
-import { offeredAtVersion, parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
+import { listsModel, offeredAtVersion, parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
 import type { NewModelContext } from '../shared/newModels';
 import { tokenizeCommand } from '../shared/commandLine';
 import { isPeriod } from '../shared/teamPerformance';
@@ -1143,16 +1143,18 @@ function pulseBackfillOnce(office: string): void {
     .catch((e) => console.error('[pulse] backfill:', e))
     .finally(() => { if (pulseBackfilling === office) pulseBackfilling = null; });
 }
+/** The online model list as last saved, or null. */
+function savedModelCatalog(): ModelCatalog | null {
+  try {
+    const cached = JSON.parse(readFileSync(MODEL_CATALOG_CACHE(), 'utf8')) as { catalog?: unknown };
+    return parseModelCatalog(cached?.catalog);
+  } catch { return null; }
+}
 /** The model ladder: the remote catalog when cached and valid, else the baked
  *  one. Only models this app version offers, as the pickers do, so advice never
  *  names one an owner can't pick. */
 function pulseLadder(): Array<{ provider: string; id: string; label: string; tier?: 'top' | 'middle' | 'small' }> {
-  let cat: ModelCatalog = bakedModelCatalog as ModelCatalog;
-  try {
-    const cached = JSON.parse(readFileSync(MODEL_CATALOG_CACHE(), 'utf8')) as { catalog?: unknown };
-    const parsed = parseModelCatalog(cached?.catalog);
-    if (parsed) cat = parsed;
-  } catch { /* the baked catalog */ }
+  const cat = savedModelCatalog() ?? (bakedModelCatalog as ModelCatalog);
   return Object.entries(cat.providers).flatMap(([provider, rows]) => rows.filter((r) => r.id && offeredAtVersion(r, app.getVersion())).map((r) => ({ provider, id: r.id!, label: r.label, ...(r.tier ? { tier: r.tier } : {}) })));
 }
 /** Each member's provider and model, from the roster the renderer saves. */
@@ -6650,7 +6652,10 @@ ipcMain.handle('models:context', async (): Promise<NewModelContext> => {
 /** The one short test before anyone moves to a model (modelTest.ts). Only a
  *  Claude model on the list: the id becomes a --model value. */
 ipcMain.handle('models:test', async (_evt, model: unknown): Promise<ModelTestResult> => {
-  if (typeof model !== 'string' || !pulseLadder().some((r) => r.provider === 'claude' && r.id === model)) return 'unchecked';
+  if (typeof model !== 'string' || !listsModel('claude', model, app.getVersion(), [savedModelCatalog(), bakedModelCatalog as ModelCatalog])) {
+    try { hive.appendLog({ kind: 'model-test', model: 'not on the list', result: 'unchecked' }); } catch { /* best-effort */ }
+    return 'unchecked';
+  }
   // The standing check's folder: empty, trusted, only the app writes there.
   const cwd = officeDataPath(STANDING_CHECK_DIR);
   try { mkdirSync(cwd, { recursive: true }); ensureClaudePermissionsAccepted(cwd); } catch { /* the test says it could not run */ }
