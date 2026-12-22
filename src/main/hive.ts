@@ -96,7 +96,8 @@ import { isOwnResearchDir, ownResearchDir, readResearchFile } from './researchNo
 import { resolveGodName } from '../shared/godIdentity';
 import { OFFICE_ROLES } from '../shared/officeRoles';
 import { APP_NAME } from '../shared/appName';
-import { isPeerAssignment, rerouteToMichael, hopDropNotice, replyHops } from '../shared/handoffRule';
+import { FILE_STAYED, isPeerAssignment, rerouteToMichael, hopDropNotice, hopDropSenderNote, replyHops } from '../shared/handoffRule';
+import { hopDropContext } from '../shared/failureReport';
 import {
   legacyOwnerSentDir, legacyOwnerStatePath, pluginsDisabledForSession,
   privateOwnerSentDir, privateOwnerStatePath, privateRoot
@@ -353,7 +354,7 @@ export const CONFLICT_HOUSE_RULE = '13. When things you rely on disagree, stop b
  *  reached the owner. Every channel and every agent, Michael included. The
  *  ways a reply covers a part match PART_STATES in src/shared/replyParts.ts,
  *  which the app's check of each reply uses. */
-export const EVERY_PART_HOUSE_RULE = '14. A message can hold several unrelated parts, from anyone (the owner, Michael, a teammate, a customer) and on any channel. Handle every part: do it, hand it on, ask about it, say when it will be done, or skip it and say why. A part skipped with no reason is the failure. A reply to a person covers every part that looks for a response, in one reply: answer it; say what happens next and when (a bare "we got your message" is not enough); or say no to it and why. A part an earlier reply in the same conversation already answered needs nothing new. A part sent as a picture, voice note or file still counts; say what you did with it. The app checks replies to people outside and Michael\'s answers to the owner against what they answer, and sends one that skips a part back to its writer, naming the part: write the whole reply again covering it.';
+export const EVERY_PART_HOUSE_RULE = '14. A message can hold several unrelated parts, from anyone (the owner, Michael, a teammate, a customer) and on any channel. Handle every part: do it, hand it on, ask about it, say when it will be done, or skip it and say why. A part skipped with no reason is the failure. A reply to a person covers every part that looks for a response, in one reply: answer it; say what happens next and when (a bare "we got your message" is not enough); or say no to it and why. A part an earlier reply in the same conversation already answered needs nothing new. A question of your own in the reply is fine and is never a skipped part. A part sent as a picture, voice note or file still counts; say what you did with it. The app checks replies to people outside and Michael\'s answers to the owner against what they answer, and sends one that skips a part back to its writer, naming the part: write the whole reply again covering it.';
 
 export const OFFICE_HOUSE_RULES = `${HOUSE_RULES}\n${RESEARCH_HOUSE_RULE}\n${CHANGES_COME_BACK_HOUSE_RULE}\n${CONNECTOR_LOOKUP_HOUSE_RULE}\n${MEETING_TIMES_HOUSE_RULE}\n${CONFLICT_HOUSE_RULE}\n${EVERY_PART_HOUSE_RULE}`;
 
@@ -1669,7 +1670,7 @@ export class HiveManager {
               // agentProvider.ts). workspace-write only covers cwd, so the agent
               // folder (inbox/.done, memory.md, outbox) and the triage folder are
               // added as extra writable roots; Michael also gets the hive for the
-              // board (engineWritableDirs). Harmless outside auto mode.
+              // board (engineWritableDirs). Harmless without its sandbox.
               for (const d of this.engineWritableDirs(meta, dir, root, opts.extraWritableDirs)) preArgs.push('--add-dir', d);
             }
             else if (desc.shim === 'gemini') {
@@ -2286,7 +2287,10 @@ export class HiveManager {
         PostCompact: [entry()],
         // A turn cut off by the usage limit, no credit or a sign in that no
         // longer works stops the office (issue 124, office-stopped-account.md).
-        StopFailure: [entry(STOP_FAILURE_MATCHER)]
+        StopFailure: [entry(STOP_FAILURE_MATCHER)],
+        // "May I run this?" comes to Needs you, not the member's terminal
+        // (docs/designs/member-asks-to-run.md, owner 2026-12-21).
+        PermissionRequest: [entry('*')]
       }, cliVersion)
     };
   }
@@ -2513,7 +2517,7 @@ export class HiveManager {
         memoryLine
       ].filter(Boolean).join('\n');
     }
-    const guardrailsLine = 'Guardrails: a circuit breaker watches the floor: a "Circuit breaker: steer/constrain" message means you are looping or overspending, so STOP repeating, summarize what you tried, and follow it. Be token-frugal (a floor-wide or per-agent token budget can pause you). The shared plan has two parts: board.md (freeform; god is the sole scribe) and tasks.json (structured kanban: todo, doing, waiting, blocked, done).' + (meta.isGod ? ' You alone write tasks.json; team members file what they need in the triage folder of the hive, which you work oldest first.' : ' Only god writes tasks.json: never change a card yourself, file what your work needs as one new file in the triage folder of the hive, and tell god what changed.');
+    const guardrailsLine = 'Guardrails: a circuit breaker watches the floor: a "Circuit breaker: steer/constrain" message means you look stuck, so STOP repeating, summarize what you tried, and follow it. Be token-frugal. The shared plan has two parts: board.md (freeform; god is the sole scribe) and tasks.json (structured kanban: todo, doing, waiting, blocked, done).' + (meta.isGod ? ' You alone write tasks.json; team members file what they need in the triage folder of the hive, which you work oldest first.' : ' Only god writes tasks.json: never change a card yourself, file what your work needs as one new file in the triage folder of the hive, and tell god what changed.');
     return [
       `You are "${meta.name}" (${meta.id}), an autonomous agent in a collaborating hive of AI agents.`,
       `Your private workspace is ${dir}. The shared hive is ${root}. Full protocol: ${inRoot('PROTOCOL.md')}.`,
@@ -2622,8 +2626,10 @@ export class HiveManager {
   }
   /** Ids of clean copies the trust layer produced; only these reach Research. */
   private researchCleared = new Set<string>();
-  /** Each routed message's hop count by id, this run only (replyHops). */
-  private hopsById = new Map<string, number>();
+  /** Each routed message's hop count by id, this run only (replyHops), with who
+   *  has written or been written to in its thread and when that began, for the
+   *  loop guard's report (issue 870). */
+  private hopsById = new Map<string, { hops: number; since: number; people: string[] }>();
   /** The sender's message behind each clean copy, by the copy's id and its
    *  thread, so Research's answer lands back in the sender's thread while
    *  Research never sees the sender's thread id (ship review). */
@@ -3802,28 +3808,45 @@ export class HiveManager {
   }
 
   private routeMessage(msg: HiveMessage, upkeep?: UpkeepKind, byOwner = false): void {
+    const reg = this.registry();
+    const godId = reg.godId ?? 'god';
+    const before = msg.hops > 0 && msg.in_reply_to ? this.hopsById.get(msg.in_reply_to) : undefined;
+    const to = this.recipientId(msg.to, reg, godId);
+    const thread = {
+      hops: msg.hops,
+      since: before?.since ?? Date.now(),
+      people: [...new Set([...(before?.people ?? []), msg.from, to])]
+    };
     if (msg.hops > HOP_CAP) {
       // loop guard — drop a runaway message rather than let agents ping-pong.
       // There's no human queue to fall back on; the god agent owns conflicts,
-      // so he is told rather than the drop being silent (owner, 2026-09-27).
-      this.appendLog({ kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id });
+      // so he is told rather than the drop being silent (owner, 2026-09-27),
+      // with the message's own words, and so is its sender (issue 870).
+      this.appendLog({
+        kind: 'drop', reason: 'hop-cap', from: msg.from, to: msg.to, id: msg.id,
+        context: hopDropContext({ people: thread.people, godId, act: msg.act, ms: Date.now() - thread.since })
+      });
+      if (msg.from === 'system') return;
+      const stopped = { ...msg, to };
       try {
-        const r = this.registry();
-        const god = r.godId ?? 'god';
-        if (msg.from !== 'system') {
-          this.deliver(this.normalize({ to: god, act: 'inform', ...hopDropNotice(msg, r.agents) }, 'system'), god);
-        }
+        this.deliver(this.normalize({ to: godId, act: 'inform', ...hopDropNotice(stopped, reg.agents) }, 'system'), godId);
       } catch { /* best-effort notice */ }
+      if (msg.from !== godId && reg.agents[msg.from]) {
+        try {
+          this.routeMessage(this.normalize({
+            to: msg.from, act: 'inform', in_reply_to: msg.id, conversation: msg.conversation,
+            ...hopDropSenderNote(stopped, reg.agents, resolveGodName(reg.agents[godId]?.name))
+          }, 'system'));
+        } catch { /* best-effort notice */ }
+      }
       return;
     }
     this.hopsById.delete(msg.id);
-    this.hopsById.set(msg.id, msg.hops);
+    this.hopsById.set(msg.id, thread);
     if (this.hopsById.size > HOPS_REMEMBERED) {
       const oldest = this.hopsById.keys().next().value;
       if (oldest !== undefined) this.hopsById.delete(oldest);
     }
-    const reg = this.registry();
-    const godId = reg.godId ?? 'god';
     // The hive has no separate human-approval queue — approvals are native to
     // each agent's Claude Code session (and approvable remotely). A message aimed
     // at "human" is handled by the god/orchestrator, the human's proxy here.
@@ -4315,7 +4338,7 @@ export class HiveManager {
           // the loop guard. Michael's answers to the owner are never counted.
           reg ??= this.registry();
           const toOwner = id === (reg.godId ?? 'god') && this.ownerAliases().has(String(msg.to).toLowerCase());
-          msg.hops = replyHops(msg.in_reply_to, typeof msg.in_reply_to === 'string' ? this.hopsById.get(msg.in_reply_to) : undefined, toOwner);
+          msg.hops = replyHops(msg.in_reply_to, typeof msg.in_reply_to === 'string' ? this.hopsById.get(msg.in_reply_to)?.hops : undefined, toOwner);
           // A file this pass already chose an id for (a pass that died before
           // archiving it) keeps that id and time; a new one is journaled before
           // it is delivered.
@@ -4493,7 +4516,14 @@ export class HiveManager {
           // Delivered before a pass died: only archived now. A crash between
           // the delivery and its record delivers it again under the same id,
           // so the copy in the inbox replaces itself.
-          if (!journal?.delivered) { this.carryFile(id, msg, partial); this.routeMessage(msg); record(true); }
+          if (!journal?.delivered) {
+            // The loop guard is about to stop this one: its file stays with the
+            // sender, and Michael's note says there was one (issue 870).
+            if (msg.hops <= HOP_CAP) this.carryFile(id, msg, partial);
+            else if ((partial as { file?: unknown }).file !== undefined) msg.body = `${msg.body}\n\n[${FILE_STAYED}]`;
+            this.routeMessage(msg);
+            record(true);
+          }
           // Stamped in place, then one rename archives it.
           stampSent();
           archived(join(outbox, '.sent')); // archive, don't reprocess
@@ -7220,13 +7250,12 @@ background (what led to the question and why it matters) in the card's
 \`"description"\`, so the owner can read it under See full context. ${CARD_DESCRIPTION_LAYOUT} Do NOT park human questions in other files of your own (no \`HumanQuestion.md\`): a team member's filing in \`triage/\` is the only other place one waits,
 and never sit idle waiting for a reply — move on to other work and pick the answer up when it arrives.
 
-## Guardrails: circuit breaker & token budgets
+## Guardrails: circuit breaker
 A circuit breaker watches every agent for runaway behavior (looping on the same tool, error storms,
-overspending). It escalates gently: \`steer\` → \`constrain\` → \`stop\`. If a \`Circuit breaker: steer\`
+using tokens with no progress). It escalates gently: \`steer\` → \`constrain\`. If a \`Circuit breaker: steer\`
 or \`Circuit breaker: constrain\` message lands in your inbox, you ARE the problem it caught — stop
 repeating, summarize what you've tried, and do exactly what the message says (constrain = go read-only
-and get god's sign-off before more tool calls). Be **token-frugal**: the floor has a token budget and
-each agent can have its own token limit; crossing it trips the breaker. Prefer references over pasted
+and get god's sign-off before more tool calls). Be **token-frugal**: prefer references over pasted
 content, and \`/compact\` your own session when context gets heavy.
 
 ## Fleet monitoring (orchestrator)

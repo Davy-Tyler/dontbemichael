@@ -43,7 +43,7 @@ import { decodeCaseLogo, drawCaseSvg } from './caseLogoImage';
 import { RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_WORK_STYLE } from '../shared/research';
 import { initAutoUpdater, abortPendingRestart } from './updater';
 import {
-  readConfig, readStoredConfig, officeDataPath, businessDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, setAgentTokenCap, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
+  readConfig, readStoredConfig, officeDataPath, businessDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
   modelForRole, OPS_STANDUP_MISSION, OPS_STANDUP_BUILT_IN_BODIES, OPS_STANDUP_FOCUS, OPS_STANDUP_BUILT_IN_FOCUSES, HEARTBEAT_MISSION, heartbeatMessage, FOUNDATIONS_CHECK_MISSION, FOUNDATIONS_CHECK_BUILT_IN_FOCUSES, FOUNDATIONS_CHECK_FOCUS, type HarnessConfig, type ScheduledMission
 } from './config';
 import { terminalLaunches } from './terminalAtFolder';
@@ -94,7 +94,9 @@ import { PulseHealth } from '../shared/pulseHealth';
 import { PulseService } from './pulse';
 import { knownPrice } from './pricing';
 import bakedModelCatalog from '../shared/modelCatalog.json';
-import { parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
+import { listsModel, offeredAtVersion, parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
+import type { NewModelContext } from '../shared/newModels';
+import { tokenizeCommand } from '../shared/commandLine';
 import { isPeriod } from '../shared/teamPerformance';
 import { makeResearchGoal } from './researchGoal';
 import { ownResearchDir } from './researchNotes';
@@ -109,6 +111,7 @@ import { TelemetryCollector } from './telemetry';
 import { CostLedgerTotals } from './costLifetime';
 import { RUN_COMPARE_MODEL, RUN_COMPARE_TIMEOUT_MS, RunCompare } from './runCompare';
 import { runHiddenModel } from './hiddenModel';
+import { testModel, type ModelTestResult } from './modelTest';
 import { CASE_DRAFT_TIMEOUT_MS, CaseStudyService, caseInput, savePaths } from './caseStudy';
 import { readSiteLogo } from './siteLogo';
 import type { CaseFont } from '../shared/caseStudy';
@@ -160,6 +163,9 @@ import { terminalOverflowEvent } from '../shared/terminalOverflow';
 import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, mailboxNeedsAttention, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
 import { levelFor } from '../shared/agentDefinition';
 import { claudeBinFor, readClaudeMcpList } from './claudeMcpList';
+import { MemberAskStore } from './memberAsks';
+import { plainWordsCheck } from './memberAskWords';
+import { toolKind } from '../shared/stuckCause';
 import { GIT_MCP_SERVER, GOOGLE_MCP_SERVER, INTEGRATIONS_MCP_SERVER, WHATSAPP_MCP_SERVER, connectorCarryOver, emailCalendarAllowed, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey, renamedKeys, spawnConnectorPlan, usableConnectors, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { quickbooksAccessToSave } from '../shared/quickbooks';
 import { cleanGitHubCapability, githubAccess, isGitHubConnectorUrl, normalizeRepo, reposFromListing } from '../shared/github';
@@ -192,8 +198,9 @@ import { SilentWatch, type WatchMember } from './silentWatch';
 import { mailFor, noticeForOpened, transcriptSince, waitingOnClaude, TRANSCRIPT_TAIL_BYTES, type SilentEpisode } from '../shared/silentEngine';
 import {
   argsWithAutoModeFlag,
-  argsWithTurnCap,
   bridgeOf,
+  claudeProgram,
+  engineProgram,
   inferAgentProvider,
   isClaudeProvider,
   nonInteractiveEnvForProvider,
@@ -206,7 +213,8 @@ import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeIns
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
-import { exitCause, exitLine, missingCommand, type StoppedMember } from '../shared/agentExit';
+import { claudeSaidSignedOut, exitCause, exitLine, exitScreen, missingCommand, type StoppedMember } from '../shared/agentExit';
+import { saidSignedOut, type ClaudeBlocked } from '../shared/engineSetup';
 import { claudeCliFlags, claudeCliVersion, lastClaudeCliVersion } from './claudeCliVersion';
 import { AUTO_FAILURE_REPORTS } from '../shared/buildFeatures';
 import { APP_NAME, APP_DATA_DIR, APP_URL_SCHEME } from '../shared/appName';
@@ -573,13 +581,9 @@ const telemetry = new TelemetryCollector({
 // untouched; telemetry has a transcript fallback built in, so it works before any
 // live OTel arrives.
 const usageProvider: UsageProvider = telemetry;
-// Circuit breaker (Lane A #6.6b) — the REAL policy (replaces Lane C's interim
-// glue). POLICY only; the heartbeat beat feeds it signals (via usageProvider) +
-// enforces its decisions. Config read live so a settings change applies next beat.
-const breaker = new CircuitBreaker(() => {
-  const c = readConfig();
-  return { ...(c.circuitBreaker ?? {}), costCapUsd: c.costCapUsd, costCapTokens: c.costCapTokens, agentTokenCaps: c.agentTokenCaps };
-});
+// Circuit breaker: POLICY only; the beat below feeds it signals (via usageProvider)
+// and sends what it decides. Always on, at fixed limits (owner, 2026-12-21).
+const breaker = new CircuitBreaker();
 // Always-on beats (decoupled from the optional heartbeat): the live fleet snapshot
 // Michael reads + the breaker beat, so guardrails + monitoring work even when the
 // heartbeat mission is disabled (it ships off).
@@ -1140,15 +1144,19 @@ function pulseBackfillOnce(office: string): void {
     .catch((e) => console.error('[pulse] backfill:', e))
     .finally(() => { if (pulseBackfilling === office) pulseBackfilling = null; });
 }
-/** The model ladder: the remote catalog when cached and valid, else the baked one. */
-function pulseLadder(): Array<{ provider: string; id: string; label: string; tier?: 'top' | 'middle' | 'small' }> {
-  let cat: ModelCatalog = bakedModelCatalog as ModelCatalog;
+/** The online model list as last saved, or null. */
+function savedModelCatalog(): ModelCatalog | null {
   try {
     const cached = JSON.parse(readFileSync(MODEL_CATALOG_CACHE(), 'utf8')) as { catalog?: unknown };
-    const parsed = parseModelCatalog(cached?.catalog);
-    if (parsed) cat = parsed;
-  } catch { /* the baked catalog */ }
-  return Object.entries(cat.providers).flatMap(([provider, rows]) => rows.filter((r) => r.id).map((r) => ({ provider, id: r.id!, label: r.label, ...(r.tier ? { tier: r.tier } : {}) })));
+    return parseModelCatalog(cached?.catalog);
+  } catch { return null; }
+}
+/** The model ladder: the remote catalog when cached and valid, else the baked
+ *  one. Only models this app version offers, as the pickers do, so advice never
+ *  names one an owner can't pick. */
+function pulseLadder(): Array<{ provider: string; id: string; label: string; tier?: 'top' | 'middle' | 'small' }> {
+  const cat = savedModelCatalog() ?? (bakedModelCatalog as ModelCatalog);
+  return Object.entries(cat.providers).flatMap(([provider, rows]) => rows.filter((r) => r.id && offeredAtVersion(r, app.getVersion())).map((r) => ({ provider, id: r.id!, label: r.label, ...(r.tier ? { tier: r.tier } : {}) })));
 }
 /** Each member's provider and model, from the roster the renderer saves. */
 function pulseModels(): Array<{ agentId: string; provider: string; model: string | null }> {
@@ -1680,6 +1688,24 @@ const githubHeld = new GitHubHeldStore({
   changed: () => { try { liveWebContents()?.send('githubHeld:updated'); } catch { /* window gone */ } }
 });
 hookServer.github = { visibility: (repo) => repoVisibility.get(repo), held: githubHeld };
+// A member's "may I run this?" on Needs you (docs/designs/member-asks-to-run.md,
+// owner 2026-12-21): the hook holds it here, the owner answers on a card.
+const memberAsks = new MemberAskStore({
+  path: officeDataPath('member-asks.json'),
+  // The owner's answer is the owner's own message; a lapse is the app's notice.
+  tell: (to, msg, fromOwner) => { if (hive.enabled()) hive.send({ to, ...msg }, fromOwner ? 'human' : 'system', undefined, fromOwner); },
+  changed: () => { try { liveWebContents()?.send('memberAsks:updated'); } catch { /* window gone */ } },
+  filed: (ask) => {
+    void askWords({ key: ask.key, tool: ask.tool, command: ask.command, says: ask.says, name: foundationsNameOf(ask.agentId) })
+      .then((w) => { if (w) memberAsks.setWords(ask.id, w.plain, w.risk); })
+      .catch(() => { /* the card keeps Claude's words */ });
+  },
+  count: (agentId, tool, outcome) => {
+    console.log(`[asks] ${outcome} ${agentId} ${toolKind(tool)}`);
+    try { hive.appendLog({ kind: 'member-asked', agentId, tool: toolKind(tool), outcome }); } catch { /* best effort */ }
+  }
+});
+hookServer.memberAsks = memberAsks;
 
 /** What the md-google tools run with. */
 function googleRequestDeps(): GoogleRequestDeps {
@@ -1757,6 +1783,7 @@ setInterval(() => {
   try { repoVisibility.refreshAll(listedRepos()); } catch (e) { console.error('[github] refresh', e); }
   try { githubHeld.sweep(); } catch (e) { console.error('[github] sweep', e); }
   try { calendarHeld.sweep(); } catch (e) { console.error('[calendar] sweep', e); }
+  try { memberAsks.sweep(); } catch (e) { console.error('[asks] sweep', e); }
 }, VISIBILITY_REFRESH_MS).unref?.();
 setTimeout(() => { try { repoVisibility.refreshAll(listedRepos()); githubHeld.sweep(); } catch { /* next tick */ } }, 15_000).unref?.();
 
@@ -1823,6 +1850,24 @@ const fileFit = fileFitCheck({
     const dir = officeDataPath(STANDING_CHECK_DIR);
     mkdirSync(dir, { recursive: true });
     try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails closed */ }
+    return dir;
+  },
+  command: () => readConfig().defaultCommand ?? 'claude',
+  modelEngine: () => {
+    const cfg = readConfig();
+    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+  },
+  env: () => memory.env(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
+});
+
+/** The plain words on a member's ask (D1): the same folder, runner and engine
+ *  as the file check above. */
+const askWords = plainWordsCheck({
+  cwd: () => {
+    const dir = officeDataPath(STANDING_CHECK_DIR);
+    mkdirSync(dir, { recursive: true });
+    try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails, the card keeps Claude's words */ }
     return dir;
   },
   command: () => readConfig().defaultCommand ?? 'claude',
@@ -2274,7 +2319,8 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
   while (recentAbnormalExits.length && now - recentAbnormalExits[0] > EXIT_OTHERS_WINDOW_MS) recentAbnormalExits.shift();
   const others = exitOthers(recentAbnormalExits.length);
   if (abnormal) recentAbnormalExits.push(now);
-  const missing = exitCause(info?.tail) === 'command-not-found' ? missingCommand(info?.tail) : null;
+  const cause = exitCause(info?.tail);
+  const missing = cause === 'command-not-found' ? missingCommand(info?.tail) : null;
   let closing: string = 'no';
   try { closing = closingTime.isActive() ? 'closing-time' : allowQuit || pendingSwitch ? 'quitting' : 'no'; } catch { /* before closing time exists */ }
   return {
@@ -2284,7 +2330,12 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
     build: app.isPackaged ? 'packaged' : 'dev',
     // Issue 836: how Claude was started, and for a missing command which one.
     ...(info?.launch ? { launch: info.launch as string } : {}),
-    ...(missing ? { missing: missing as string } : {})
+    // Issue 866: which engine's program ended, which the member's engine cannot say.
+    ...(info?.command ? { program: engineProgram(info.command) as string } : {}),
+    ...(missing ? { missing: missing as string } : {}),
+    // Issue 869: what the app believed about the sign in when Claude said it is
+    // signed out, how the team signs in, and whether Claude's screen was open.
+    ...(cause === 'signed-out' ? { ...signInFacts(), screen: exitScreen(info?.tail) as string } : {})
   };
 }
 
@@ -2295,6 +2346,8 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     // The next sign in read starts after this, never joining an older one.
     claudeAuth.invalidate();
     const changed = (): void => {
+      // A sign in that finished settles what Claude said before it (#869).
+      if (id === ENGINE_SIGNIN_PTY && exitCode === 0) settleSaidSignedOut();
       try { liveWebContents()?.send('engineSetup:changed', { id, exitCode: exitCode ?? null }); } catch { /* window gone */ }
     };
     // A sign in started on an API key office: the team moves to the account
@@ -2345,6 +2398,14 @@ ptyManager.setExitHandler((id, exitCode, info) => {
           line: exitLine(info?.tail), cause: exitCause(info?.tail), at: Date.now()
         });
         publishStopped();
+      }
+      // Claude quit saying it is signed out (#869): read the sign in again, ask
+      // the owner on Needs you whatever that says, and start this member once
+      // they signed in. Only its own words count, on a member that runs Claude.
+      if (abnormal && onClaudePlan(dyingAgent) && claudeSaidSignedOut(info?.tail)) {
+        claudeAuth.invalidate();
+        claudeBlocked.set(id, { god: isMichael, said: true });
+        noticeEngineSetup(id);
       }
     }
   } catch (e) { console.error('[pty] stopped member:', e); }
@@ -3235,7 +3296,7 @@ ipcMain.handle('office:addCredit', () => { void shell.openExternal(ANTHROPIC_BIL
  *  it to the durable cost ledger (the SOLE durable cost store), tick the breaker,
  *  emit each BreakerState on control:breakerState (Seam 2), and enforce any
  *  escalation. God is in the LEDGER (cost visibility) but NOT the breaker inputs
- *  (the heartbeat manages god; we never auto-steer/kill the orchestrator). */
+ *  (the heartbeat manages god; we never steer the orchestrator). */
 function runBreakerBeat(progressWindowMs: number): void {
   if (!hive.enabled()) return;
   const reg = hive.registry();
@@ -3302,28 +3363,20 @@ function runBreakerBeat(progressWindowMs: number): void {
     if (d.action === 'none') continue;
     const name = reg.agents[d.state.agentId]?.name ?? d.state.agentId;
     const reason = d.state.reason;
-    // A member stuck in a loop is a failure report; a spending or token cap is
-    // the owner's setting and is not (docs/designs/auto-report-failures.md).
+    // A member stuck in a loop is a failure report (docs/designs/auto-report-failures.md).
     const loop = loopAgentDetail(d.action, reason);
     const arm = breakerArm(reason);
     // What the breaker knew, as closed fields, so the report tells one cause
-    // from another (issue 661): the limit and where it came from, the error run.
+    // from another (issue 661): the limit, what reached it, the error run.
     if (loop && arm) {
       failures.reportFailure('loop-agent', undefined, {
         detail: loop, agentId: d.state.agentId, context: loopAgentContext(arm, breaker.diagnosis(d.state.agentId, arm), now)
       });
     }
-    if (d.action === 'steer' || d.action === 'constrain') {
-      // The member hears it; on a constrain Michael does too (breakerMessages).
-      // No toast: a constrain is a soft pause Michael handles (only Michael
-      // notifies, docs/designs/michael-only-notifications.md).
-      for (const m of breakerMessages(d, name, reg.godId ?? 'god')) hive.send(m, 'breaker');
-    } else if (d.action === 'stop') {
-      const ptyId = ptyForAgent(d.state.agentId);
-      if (ptyId) { try { ptyManager.kill(ptyId); } catch { /* already gone */ } teardownPty(ptyId); }
-      // A stop halts that agent's work, so the owner hears it, from Michael.
-      ownerToast(michaelName(), `I stopped ${name}: ${reason}`);
-    }
+    // The member hears it; on a constrain Michael does too (breakerMessages).
+    // No toast: a constrain is a soft pause Michael handles (only Michael
+    // notifies, docs/designs/michael-only-notifications.md).
+    for (const m of breakerMessages(d, name, reg.godId ?? 'god')) hive.send(m, 'breaker');
   }
 }
 
@@ -4091,6 +4144,20 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   const claudeProvider = isClaudeProvider(provider);
   opts.provider = provider;
   if (opts.hive) opts.hive = { ...opts.hive, provider };
+  // A Claude member whose command names another engine's program (issue 866:
+  // built from an office default that was not Claude, and saved that way)
+  // starts Claude. Before the missing Claude check, so that one asks for it.
+  if (claudeProvider) {
+    const program = claudeProgram(opts.command);
+    if (program !== opts.command) {
+      console.warn(`[spawn] ${opts.hive?.id ?? opts.id}: is on Claude but its command ran ${engineProgram(opts.command)}; starting Claude`);
+      opts.command = program;
+      opts.args = []; // they are the other engine's (codex --model gpt...)
+    }
+  }
+  // Claude's never-ask flag is added below, with its other flags; another
+  // engine's here, before anything else joins its command.
+  if (opts.hive && !claudeProvider) opts.args = argsWithAutoModeFlag(opts.args ?? [], provider);
   // Antigravity runs only where its shell sandbox does (owner, 2026-12-18, D4):
   // without it agy runs every command unsandboxed and says nothing.
   if (provider === 'antigravity') {
@@ -4144,6 +4211,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     const signedOutStart = !claudeMissing && claudeProvider && (readConfig().claudeAuth === 'apiKey'
       ? !integrations.hasSecret(providerKeyRef('anthropic'))
       : claudeAuth.last()?.signedIn === false);
+    // The card about this terminal (#869) goes as soon as it starts again.
+    if (claudeBlocked.get(opts.id)?.said) noticeEngineSetup(opts.id);
     if (signedOutStart) claudeBlocked.set(opts.id, { god: !!opts.hive?.isGod });
     else if (!claudeMissing) claudeBlocked.delete(opts.id);
     if (claudeMissing) {
@@ -4461,17 +4530,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   if (opts.hive && claudeProvider) {
     const cfg = readConfig();
     // Permission posture (D9): only a GUI hire (Add Agent) builds its command
-    // through buildSpawnCommand, which bakes autoMode's bypass flag into the
+    // through buildSpawnCommand, which bakes the bypass flag into the
     // command STRING before this function ever sees it. A spawn that skips that
     // step would reach here with neither the flag nor any equivalent.
     // argsWithAutoModeFlag is idempotent (a GUI spawn's args already has
-    // the flag, so this is a no-op for it) and is the SAME check spawnAgentCore
-    // already applies for the other engines through their auto flags. One
-    // global toggle, one posture, every spawn path.
+    // the flag, so this is a no-op for it) and is the SAME check made
+    // above for the other engines. One posture, every spawn path.
     // Confirmed live: a worker spawned without this flag deadlocked — a
     // cross-session message to it came back "held for the recipient user's
     // approval" with no surface for anyone to ever grant that approval.
-    const args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode, provider);
+    const args = argsWithAutoModeFlag(opts.args ?? [], provider);
     // Model precedence: an explicit per-agent --model (from the renderer) wins;
     // else the user's global defaultModel; else the role-based default tier. The
     // GOD is special-cased: it has its own engine config (godProvider/godModel), so
@@ -4482,7 +4550,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         : cfg.defaultModel ?? modelForRole(opts.hive, cfg);
       if (m) args.push('--model', m);
     }
-    // A model newer than the installed Claude Code (Opus 5.5 needs 2.1.280+)
+    // A model newer than the installed Claude Code (Opus 5.6 needs 2.1.354+)
     // would be rejected and the agent would never start. Swap it for the
     // newest model this CLI knows. Applies to every Claude agent, whichever
     // picker chose the model, since this is the one door all spawns use.
@@ -4517,11 +4585,6 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         .trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
       if (label) args.push('--remote-control-session-name-prefix', label);
     }
-    // Max turns per run is counted by the hook server (turnCap.ts), because
-    // Claude Code honours --max-turns in print mode only. The flag is still
-    // passed: it costs nothing, and a --max-turns already in the command (the
-    // owner's, or one a shared hire brought in) can only lower it, never raise it.
-    args.splice(0, args.length, ...argsWithTurnCap(args, cfg.maxTurns));
     // Resume: an explicit session id (Add Agent "resume session" field, #2) wins,
     // else this agent's last recorded session (#1 restore-on-restart / #6.6a).
     // Seed the transcript into the target cwd's Claude project dir first — Claude
@@ -4792,6 +4855,7 @@ ipcMain.handle('pty:kill', (_evt, id: string, opts?: unknown) => {
   const res = ptyManager.kill(id);
   teardownPty(id, { keepWorktree: restart });
   // The owner closed it: it no longer waits on Claude, so no card or restart.
+  if (claudeBlocked.get(id)?.said) noticeEngineSetup(id);
   claudeBlocked.delete(id);
   return res;
 });
@@ -4994,9 +5058,6 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
   }
   return next;
 });
-ipcMain.handle('config:setAgentTokenCap', (_evt, agentId: unknown, tokenCap: unknown) =>
-  setAgentTokenCap(agentId, tokenCap)
-);
 ipcMain.handle('config:ensureHome', (_evt, path: unknown) => {
   if (typeof path !== 'string' || path.length === 0) return { ok: false, error: 'invalid path' };
   return ensureHarnessHome(path);
@@ -5967,6 +6028,16 @@ ipcMain.handle('calendarHeld:decide', async (evt, id: unknown, decision: unknown
   try { return await calendarHeld.decide(id, decision); } catch (e) { console.error('[calendar] decide', e); return { ok: false }; }
 });
 ipcMain.handle('githubHeld:list', () => githubHeld.waiting().filter((h) => memberPresent(h.agentId)));
+ipcMain.handle('memberAsks:list', () => memberAsks.waiting().filter((a) => memberPresent(a.agentId)));
+ipcMain.handle('memberAsks:decide', (evt, id: unknown, decision: unknown, note: unknown) => {
+  if (!fromAppPage(evt) || typeof id !== 'string' || (decision !== 'once' && decision !== 'always' && decision !== 'deny')) return { ok: false };
+  try { return { ok: memberAsks.decide(id, decision, typeof note === 'string' ? note : undefined) }; } catch (e) { console.error('[asks] decide', e); return { ok: false }; }
+});
+ipcMain.handle('memberAsks:rules', (_evt, agentId: unknown) => (typeof agentId === 'string' ? memberAsks.rulesOf(agentId) : []));
+ipcMain.handle('memberAsks:removeRule', (evt, agentId: unknown, words: unknown) => {
+  if (!fromAppPage(evt) || typeof agentId !== 'string' || typeof words !== 'string') return { ok: false };
+  try { return { ok: memberAsks.removeRule(agentId, words) }; } catch (e) { console.error('[asks] remove rule', e); return { ok: false }; }
+});
 ipcMain.handle('githubHeld:decide', (_evt, id: unknown, decision: unknown, note: unknown) => {
   if (typeof id !== 'string' || (decision !== 'approve' && decision !== 'decline' && decision !== 'changes')) return { ok: false };
   try { return { ok: githubHeld.decide(id, decision, typeof note === 'string' ? note : undefined) }; } catch (e) { console.error('[github] decide', e); return { ok: false }; }
@@ -6629,6 +6700,33 @@ ipcMain.handle('hero:payload', async (_evt, force: unknown) =>
 const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
 ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
   loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }));
+/** What the new model card needs beyond the list and the team
+ *  (shared/newModels.ts): the Claude Code a member would start on, the model
+ *  new hires get, and what the owner put off. */
+ipcMain.handle('models:context', async (): Promise<NewModelContext> => {
+  const cfg = readConfig();
+  const bin = ptyManager.commandPath(tokenizeCommand(cfg.defaultCommand || 'claude')[0] ?? 'claude');
+  return {
+    ready: !!cfg.onboardingComplete,
+    cliVersion: bin ? await claudeCliVersion(bin).catch(() => null) : null,
+    ...(cfg.defaultModel && inferAgentProvider(cfg.defaultCommand) === 'claude' ? { newHires: cfg.defaultModel } : {}),
+    notNow: cfg.newModelsNotNow ?? {}
+  };
+});
+/** The one short test before anyone moves to a model (modelTest.ts). Only a
+ *  Claude model on the list: the id becomes a --model value. */
+ipcMain.handle('models:test', async (_evt, model: unknown): Promise<ModelTestResult> => {
+  if (typeof model !== 'string' || !listsModel('claude', model, app.getVersion(), [savedModelCatalog(), bakedModelCatalog as ModelCatalog])) {
+    try { hive.appendLog({ kind: 'model-test', model: 'not on the list', result: 'unchecked' }); } catch { /* best-effort */ }
+    return 'unchecked';
+  }
+  // The standing check's folder: empty, trusted, only the app writes there.
+  const cwd = officeDataPath(STANDING_CHECK_DIR);
+  try { mkdirSync(cwd, { recursive: true }); ensureClaudePermissionsAccepted(cwd); } catch { /* the test says it could not run */ }
+  const result = await testModel(model, runHiddenClaude, { cwd, command: readConfig().defaultCommand ?? 'claude', env: memory.env() });
+  try { hive.appendLog({ kind: 'model-test', model, result }); } catch { /* best-effort */ }
+  return result;
+});
 
 /** The business types onboarding offers, each with its core agents merged in.
  *  A pack that fails to load is reported rather than thrown: onboarding's first
@@ -6858,7 +6956,18 @@ function claudePathFast(): string | null {
  *  (pty id → was it Michael). Each stays until that terminal starts ready on
  *  Claude or on another engine. Once ready, exactly these restart; a member in
  *  it makes the step and the card apply even when Michael runs on another engine. */
-const claudeBlocked = new Map<string, { god: boolean }>();
+const claudeBlocked = new Map<string, ClaudeBlocked>();
+/** From here the sign in check alone decides (#869): it agreed that Claude is
+ *  signed out, or the owner signed in again or saved a new key. */
+function settleSaidSignedOut(): void {
+  for (const b of claudeBlocked.values()) delete b.said;
+}
+/** The sign in as the app last knew it, in fixed words for an exit's report. */
+function signInFacts(): Record<string, string> {
+  const key = readConfig().claudeAuth === 'apiKey';
+  const known = key ? integrations.hasSecret(providerKeyRef('anthropic')) : claudeAuth.last()?.signedIn;
+  return { signin: known === undefined ? 'unknown' : known ? 'in' : 'out', auth: key ? 'key' : 'account' };
+}
 /** Tell the step and Ask me to look again: the first notice at once, any more
  *  inside 2 s once at its end (a team restore sends one per member). */
 const noticeEngineSetup = makeNoticeCoalescer((id) => {
@@ -6903,8 +7012,10 @@ ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<Eng
     claudePath: isClaude || teamNeedsClaude ? claudePathFast() : null,
     claudeAuth: cfg.claudeAuth,
     hasKey: () => integrations.hasSecret(providerKeyRef('anthropic')),
-    authStatus: (path) => claudeAuth.read(path)
+    authStatus: (path) => claudeAuth.read(path),
+    said: saidSignedOut(claudeBlocked.values())
   });
+  if (status.applies && status.signedIn === false) settleSaidSignedOut();
   // Ready now: the terminals that could not start. Each leaves the list when it
   // actually starts on Claude (spawnAgentCore), so every reader sees the same.
   if (status.applies && !status.needed && claudeBlocked.size) return { ...status, restart: [...claudeBlocked.keys()] };
@@ -6953,6 +7064,7 @@ ipcMain.handle('engineSetup:useApiKey', async (_e, raw: unknown): Promise<{ ok: 
   const saved = integrations.setSecret(providerKeyRef('anthropic'), key);
   if (!saved.ok) return { ok: false, error: 'store' };
   writeConfig({ claudeAuth: 'apiKey' });
+  settleSaidSignedOut();
   try { liveWebContents()?.send('engineSetup:changed', { id: 'api-key', exitCode: null }); } catch { /* window gone */ }
   accountSignInFromKey = false;
   claudeAuthChanged();
@@ -7196,8 +7308,9 @@ const closingTime = new ClosingTimeController(
 closingTimeRef = closingTime;
 hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
 // A member still stuck after the app's restart is almost always the app's
-// fault (auto mode should never stop on a prompt): one report per episode,
+// fault (a member should never stop on a prompt): one report per episode,
 // fixed fields only, never what the member was doing (eng review 2026-12-16, D3).
+hookServer.onAskFailed = (agentId) => failures.reportFailure('member-ask-failed', undefined, { agentId, detail: 'store-unsaved' });
 hookServer.onStuckReport = (agentId, facts) =>
   failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}`, context: { asked: facts.asked } });
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
@@ -7950,6 +8063,8 @@ ipcMain.handle('agent:deleted', (_evt, id: unknown): { withdrawn: number; cards:
   const agentCapabilities = { ...(readConfig().agentCapabilities ?? {}) };
   delete agentCapabilities[id];
   writeConfig({ agentCapabilities });
+  // Its always allowed commands and held asks go too (member-asks-to-run.md).
+  try { memberAsks.dropMember(id); } catch (e) { console.error('[asks] drop member', e); }
   if (!hive.enabled()) return { withdrawn: 0, cards: 0 };
   try { return hive.memberDeleted(id); } catch (e) { console.error('[hive] memberDeleted failed:', e); return { withdrawn: 0, cards: 0 }; }
 });

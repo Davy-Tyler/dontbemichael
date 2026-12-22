@@ -132,7 +132,7 @@ test('Ask me holds one card, counted, until Michael can start, and Claude turnin
 test('the setup terminals are not agents: their exit only tells the step to look again', () => {
   const main = read('src/main/index.ts');
   const at = main.indexOf('ptyManager.setExitHandler((id, exitCode, info) => {');
-  const head = main.slice(at, at + 1200);
+  const head = main.slice(at, at + 1400);
   assert.match(head, /if \(isEngineSetupPty\(id\)\) \{[\s\S]*?send\('engineSetup:changed'[\s\S]*?return;/);
   assert.equal(setup.isEngineSetupPty('engine-setup-install'), true);
   assert.equal(setup.isEngineSetupPty('engine-setup-signin'), true);

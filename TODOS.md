@@ -12,7 +12,7 @@
 
 **Cons:** a model call for every incoming email, paid daily, and a new per email record of parts.
 
-**Context:** Deferred from plan: docs/designs/mixed-topic-messages.md (E3, owner answer "Defer to TODOS.md (recommended)", 2026-12-18). Trigger to revisit: the reply check's miss count (how often a draft goes back for a skipped part) shows parts are being skipped in practice. Start from the reply check's prompt and parse in this plan and `src/main/standingCheck.ts`.
+**Context:** Deferred from plan: docs/designs/mixed-topic-messages.md (E3, owner answer "Defer to TODOS.md (recommended)", 2026-12-18). Trigger to revisit: the reply check's miss count (how often a draft goes back for a skipped part) shows parts are being skipped in practice. Count from 0.7.0 on: before it, most misses were the reply's own questions counted by mistake (docs/designs/reply-check-own-questions.md). Start from the reply check's prompt and parse in this plan and `src/main/standingCheck.ts`.
 
 **Effort:** L (human) / M (CC)
 **Priority:** P3
@@ -799,7 +799,7 @@ Deferred from plan: `docs/designs/business-mode-office-packs.md` (owner chose "s
 
 **What:** A screen per agent in the order job, limits, connect.
 
-**Why:** Autonomy is one global checkbox; owners cannot give Oscar less freedom than Pam.
+**Why:** Every member acts without asking (the Autonomy switch went on 2026-12-21); owners cannot give Oscar less freedom than Pam.
 
 **Context:** Pairs with the enforcement compiler.
 

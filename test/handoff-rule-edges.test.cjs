@@ -45,7 +45,7 @@ test('a broadcast request reads as asking the whole team; a blank name falls bac
 });
 
 test('a dropped message with a long subject keeps the notice subject short', () => {
-  const n = R.hopDropNotice({ from: 'ghost', to: 'pam', subject: 'S'.repeat(400), hops: 13 }, agents);
+  const n = R.hopDropNotice({ from: 'ghost', to: 'pam', subject: 'S'.repeat(400), hops: 13, body: 'x' }, agents);
   assert.equal(n.subject.length, 200);
-  assert.match(n.body, /^A message from ghost to Pam passed between agents 13 times/);
+  assert.match(n.body, /^A message from ghost to Pam was reply number 13 in one thread/);
 });

@@ -25,7 +25,7 @@ export const SHOW_CLOSE_AGENT = false;
 
 /** "Block tools" and "stop after this step" on a team member's panel.
  *  Owners manage the team through Michael; the circuit breaker still
- *  steps in on its own when an agent loops or overspends (owner, 2026-09-25). */
+ *  steps in on its own when an agent loops or stalls (owner, 2026-09-25). */
 export const SHOW_AGENT_BRAKES = false;
 
 /** "Open a Terminal window here": the open button next to edit on each agent,

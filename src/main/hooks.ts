@@ -13,7 +13,7 @@ import { INBOX_SWEEP_REASON, sweepsInbox } from '../shared/inboxSweep';
  */
 import type { RefusalGate } from '../shared/pulseSafety';
 import { createServer, type Server } from 'node:net';
-import { existsSync, lstatSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { Notification, type WebContents } from 'electron';
@@ -101,7 +101,6 @@ export const ASK_TOOL_REFUSAL =
   "Don't ask the owner here: nobody answers your terminal. File it as one new file in the hive's triage folder (your questions as one \"ask\", what you were doing in \"description\"). Michael checks it and puts it on the owner's ASK ME board.";
 
 import { GUARDED_TOOLS, harnessWriteDecision } from './harnessGuard';
-import { TurnCap } from './turnCap';
 import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS, windowsShellWallDecision, shellTextWallDecision, AGY_SHELL_WALL, AGY_AGENTS_WALL, namesAgentsFolder, agentTmpDecision, agentTmpName, folderDecision, folderToolTarget, AGENT_TMP_DIR, isSharedTempSave, researchFolderDecision, sharedTempWriteDecision, tempFolders, researchWallDecision, memberWallDecision } from '../shared/folderAccess';
 import { REFUSAL_WEB_TOOL, REFUSAL_WEB_TOOL_OFF, RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_SANDBOX_ONLY, RESEARCH_UNCHECKED_TOOL, researchText } from '../shared/research';
 import { folderLayoutFor } from './officeFile';
@@ -111,6 +110,9 @@ import { mcpIntegrationId } from '../shared/integrations';
 import { localGitContext } from '../shared/localGit';
 import { cleanGitHubCapability, githubAccess, githubContext, githubToolName, isGitHubConnectorUrl, namesGitHub, type VisibilityNow } from '../shared/github';
 import type { GitHubHeldStore } from './githubConnector';
+import type { MemberAskStore } from './memberAsks';
+import * as nodePath from 'node:path';
+import { HELD_TEXT, NEVER_HELD_TOOLS, allowAnswer, denyAnswer, isOwnPlumbing, storeFailText } from '../shared/memberAsks';
 import { accessLine, unheldMailboxesLine, agentAccessSummary, whatsappLineDelivery, whatsappSetupLine, type WhatsAppLineDelivered } from '../shared/agentAccess';
 import { MAIL_TOOL_OPS, mailAccess } from '../shared/mailboxes';
 import { WHATSAPP_TOOL_OPS, whatsappAccess } from '../shared/whatsapp';
@@ -184,10 +186,20 @@ export type PlanSignal =
   | { kind: 'prompt'; agentId: string }
   | { kind: 'turn'; agentId: string };
 
+/** How isOwnPlumbing reads links on disk. A link to nothing yet still leads
+ *  away (a write would make its target), so it reads as the disk's root. */
+const LINKS = {
+  real: (p: string): string => {
+    try { return realpathSync.native(p); } catch { /* not there, or a link to nothing */ }
+    try { return lstatSync(p).isSymbolicLink() ? nodePath.parse(p).root : p; } catch { return p; }
+  },
+  links: (dir: string): boolean => {
+    try { return readdirSync(dir, { withFileTypes: true }).some((e) => e.isSymbolicLink()); } catch { return false; }
+  }
+};
+
 export class HookServer {
   private server: Server | null = null;
-  /** Max turns per run, counted per agent (turnCap.ts). */
-  private turnCap = new TurnCap();
   /** agentId → the live session's transcript file, learned from hook payloads.
    *  Lets the harness read per-agent telemetry (e.g. current context size)
    *  even when several agents share one cwd. */
@@ -298,6 +310,10 @@ export class HookServer {
 
   /** GitHub modes: the visibility cache and the held writes (set by the app). */
   github?: { visibility(repo: string): VisibilityNow; held: GitHubHeldStore };
+  /** A member's held asks (docs/designs/member-asks-to-run.md), set by the app. */
+  memberAsks?: MemberAskStore;
+  /** The store could not hold an ask: the app's failure report. */
+  onAskFailed?: (agentId: string) => void;
   /** Local git (docs/designs/github-local-git.md): where a member's working copies
    *  live, or null when local git is off or git is missing. */
   localGitCodeDir?: (agentId: string) => string | null;
@@ -578,6 +594,11 @@ export class HookServer {
       if (event === 'SessionStart' && this.isGod(agentId) && isClaudeTranscript(p.transcript_path)) this.godSessionTranscript = p.transcript_path;
     }
 
+    // Claude Code is about to ask "may I run this?" in the member's terminal
+    // (docs/designs/member-asks-to-run.md, owner 2026-12-21): the app answers
+    // instead, so a member never stalls on a question the owner can't see.
+    if (event === 'PermissionRequest') return this.permissionRequest(agentId, p);
+
     // Status-line payloads carry the session's EXACT context accounting —
     // current tokens AND the real window size (200k vs 1M, which nothing else
     // exposes). Forward to the renderer for the agent-card context gauge.
@@ -619,9 +640,6 @@ export class HookServer {
       return {};
     }
     if (event === 'UserPromptSubmit' && agentId && !subagent) this.plan({ kind: 'prompt', agentId });
-    // A compaction fires SessionStart (source "compact") in the middle of a run;
-    // it keeps the count, or the long runs this cap is for would never hit it.
-    if ((event === 'UserPromptSubmit' || (event === 'SessionStart' && p.source !== 'compact')) && agentId && !subagent) this.turnCap.newRun(agentId);
     if (event === 'Stop' && agentId && !subagent && !p.stop_hook_active) this.plan({ kind: 'turn', agentId });
     // Research can't move its own mail: the app files what needed no answer
     // once its turn ends (hive.fileResearchHandled).
@@ -727,28 +745,6 @@ export class HookServer {
             hookEventName: 'PreToolUse',
             permissionDecision: 'deny',
             permissionDecisionReason: d.reason ?? 'Denied by operator.'
-          }
-        };
-      }
-    }
-
-    // Max turns per run (turnCap.ts): Claude Code ignores --max-turns outside
-    // print mode, so the cap is counted here. Refuse the call AND stop the run;
-    // continue:false alone still lets this one call run first. An unreadable
-    // config skips only this cap; the gates below still refuse on their own.
-    if (event === 'PreToolUse' && agentId && !subagent) {
-      let max: number | undefined;
-      try { max = this.getConfig().maxTurns; } catch { max = undefined; }
-      const d = this.turnCap.toolCall(agentId, max);
-      if (d.stop) {
-        this.emitRefused(agentId, event, p, 'turn-cap');
-        return {
-          continue: false,
-          stopReason: d.reason,
-          hookSpecificOutput: {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'deny',
-            permissionDecisionReason: d.reason
           }
         };
       }
@@ -1344,9 +1340,7 @@ export class HookServer {
     // real prompt. Michael too (2026-11-09: his command sat ten hours and the
     // office with him, and the app never looked): restarted the same way, and
     // the owner hears if it comes back, as he can't be told about himself.
-    // With auto mode off the owner chose to answer Michael's prompts, so his
-    // are left for the owner, as before.
-    if (event === 'Notification' && agentId && isTerminalPrompt(p) && !this.onHold(agentId) && !(this.isGod(agentId) && !this.autoModeOn())) {
+    if (event === 'Notification' && agentId && isTerminalPrompt(p) && !this.onHold(agentId)) {
       this.stuckOnPrompt(agentId, (p.message ?? '').trim(), stuckCause(p));
     }
 
@@ -1378,12 +1372,45 @@ export class HookServer {
     try { this.onPlan?.(signal); } catch (e) { console.error('[office break]', e); }
   }
 
-  /** Is the owner in 1:1 with this agent (registry `onHold`)? */
-  /** Whether auto mode is on (the default); an unreadable config counts as on. */
-  private autoModeOn(): boolean {
-    try { return this.getConfig().autoMode !== false; } catch { return true; }
+  /**
+   * The answer to one PermissionRequest. No answer ({}) lets the terminal ask
+   * as before: the owner is in 1:1 with the member, the question tools, or no
+   * store yet. The app's own tools and plumbing run. Anything else runs if the owner allowed it, or
+   * is held on a Needs you card and the member told to carry on.
+   */
+  private permissionRequest(agentId: string | undefined, p: HookPayload): unknown {
+    const tool = p.tool_name ?? '';
+    const store = this.memberAsks;
+    if (!agentId || !tool || !store || NEVER_HELD_TOOLS.has(tool)) return {};
+    if (this.onHold(agentId)) return {};
+    const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : '';
+    // A cut down frame can't be matched to what the owner saw: ask as before.
+    if (!cwd || p.tool_input_trimmed) return {};
+    const input = p.tool_input;
+    if (isMcpCall(tool)) {
+      let cfg: HarnessConfig | undefined;
+      try { cfg = this.getConfig(); } catch { /* not the app's own */ }
+      if (cfg && mcpTarget(cfg, tool, input).kind === 'app') return allowAnswer();
+    }
+    // A GitHub write the owner approved, already let through by its own gate.
+    try { if (this.github?.held.isRunning(agentId, tool, input)) return allowAnswer(); } catch { /* falls to a card */ }
+    const root = this.hive.root();
+    if (root && isOwnPlumbing(tool, input, cwd, { agentDir: join(root, 'agents', agentId), triageDir: join(root, 'triage'), home: homedir(), disk: LINKS }, nodePath)) return allowAnswer();
+    try {
+      const v = store.answer(agentId, tool, input, cwd);
+      if (v.kind === 'allow') return allowAnswer();
+      return denyAnswer(HELD_TEXT);
+    } catch (e) {
+      try { this.hive.appendLog({ kind: 'member-ask-failed', agentId, reason: 'store-unsaved' }); } catch { /* best effort */ }
+      try { this.onAskFailed?.(agentId); } catch { /* the member is still refused */ }
+      console.error('[asks] store', e);
+      let michael = 'Michael';
+      try { michael = resolveGodName(this.hive.registry().agents[this.hive.registry().godId ?? 'god']?.name); } catch { /* default name */ }
+      return denyAnswer(storeFailText(michael));
+    }
   }
 
+  /** Is the owner in 1:1 with this agent (registry `onHold`)? */
   private onHold(agentId: string): boolean {
     try { return !!this.hive.registry().agents[agentId]?.onHold; } catch { return false; }
   }

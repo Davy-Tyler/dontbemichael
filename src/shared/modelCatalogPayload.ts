@@ -27,6 +27,7 @@
  * `parseModelCatalog` never throws. It returns null for "nothing usable here,
  * keep what you have", never a partially-built catalog.
  */
+import { isNewer } from './updateState';
 
 /** One row of the catalog. `minAppVersion` / `maxAppVersion` are INCLUSIVE app
  *  version bounds; null (or an absent key) means unbounded in that direction.
@@ -40,6 +41,14 @@ export interface CatalogModel {
   /** Where the model sits in its provider's line up, for Pulse's model advice
    *  (docs/designs/team-performance.md). Absent = no model advice for it. */
   tier?: ModelTier;
+  /** The older models of the same line this one follows (ids), for the new
+   *  model card (shared/newModels.ts): a member on one of them is offered this
+   *  one. Same line only, never at a higher list price
+   *  (test/model-catalog.test.cjs). Absent = never offered on the card. */
+  replaces?: string[];
+  /** The oldest Claude Code that runs this model as meant. The card waits for
+   *  it, so a model added to the online list after a release is checked too. */
+  minCli?: string;
 }
 
 export type ModelTier = 'top' | 'middle' | 'small';
@@ -64,7 +73,8 @@ const MAX = {
   key: 40,
   version: 24,
   providers: 40,
-  models: 60
+  models: 60,
+  replaces: 40
 };
 
 /** A single-line, trimmed, capped string — or null if there is nothing usable.
@@ -102,6 +112,13 @@ function parseModel(raw: unknown): CatalogModel | null {
   if (min) model.minAppVersion = min;
   if (max) model.maxAppVersion = max;
   if (typeof o.tier === 'string' && TIERS.includes(o.tier)) model.tier = o.tier as ModelTier;
+  const minCli = bound(o.minCli);
+  if (minCli) model.minCli = minCli;
+  if (id && Array.isArray(o.replaces)) {
+    // Never itself: a row that follows itself would offer a member its own model.
+    const older = o.replaces.slice(0, MAX.replaces).map((x) => str(x, MAX.id)).filter((x): x is string => !!x && x !== id);
+    if (older.length) model.replaces = [...new Set(older)];
+  }
   return model;
 }
 
@@ -158,4 +175,23 @@ export function parseModelCatalog(raw: unknown): ModelCatalog | null {
   // Object.create(null) has no prototype, which is the point above, but it also
   // is not a plain object for structuredClone across the IPC boundary.
   return { version: CATALOG_SCHEMA_VERSION, providers: { ...providers } };
+}
+
+/** Whether a catalog entry belongs in a picker on this build. Both bounds are
+ *  inclusive of the release they name. Anything unparseable — an absent bound, a
+ *  malformed one, an unknown app version — is ignored rather than hiding the
+ *  model: a picker that silently loses every model is far worse than one that
+ *  offers a model this build's CLI cannot run (the command field is editable and
+ *  the CLI reports the bad slug). */
+export function offeredAtVersion(model: CatalogModel, appVersion: string): boolean {
+  if (model.minAppVersion && isNewer(model.minAppVersion, appVersion)) return false;
+  if (model.maxAppVersion && isNewer(appVersion, model.maxAppVersion)) return false;
+  return true;
+}
+
+/** Whether any of these lists offers the model in this app version. Asked of the
+ *  saved online list AND the one the app ships with: right after an update the
+ *  saved one can be older than the app and miss its newest models. */
+export function listsModel(provider: string, id: string, appVersion: string, lists: ReadonlyArray<ModelCatalog | null>): boolean {
+  return lists.some((c) => (c?.providers[provider] ?? []).some((m) => m.id === id && offeredAtVersion(m, appVersion)));
 }

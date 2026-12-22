@@ -20,7 +20,7 @@ const {
   onboardingEngineChoices
 } = loadTs('src/renderer/src/store/config.ts');
 
-const autoConfig = { defaultCommand: 'claude', autoMode: true };
+const autoConfig = { defaultCommand: 'claude' };
 
 test('Gemini CLI has hooks, interactive seeding, resume, and current yolo mode', () => {
   assert.equal(isAgentProvider('gemini'), true);

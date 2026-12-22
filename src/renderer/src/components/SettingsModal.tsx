@@ -61,7 +61,7 @@ const fieldInputStyle: CSSProperties = {
 export { clearLocalState, restoreLocalState, snapshotLocalState } from '@/store/localState';
 
 // v0.3.4 redesign: six tabs, one topic each. 'AI Engines' folded into
-// Agents (once Agents & Models, now also autonomy and budgets); connectors, mailboxes and REST live together in Connections;
+// Agents (once Agents & Models, now also budgets); connectors, mailboxes and REST live together in Connections;
 // Danger Zone became a red row at the bottom of General.
 /* Every Settings section is a group on the shared soft panel with its name at
    the top (app-style-rollout.md AS2, AS3); the panels' gap replaces the old
@@ -172,8 +172,8 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
 
   // ─── v0.3.4 redesign: settings that were onboarding-trapped or UI-less ────
   const cfgX = config as HarnessConfig & {
-    strongKeepalive?: boolean; audience?: string; autoMode?: boolean;
-    defaultModel?: string; maxTurns?: number;
+    strongKeepalive?: boolean; audience?: string;
+    defaultModel?: string;
   };
   /**
    * ONE SAVE BUTTON.
@@ -223,18 +223,11 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
     setSimpleMode(next);
     stage({ audience: next ? 'non-technical' : 'technical' } as Partial<HarnessConfig>);
   };
-  const [autoModeOn, setAutoModeOn] = useState<boolean>(cfgX.autoMode !== false);
-  const toggleAutoMode = async () => {
-    const next = !autoModeOn;
-    setAutoModeOn(next);
-    stage({ autoMode: next } as Partial<HarnessConfig>);
-  };
   const [defaultModelSel, setDefaultModelSel] = useState<string>(cfgX.defaultModel ?? 'claude-fable-5');
   const saveDefaultModel = (id: string): void => {
     setDefaultModelSel(id);
     stage({ defaultModel: id } as Partial<HarnessConfig>);
   };
-  const [maxTurnsVal, setMaxTurnsVal] = useState<string>(cfgX.maxTurns != null ? String(cfgX.maxTurns) : '');
   // The Claude plan's price a month, for Pulse's split by share of the work.
   // Blank uses the plan found in the owner's Claude account.
   const [planPriceVal, setPlanPriceVal] = useState<string>(cfgX.planPriceMonthly != null ? String(cfgX.planPriceMonthly) : '');
@@ -243,10 +236,6 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
   const planPricePatch = (): Partial<HarnessConfig> => {
     const n = planPriceVal.trim() === '' ? undefined : Number(planPriceVal);
     return { planPriceMonthly: Number.isFinite(n as number) && (n as number) > 0 ? Math.round((n as number) * 100) / 100 : undefined } as Partial<HarnessConfig>;
-  };
-  const maxTurnsPatch = (): Partial<HarnessConfig> => {
-    const n = maxTurnsVal.trim() === '' ? undefined : Number(maxTurnsVal);
-    return { maxTurns: Number.isFinite(n as number) && (n as number) > 0 ? Math.round(n as number) : undefined } as Partial<HarnessConfig>;
   };
   // Search language + live status. Moved here from the floating "hive memory"
   // panel that sat on the office floor: nothing in it was about the floor, its
@@ -265,48 +254,13 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
     return () => { alive = false; };
   }, [activeSection]);
 
-  // --- circuit-breaker config (Lane A #6 canonical fields, widened view) ---
-  // Drives Jim's real breaker: floor-wide TOKEN budget (costCapTokens) + output-
-  // token velocity ceiling (circuitBreaker.tokenVelocityPerMin). The token cap
-  // replaced the old dollar cap as the user-facing budget.
-  type BreakerCfgView = HarnessConfig & {
-    costCapTokens?: number;
-    circuitBreaker?: { tokenVelocityPerMin?: number; enabled?: boolean; hardStop?: boolean; repeatedToolLimit?: number; errorStormLimit?: number };
-  };
-  const breakerCfg = config as BreakerCfgView;
-  const [agentBudget, setAgentBudget] = useState(breakerCfg.costCapTokens != null ? String(breakerCfg.costCapTokens) : '');
-  const [velocityCeiling, setVelocityCeiling] = useState(breakerCfg.circuitBreaker?.tokenVelocityPerMin != null ? String(breakerCfg.circuitBreaker.tokenVelocityPerMin) : '');
-  // v0.3.4: the four previously UI-less breaker fields get controls.
-  const [brkEnabled, setBrkEnabled] = useState<boolean>(breakerCfg.circuitBreaker?.enabled !== false);
-  const [brkHardStop, setBrkHardStop] = useState<boolean>(breakerCfg.circuitBreaker?.hardStop === true);
-  const [brkRepeated, setBrkRepeated] = useState(breakerCfg.circuitBreaker?.repeatedToolLimit != null ? String(breakerCfg.circuitBreaker.repeatedToolLimit) : '');
-  const [brkErrStorm, setBrkErrStorm] = useState(breakerCfg.circuitBreaker?.errorStormLimit != null ? String(breakerCfg.circuitBreaker.errorStormLimit) : '');
-  const budgetPatch = (): Partial<HarnessConfig> => {
-    const tokens = agentBudget.trim() === '' ? undefined : Number(agentBudget);
-    const vel = velocityCeiling.trim() === '' ? undefined : Number(velocityCeiling);
-    const rep = brkRepeated.trim() === '' ? undefined : Number(brkRepeated);
-    const storm = brkErrStorm.trim() === '' ? undefined : Number(brkErrStorm);
-    return {
-      costCapTokens: Number.isFinite(tokens as number) ? (tokens as number) : undefined,
-      circuitBreaker: {
-        ...(breakerCfg.circuitBreaker ?? {}),
-        enabled: brkEnabled,
-        hardStop: brkHardStop,
-        tokenVelocityPerMin: Number.isFinite(vel as number) ? (vel as number) : undefined,
-        repeatedToolLimit: Number.isFinite(rep as number) ? Math.round(rep as number) : undefined,
-        errorStormLimit: Number.isFinite(storm as number) ? Math.round(storm as number) : undefined
-      }
-    } as Partial<HarnessConfig>;
-  };
   /** The one writer. Commits what the form currently shows, in a single
    *  updateConfig, so a half-applied save is not a state the app can reach. */
   const saveAll = async (): Promise<void> => {
     setSaveBusy(true); setSaveNote('');
     try {
       const patch: Partial<HarnessConfig> = {
-        ...maxTurnsPatch(),
         ...planPricePatch(),
-        ...budgetPatch(),
         ...pending
       };
       if (companyProfileDirty) {
@@ -339,15 +293,6 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
     onClose();
   };
   closeFnRef.current = busy ? () => {} : requestClose;
-
-  const fmtBudgetTokens = (raw: string): string => {
-    const n = Number(raw);
-    if (!raw.trim() || !Number.isFinite(n) || n <= 0) return '';
-    if (n >= 1e9) return `${+(n / 1e9).toFixed(2)}B`;
-    if (n >= 1e6) return `${+(n / 1e6).toFixed(2)}M`;
-    if (n >= 1e3) return `${+(n / 1e3).toFixed(1)}K`;
-    return String(n);
-  };
 
   // ─── Knowledge Graph (enterprise multimodal context for agents) ───────────
   const [kgDocCount, setKgDocCount] = useState(0);
@@ -388,15 +333,12 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
 
   // Re-seed every editable field from the on-disk config when the modal opens.
   // App's `config` prop is loaded once and never refreshed after a save, so
-  // without this the saved budget / velocity values show blank on reopen.
+  // without this a saved value shows its old state on reopen.
   useEffect(() => {
     let alive = true;
     window.cth.getConfig().then((c) => {
       if (!alive) return;
-      const cc = c as BreakerCfgView;
-      setNotifications(cc.notifications === true);
-      setAgentBudget(cc.costCapTokens != null ? String(cc.costCapTokens) : '');
-      setVelocityCeiling(cc.circuitBreaker?.tokenVelocityPerMin != null ? String(cc.circuitBreaker.tokenVelocityPerMin) : '');
+      setNotifications(c.notifications === true);
     }).catch(() => { /* keep prop-seeded values */ });
     window.cth.kgStatus().then((s) => { if (alive) setKgDocCount(s.docCount); })
       .catch(() => { /* status unavailable */ });
@@ -869,7 +811,7 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                       something about the agent whose terminal you are reading. */}
                   {activeSection === 'Prerequisites' && <SetupPanel onDone={onClose} />}
 
-                  {/* AGENTS: the model, autonomy, and the limits that stop them. */}
+                  {/* AGENTS: the model and the limits that stop them. */}
                   {activeSection === 'Agents' && (
                     <>
                       <ClaudeSignInSettings />
@@ -928,110 +870,6 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                           </div>
                         </>
                       )}
-
-
-                      {/* Autonomy and budgets (was its own tab until 2026-10-01). */}
-                      <div style={group}>
-                        <h3 style={groupName}>
-                          {t('settings.autonomy.autonomy')}
-                        </h3>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                          <span style={{ ...fieldLabel, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            {autoModeOn ? t('settings.autonomy.autoOn') : t('settings.autonomy.autoOff')}
-                            <InfoTip text={t('settings.autonomy.autoDesc')} />
-                          </span>
-                          <PixelButton variant={autoModeOn ? 'primary' : 'secondary'} size="sm" onClick={toggleAutoMode}>
-                            {autoModeOn ? t('settings.autonomy.autonomous') : t('settings.autonomy.askFirst')}
-                          </PixelButton>
-                        </div>
-                      </div>
-
-                      {/* Circuit breaker — the FULL unit (v0.3.4: all fields have UI) */}
-                      <div style={group}>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                            <h3 style={{ ...groupName, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                              {t('settings.autonomy.breaker')}
-                              <InfoTip text={t('settings.autonomy.breakerDesc')} />
-                            </h3>
-                            <PixelButton variant={brkEnabled ? 'primary' : 'secondary'} size="sm"
-                              onClick={() => { setBrkEnabled(!brkEnabled); }}>
-                              {brkEnabled ? t('common.on') : t('common.off')}
-                            </PixelButton>
-                          </div>
-                          <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
-                            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, ...fieldLabel }}>
-                              {t('settings.autonomy.floorBudget')}
-                              <input
-                                type="number" min="0" step="100000" value={agentBudget}
-                                onChange={(e) => setAgentBudget(e.target.value)}
-                                placeholder={t('settings.autonomy.budgetPlaceholder')}
-                                className="cth-input" style={{ ...fieldInputStyle, width: 180 }}
-                              />
-                              <span style={{ fontSize: 11, color: 'var(--cth-ink-500)', textTransform: 'none', letterSpacing: 0 }}>
-                                {fmtBudgetTokens(agentBudget) ? t('settings.autonomy.budgetEquals', { value: fmtBudgetTokens(agentBudget) }) : t('settings.autonomy.budgetTotal')}
-                              </span>
-                            </label>
-                            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, ...fieldLabel }}>
-                              {t('settings.autonomy.velocity')}
-                              <input
-                                type="number" min="0" step="1000" value={velocityCeiling}
-                                onChange={(e) => setVelocityCeiling(e.target.value)}
-                                placeholder={t('settings.autonomy.velocityPlaceholder')}
-                                className="cth-input" style={{ ...fieldInputStyle, width: 180 }}
-                              />
-                            </label>
-                            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, ...fieldLabel }}>
-                              {t('settings.autonomy.repeatedLimit')}
-                              <input
-                                type="number" min="0" step="5" value={brkRepeated}
-                                onChange={(e) => setBrkRepeated(e.target.value)}
-                                placeholder={t('settings.autonomy.defaultPlaceholder')}
-                                className="cth-input" style={{ ...fieldInputStyle, width: 140 }}
-                              />
-                            </label>
-                            <label style={{ display: 'flex', flexDirection: 'column', gap: 4, ...fieldLabel }}>
-                              {t('settings.autonomy.errorStormLimit')}
-                              <input
-                                type="number" min="0" step="5" value={brkErrStorm}
-                                onChange={(e) => setBrkErrStorm(e.target.value)}
-                                placeholder={t('settings.autonomy.defaultPlaceholder')}
-                                className="cth-input" style={{ ...fieldInputStyle, width: 140 }}
-                              />
-                            </label>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                            <span style={{ ...fieldLabel, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                              {t('settings.autonomy.hardStop')}
-                              <InfoTip text={t('settings.autonomy.hardStopDesc')} />
-                            </span>
-                            <PixelButton variant={brkHardStop ? 'destructive' : 'secondary'} size="sm"
-                              onClick={() => { setBrkHardStop(!brkHardStop); }}>
-                              {brkHardStop ? t('settings.autonomy.killOnTrip') : t('settings.autonomy.steerFirst')}
-                            </PixelButton>
-                          </div>
-                        </div>
-                      </div>
-
-
-                      {/* Advanced */}
-                      <div style={group}>
-                        <h3 style={groupName}>
-                          {t('settings.agentsModels.advanced')}
-                        </h3>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13, color: 'var(--cth-ink-900)' }}>
-                            {t('settings.agentsModels.maxTurns')}<InfoTip text={t('settings.agentsModels.maxTurnsTip')} />
-                          </span>
-                          <input
-                            type="number" min="1" step="10" value={maxTurnsVal}
-                            onChange={(e) => setMaxTurnsVal(e.target.value)}
-                            placeholder={t('settings.agentsModels.unlimited')}
-                            className="cth-input" style={{ ...fieldInputStyle, width: 120 }}
-                          />
-                          <span style={{ fontSize: 12, color: 'var(--cth-ink-500)' }}>{t('settings.agentsModels.blankUnlimited')}</span>
-                        </div>
-                      </div>
 
                     </>
                   )}

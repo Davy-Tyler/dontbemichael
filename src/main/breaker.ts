@@ -1,35 +1,32 @@
 /**
- * Circuit breaker — runaway/cost guardrail policy (Lane A #6.6b).
+ * Circuit breaker: notices a team member going wrong while nobody watches.
  *
- * Claude Code exposes `--max-turns` but NO dollar ceiling, so we enforce one
- * ourselves. This module owns the POLICY only — trip conditions + the
- * steer → constrain → stop escalation ladder. It has no side effects: it reads
- * signals and returns decisions; the caller (the heartbeat beat in index.ts)
- * performs the enforcement (send a corrective message, notify, kill+archive) and
- * emits BreakerState on the separate `control:breakerState` channel (Seam 2 with
- * Oscar/#7, whose avatar adapter gives breaker level precedence over hook status).
+ * Always on, at fixed limits (owner, 2026-12-21: no settings, see
+ * docs/designs/remove-breaker-settings.md). This module owns the POLICY only:
+ * the trip conditions and the steer then constrain ladder. It has no side
+ * effects: it reads signals and returns decisions; the caller (the beat in
+ * index.ts) sends the messages and emits BreakerState on the separate
+ * `control:breakerState` channel, which takes precedence over hook status.
  *
  * Inputs aggregate three sources:
- *   (a) Oscar's usage samples via UsageProvider [Seam 1] — for cost + token velocity;
- *   (b) hook events (repeated identical tool calls, api_error storms) — fed in by
+ *   (a) usage samples via UsageProvider, for token velocity;
+ *   (b) hook events (repeated identical tool calls, api_error storms), fed in by
  *       HookServer through recordToolUse/recordError;
- *   (c) file-mtime no-progress — passed per-agent by the beat as `progressing`
+ *   (c) file-mtime no-progress, passed per-agent by the beat as `progressing`
  *       (coordination files) and `lastWorkAt` (the agent's own workspace).
  *
  * Velocity is the DIFF of consecutive cumulative samples (Δoutput/Δt), never a
  * single sample treated as an increment.
  *
- * Safe by construction: steer-first, one level per beat (never jump to a kill),
- * de-escalates a level per healthy beat (recovery), and `hardStop` is OFF by
- * default — without it the ladder caps at `constrained` and never kills.
+ * Safe by construction: steer first, one level per beat, a level back per
+ * healthy beat, and it never ends a member: `constrained` is the top.
  */
 
 import { createHash } from 'node:crypto';
-import type { CircuitBreakerConfig } from './config';
 import type { AgentUsageSample } from './usage';
 import type { BreakerFacts } from '../shared/failureReport';
 
-export type BreakerLevel = 'healthy' | 'steering' | 'constrained' | 'stopped';
+export type BreakerLevel = 'healthy' | 'steering' | 'constrained';
 
 /** Emitted on control:breakerState (Seam 2). One per agent per beat so Oscar's
  *  dashboard/avatars stay live; `level` takes precedence over hook-derived status. */
@@ -42,7 +39,7 @@ export interface BreakerState {
 
 /** What the beat should do this tick for one agent. `action` fires only when the
  *  level ESCALATES (so a durable steer message isn't re-sent every beat). */
-export type BreakerAction = 'none' | 'steer' | 'constrain' | 'stop';
+export type BreakerAction = 'none' | 'steer' | 'constrain';
 
 export interface BreakerDecision {
   state: BreakerState;
@@ -54,7 +51,7 @@ export interface BreakerDecision {
 /** Per-agent input for one beat. */
 export interface BreakerInput {
   agentId: string;
-  /** Cumulative usage snapshot, or null when unknown (skips cost/velocity trips). */
+  /** Cumulative usage snapshot, or null when unknown (skips the velocity trips). */
   sample: AgentUsageSample | null;
   /** Did the agent make coordination progress recently (file-mtime signal)? */
   progressing: boolean;
@@ -67,33 +64,17 @@ export interface BreakerInput {
   lastWorkAt?: number;
 }
 
-const LEVELS: BreakerLevel[] = ['healthy', 'steering', 'constrained', 'stopped'];
+const LEVELS: BreakerLevel[] = ['healthy', 'steering', 'constrained'];
 const rank = (l: BreakerLevel): number => LEVELS.indexOf(l);
 const actionFor = (l: BreakerLevel): BreakerAction =>
-  l === 'steering' ? 'steer' : l === 'constrained' ? 'constrain' : l === 'stopped' ? 'stop' : 'none';
+  l === 'steering' ? 'steer' : l === 'constrained' ? 'constrain' : 'none';
 
-/** Total tokens in a cumulative sample (all kinds), 0 when unknown. The figure
- *  for display and cost, and the one the floor budget (costCapTokens) sums. */
-const tokensOf = (s: AgentUsageSample | null): number =>
-  s ? s.input + s.output + s.cacheRead + s.cacheCreation : 0;
-
-/** Tokens an agent's own WORK put through the model — prompt input, generated
- *  output, context newly written to the cache — 0 when unknown. Excludes
- *  cacheRead: cached context is re-billed on every request, so that part of the
- *  total grows with the request count against a large fixed context, not with
- *  what the agent does (#189: 98.6% and 99.2% of the counted figure at the rows
- *  where two agents crossed a 4M cap, 4–6 minutes into a session). A per-agent
- *  BUDGET is tested against this; tokensOf() stays the display/cost figure. */
-const workTokensOf = (s: AgentUsageSample | null): number =>
-  s ? s.input + s.output + s.cacheCreation : 0;
-
-const DEFAULTS = {
-  enabled: true,
-  hardStop: false,
-  repeatedToolLimit: 8,
-  errorStormLimit: 5,
-  tokenVelocityPerMin: 60_000 // output tokens/min — coarse backstop, deliberately high
-};
+/** Consecutive identical tool calls (same name+input) before tripping. */
+const REPEATED_TOOL_LIMIT = 8;
+/** Consecutive api_errors before tripping. */
+const ERROR_STORM_LIMIT = 5;
+/** Output tokens a minute before tripping: a coarse backstop, deliberately high. */
+const TOKEN_VELOCITY_PER_MIN = 60_000;
 
 /** Safety cap on the PreCompact exemption: if PostCompact never arrives (crash,
  *  or a Claude build that doesn't emit it), the Δoutput trips re-arm on their own. */
@@ -164,26 +145,6 @@ interface AgentBreakerState {
 export class CircuitBreaker {
   private agents = new Map<string, AgentBreakerState>();
 
-  constructor(private getConfig: () => CircuitBreakerConfig & { costCapUsd?: number; costCapTokens?: number; agentTokenCaps?: Record<string, number> }) {}
-
-  private cfg() {
-    const c = this.getConfig() ?? {};
-    // A limit of 0 (Settings takes it) or below would trip every member on the
-    // next beat, idle or not: `0 >= 0` is always true. Like an empty field it
-    // means the default, the way 0 means no limit for the token budget.
-    const limit = (v: number | undefined, d: number) => (typeof v === 'number' && v > 0 ? v : d);
-    return {
-      enabled: c.enabled ?? DEFAULTS.enabled,
-      hardStop: c.hardStop ?? DEFAULTS.hardStop,
-      repeatedToolLimit: limit(c.repeatedToolLimit, DEFAULTS.repeatedToolLimit),
-      errorStormLimit: limit(c.errorStormLimit, DEFAULTS.errorStormLimit),
-      tokenVelocityPerMin: limit(c.tokenVelocityPerMin, DEFAULTS.tokenVelocityPerMin),
-      costCapUsd: c.costCapUsd,
-      costCapTokens: c.costCapTokens,
-      agentTokenCaps: c.agentTokenCaps
-    };
-  }
-
   private get(agentId: string): AgentBreakerState {
     let s = this.agents.get(agentId);
     if (!s) {
@@ -204,22 +165,16 @@ export class CircuitBreaker {
   }
 
   /** What the breaker knew when `arm` tripped for an agent, for its failure
-   *  report (loopAgentContext turns it into closed fields). `limitSet` says
-   *  whether the limit is the default, the owner's, or a value Settings kept
-   *  that the breaker cannot use. */
+   *  report (loopAgentContext turns it into closed fields). */
   diagnosis(agentId: string, arm: 'repeat' | 'error-storm' | 'velocity' | 'no-progress'): BreakerFacts {
     const s = this.get(agentId);
-    const cfg = this.cfg();
-    const raw = this.getConfig() ?? {};
-    const setBy = (v: unknown): BreakerFacts['limitSet'] =>
-      v === undefined || v === null ? 'default' : typeof v === 'number' && v > 0 ? 'custom' : 'invalid';
-    const [limit, limitSet, hits] =
-      arm === 'repeat' ? [cfg.repeatedToolLimit, setBy(raw.repeatedToolLimit), s.repeatCount]
-        : arm === 'error-storm' ? [cfg.errorStormLimit, setBy(raw.errorStormLimit), s.errorCount]
-          : arm === 'velocity' ? [cfg.tokenVelocityPerMin, setBy(raw.tokenVelocityPerMin), s.lastVelocity]
-            : [NO_PROGRESS_BEATS, 'default' as const, s.noProgressBeats];
+    const [limit, hits] =
+      arm === 'repeat' ? [REPEATED_TOOL_LIMIT, s.repeatCount]
+        : arm === 'error-storm' ? [ERROR_STORM_LIMIT, s.errorCount]
+          : arm === 'velocity' ? [TOKEN_VELOCITY_PER_MIN, s.lastVelocity]
+            : [NO_PROGRESS_BEATS, s.noProgressBeats];
     return {
-      limit, limitSet, hits, hardStop: cfg.hardStop, lastDistinctToolAt: s.lastDistinctToolAt,
+      limit, hits, lastDistinctToolAt: s.lastDistinctToolAt,
       tool: s.repeatKey?.split(':')[0], errorCodes: [...s.errorCodes], errorRunStartedAt: s.errorRunStartedAt,
       lastErrorAt: s.lastErrorAt, lastApiSuccessAt: s.lastApiSuccessAt
     };
@@ -287,9 +242,7 @@ export class CircuitBreaker {
   }
 
   /** A human submitted a prompt to this agent (UserPromptSubmit hook). Stamps
-   *  the conversation progress clock the no-progress arm reads (#376). Only
-   *  that arm gains a way to see this work — the loop, error-storm, velocity
-   *  and cap arms are unchanged. */
+   *  the conversation progress clock the no-progress arm reads (#376). */
   recordUserPrompt(agentId: string, now = Date.now()): void {
     this.get(agentId).lastUserPromptAt = now;
   }
@@ -341,60 +294,18 @@ export class CircuitBreaker {
    *  caller emits each state (keeps the dashboard live) and enforces `action`
    *  when present. */
   tick(inputs: BreakerInput[], nowMs: number): BreakerDecision[] {
-    const cfg = this.cfg();
     const decisions: BreakerDecision[] = [];
-    if (!cfg.enabled) {
-      // Breaker off: report healthy for everyone, take no action.
-      for (const { agentId } of inputs) {
-        const s = this.get(agentId);
-        const changed = s.level !== 'healthy';
-        s.level = 'healthy'; s.reason = '';
-        decisions.push({ state: { agentId, level: 'healthy', reason: '', ts: nowMs }, action: 'none', changed });
-      }
-      return decisions;
-    }
-
-    // Cost cap is floor-wide: sum cumulative usd, blame the single biggest spender
-    // so one runaway doesn't trip the whole floor.
-    let topSpender: string | null = null;
-    if (typeof cfg.costCapUsd === 'number' && cfg.costCapUsd > 0) {
-      let total = 0; let max = -1;
-      for (const i of inputs) {
-        const usd = i.sample?.usd ?? 0;
-        total += usd;
-        if (usd > max) { max = usd; topSpender = i.agentId; }
-      }
-      if (total <= cfg.costCapUsd) topSpender = null; // under cap — nobody blamed
-    }
-
-    // Token cap (the user-facing budget): same floor-wide logic on total tokens.
-    let topTokenSpender: string | null = null;
-    if (typeof cfg.costCapTokens === 'number' && cfg.costCapTokens > 0) {
-      let total = 0; let max = -1;
-      for (const i of inputs) {
-        const tok = tokensOf(i.sample);
-        total += tok;
-        if (tok > max) { max = tok; topTokenSpender = i.agentId; }
-      }
-      if (total <= cfg.costCapTokens) topTokenSpender = null; // under cap
-    }
-
     for (const input of inputs) {
       const s = this.get(input.agentId);
       if (s.lastBeatAt > 0 && nowMs - s.lastBeatAt > BEAT_GAP_MS) s.noProgressBeats = 0;
       s.lastBeatAt = nowMs;
-      const trip = this.evaluate(
-        input, s, cfg, nowMs,
-        input.agentId === topSpender, cfg.costCapUsd,
-        input.agentId === topTokenSpender, cfg.costCapTokens
-      );
+      const trip = this.evaluate(input, s, nowMs);
       // remember the cumulative baseline for next beat's velocity diff
       if (input.sample) s.lastSample = input.sample;
 
-      const ceiling: BreakerLevel = cfg.hardStop ? 'stopped' : 'constrained';
       let target = s.level;
       if (trip.tripping) {
-        target = LEVELS[Math.min(rank(s.level) + 1, rank(ceiling))];
+        target = LEVELS[Math.min(rank(s.level) + 1, LEVELS.length - 1)];
       } else {
         target = LEVELS[Math.max(rank(s.level) - 1, 0)]; // recover one level
       }
@@ -416,41 +327,15 @@ export class CircuitBreaker {
   private evaluate(
     input: BreakerInput,
     s: AgentBreakerState,
-    cfg: ReturnType<CircuitBreaker['cfg']>,
-    nowMs: number,
-    isTopSpender: boolean,
-    costCapUsd: number | undefined,
-    isTopTokenSpender: boolean,
-    costCapTokens: number | undefined
+    nowMs: number
   ): { tripping: boolean; reason: string } {
     // (b) repeated identical tool calls
-    if (s.repeatCount >= cfg.repeatedToolLimit) {
+    if (s.repeatCount >= REPEATED_TOOL_LIMIT) {
       return { tripping: true, reason: `looping: ${s.repeatCount}× identical tool call (${s.repeatKey?.split(':')[0] ?? '?'})` };
     }
     // (b) api_error storm
-    if (s.errorCount >= cfg.errorStormLimit) {
+    if (s.errorCount >= ERROR_STORM_LIMIT) {
       return { tripping: true, reason: `error storm: ${s.errorCount} consecutive api errors` };
-    }
-    // (a) per-agent token limit — this agent's own WORK tokens over its configured
-    // cap. Measured without cacheRead (#189): tested against the all-kinds total,
-    // a cap is a timer on session length — context re-read on every request
-    // dominates it — and an agent stopped four minutes in for re-reads it does not
-    // control learns to distrust the breaker. The reason names both figures so an
-    // operator can see what tripped and what the agent cost.
-    const perAgentCap = cfg.agentTokenCaps?.[input.agentId];
-    if (typeof perAgentCap === 'number' && perAgentCap > 0) {
-      const work = workTokensOf(input.sample);
-      if (work > perAgentCap) {
-        return { tripping: true, reason: `token limit: ${work.toLocaleString()} work tokens over the agent cap of ${perAgentCap.toLocaleString()} (${tokensOf(input.sample).toLocaleString()} total incl. cache reads)` };
-      }
-    }
-    // (a) cost cap — floor total over cap, this agent is the biggest spender
-    if (isTopSpender && typeof costCapUsd === 'number') {
-      return { tripping: true, reason: `cost cap: floor total over $${costCapUsd} (top spender $${(input.sample?.usd ?? 0).toFixed(2)})` };
-    }
-    // (a) token cap — floor total tokens over cap, this agent is the biggest spender
-    if (isTopTokenSpender && typeof costCapTokens === 'number') {
-      return { tripping: true, reason: `token cap: floor total over ${costCapTokens.toLocaleString()} tokens (top spender ${tokensOf(input.sample).toLocaleString()})` };
     }
     // (a) token-velocity spike — diff cumulative output across consecutive beats.
     // Skipped entirely while a compaction is in flight (+ trailing grace): a
@@ -486,8 +371,8 @@ export class CircuitBreaker {
         // page with Haiku) or running helper agents. Research tripped it twice
         // that way, mid task, with tool calls minutes old. So the limit holds
         // back only a member burning output with no sign of work.
-        if (velocity > cfg.tokenVelocityPerMin && !working) {
-          return { tripping: true, reason: `token velocity ${Math.round(velocity)}/min > ${cfg.tokenVelocityPerMin}/min` };
+        if (velocity > TOKEN_VELOCITY_PER_MIN && !working) {
+          return { tripping: true, reason: `token velocity ${Math.round(velocity)}/min > ${TOKEN_VELOCITY_PER_MIN}/min` };
         }
         // (c) no-progress: burning output tokens while not working, by the
         // same signs. Debounced: fires only after NO_PROGRESS_BEATS
@@ -528,9 +413,6 @@ export function plainBreakerReason(reason: string): string {
   let m: RegExpMatchArray | null;
   if ((m = reason.match(/^looping: (\d+)× identical tool call \((.*)\)$/))) return `it ran the same ${m[2]} step ${m[1]} times in a row`;
   if ((m = reason.match(/^error storm: (\d+) /))) return `it hit ${m[1]} errors in a row talking to the model`;
-  if (reason.startsWith('token limit:')) return 'it went over its own token allowance';
-  if (reason.startsWith('cost cap:')) return 'the office went over its spending cap, and it spent the most';
-  if (reason.startsWith('token cap:')) return 'the office went over its token budget, and it used the most';
   if (reason.startsWith('token velocity')) return 'it was using tokens unusually fast';
   if (reason.startsWith('no-progress:')) return 'it kept working without moving its task forward';
   return reason;
@@ -545,8 +427,7 @@ export function plainBreakerReason(reason: string): string {
  * healthy beat, and already asks the member to report; a constrain means it
  * tripped again after that. Decisions only carry an action when the level goes
  * UP, so a member that stays held back sends nothing more. Michael is never told
- * about himself, and a stop is the beat's own (it ends the member and Michael
- * tells the owner).
+ * about himself.
  */
 export function breakerMessages(d: BreakerDecision, name: string, godId: string): BreakerMessage[] {
   const id = d.state.agentId;

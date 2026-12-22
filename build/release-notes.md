@@ -1,3 +1,5 @@
-- **Don't send can say why, and the team member acts on it.**
-- The business count says we may list your business on our site.
-- Background checks wait for Claude's whole answer (issue 863).
+- **Michael asks before anyone moves to a newer model, like Opus 5.6.**
+- A team member's questions come to Needs you.
+- A good reply is never refused for its own questions.
+- Don't send can say why.
+- Fewer settings, and fixes for issues 863, 866, 869 and 870.

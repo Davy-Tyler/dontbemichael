@@ -117,7 +117,7 @@ test('a report holds closed fields only', () => {
   assert.equal(S.validateReport({ ...goodReport(), message: 'hi' }), 'unknown field message');
   assert.equal(S.validateReport(goodReport({ appVersion: '0.2.9-rc.1' })), null, 'Windows beta rc versions pass');
   assert.equal(S.validateReport(goodReport({ kind: 'agent-exit', detail: 'SIGSEGV' })), null);
-  assert.equal(S.validateReport(goodReport({ kind: 'loop-agent', detail: 'repeat:stopped' })), null);
+  assert.equal(S.validateReport(goodReport({ kind: 'loop-agent', detail: 'repeat:stopped' })), null, 'an older version still in use sends it');
   assert.equal(S.validateReport(goodReport({ kind: 'hidden-call-failed', detail: 'hire-check-fallback:answer-unparseable' })), null);
   assert.equal(S.validateReport(goodReport({ kind: 'hidden-call-failed', detail: 'hire-check-fallback:engine-unavailable' })), 'detail');
   assert.equal(S.cleanOsVersion('6.5.0-1025-azure'), '6.5.0');
@@ -265,25 +265,25 @@ test('every kind names the code that notices it, and that code exists', () => {
 });
 
 test('a loop trip turns the breaker facts into closed fields', () => {
-  // Value: protects=an error storm report says the limit, where it came from, the statuses and whether a request got through; fails_when=the context drops a fact, sends a raw time or number list, or names an MCP tool; why_new=issue 661; seam=none
+  // Value: protects=an error storm report says the limit, the statuses and whether a request got through; fails_when=the context drops a fact, sends a raw time or number list, or names an MCP tool; why_new=issue 661; seam=none
   const now = 1_700_000_000_000;
   const facts = {
-    limit: 5, limitSet: 'invalid', hits: 5, hardStop: true, lastDistinctToolAt: now - 3 * 3600_000,
+    limit: 5, hits: 5, lastDistinctToolAt: now - 3 * 3600_000,
     tool: 'mcp__acme_crm__find', errorCodes: [500, 529, 529, 529, 529, 999], errorRunStartedAt: now - 2 * 60_000,
     lastErrorAt: now - 30_000, lastApiSuccessAt: now - 60_000
   };
   assert.deepEqual(S.loopAgentContext('error-storm', facts, now), {
-    codes: '500-529-529-529-529', errorSpan: '1-5m', hardStop: 'on', hits: '5', limit: '5', limitSet: 'invalid',
+    codes: '500-529-529-529-529', errorSpan: '1-5m', hits: '5', limit: '5',
     sinceSuccess: '1-5m', sinceTool: '1-4h'
   });
-  const loop = S.loopAgentContext('repeat', { ...facts, limitSet: 'default', limit: 8, hits: 8 }, now);
+  const loop = S.loopAgentContext('repeat', { ...facts, limit: 8, hits: 8 }, now);
   assert.equal(loop.tool, 'mcp', 'an MCP tool is only mcp');
   assert.equal(loop.codes, undefined, 'error details only for an error storm');
   const quiet = S.loopAgentContext('error-storm', { ...facts, errorCodes: [], lastApiSuccessAt: now - 3600_000 * 9, lastDistinctToolAt: 0 }, now);
   assert.equal(quiet.codes, 'none');
   assert.equal(quiet.sinceSuccess, 'never', 'a success from before the run says nothing about it');
   assert.equal(quiet.sinceTool, 'never');
-  assert.equal(S.validateReport(goodReport({ kind: 'loop-agent', detail: 'error-storm:stopped', context: S.loopAgentContext('error-storm', facts, now) })), null);
+  assert.equal(S.validateReport(goodReport({ kind: 'loop-agent', detail: 'error-storm:constrained', context: S.loopAgentContext('error-storm', facts, now) })), null);
   assert.equal(S.agoBucket(59_999), 'under-1m');
   assert.equal(S.agoBucket(4 * 3600_000), 'over-4h');
   assert.equal(S.agoBucket(Number.NaN), 'never');

@@ -33,12 +33,11 @@ try {
 } finally {
   fs.renameSync = realRename;
 }
-const { writeConfig, readConfig, onConfigWritten, setAgentTokenCap, resetConfig } = config;
+const { writeConfig, readConfig, onConfigWritten, resetConfig } = config;
 test.after(() => fs.rmSync(userData, { recursive: true, force: true }));
 
 const saves = [
   ['settings', () => writeConfig({ notifications: false })],
-  ['token cap', () => setAgentTokenCap('jim', 100)],
   ['reset', () => resetConfig()]
 ];
 

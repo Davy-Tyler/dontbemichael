@@ -179,6 +179,8 @@ test('a transcript gives working time per request and the steps a setting refuse
   assert.equal(gateOfTool('mcp__claude_ai_Gmail__search', ''), 'connector');
   assert.equal(gateOfTool('Edit', 'The harness folder is plumbing only'), 'office-files');
   assert.equal(gateOfTool('Read', 'That folder is private'), 'folder');
+  // Max turns per run is gone (2026-12-21); transcripts from before keep its words.
+  assert.equal(gateOfTool('Bash', 'Stopped at the limit of 3 turns per run (Settings, Agents). Send a new message to carry on.'), 'turn-cap');
 });
 
 test('a long transcript is read with breaks, so hook frames and timers are not held up', async () => {

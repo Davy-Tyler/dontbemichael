@@ -11,6 +11,10 @@ Asked by: obertscloud on #782. They run their own fork with Antigravity and say 
 but on 2026-12-10 they reported Google credits burned within hours with three members on
 Gemini. They have not opened a pull request, so we build it.
 
+
+Note (2026-12-21): token limits and Max turns per run were removed for every engine
+([remove-breaker-settings.md](remove-breaker-settings.md)); the turn cap and token cap lines below are history.
+
 ## Problem
 
 Owners with a Google AI plan (Google One AI Pro or Ultra) want their team to run on it
@@ -107,7 +111,7 @@ Why not `--mode auto`: the docs say auto mode still pauses on what it judges irr
 high risk, and nobody answers a member's terminal; business Google accounts do not have it
 either. `--dangerously-skip-permissions` is `toolPermission: always-proceed`, under which
 deny rules still hold (docs: settings, changelog 1.5.2 and 1.5.29). The spawn always adds
-`--sandbox` and the member's `--settings`, whatever the owner's auto mode.
+`--sandbox` and the member's `--settings`, always.
 
 `BUILD_ENGINES` is `['claude', 'antigravity']`. `antigravity` is off the retired list and
 `agy` reads as Antigravity again; a member moved off it in 0.6.x stays on Claude Code until the

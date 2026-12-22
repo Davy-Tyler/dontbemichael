@@ -87,10 +87,6 @@ test('after the move readers see the open business, and saves land in its entry'
   config.writeConfig({ planPriceMonthly: undefined });
   assert.equal('planPriceMonthly' in raw().offices[id].settings, false, 'a field saved as undefined is cleared');
   assert.equal(config.readConfig().planPriceMonthly, undefined);
-
-  config.setAgentTokenCap('pam', 5000);
-  assert.equal(raw().offices[id].settings.agentTokenCaps.pam, 5000);
-  assert.deepEqual(businessKeysAtTop(), []);
 });
 
 test('another office open: its own settings, and saves go to it', () => {

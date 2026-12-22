@@ -53,7 +53,7 @@ export interface AgentProviderPreset {
   commandGroups: CmdGroup[];
   /** Environment variable to set for non-interactive / first-run suppression. */
   nonInteractiveEnv?: Record<string, string>;
-  /** Flag(s) appended to the command string when auto mode is active.
+  /** Flag(s) appended to every command string, so a member never stops to ask.
    *  Kept alongside `autoFlag` (same value) for the HEAD consumers that read
    *  `autoModeFlag` via `autoModeFlagForProvider`. */
   autoModeFlag: string;
@@ -160,7 +160,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // a native 1M window, so no [1m] variant is needed. Was Opus 4.8 [1m] from
     // June 2026 until 2026-09-23, never bumped when newer models shipped. Needs
     // Claude Code 2.1.280+; an older CLI runs Opus 5 instead (modelCliFloor.ts).
-    recommendedOrchestratorModel: 'claude-opus-5-5',
+    recommendedOrchestratorModel: 'claude-opus-5-6',
     resumeFlag: '--resume',
     // Official Claude Code install (npm global). Used by the missing-CLI auto-install.
     installCommand: 'npm install -g @anthropic-ai/claude-code',
@@ -313,12 +313,42 @@ export function canReceiveInbox(provider: AgentProvider | undefined): boolean {
   return providerPreset(provider ?? 'claude').canReceiveInbox;
 }
 
+/** An executable's own name: 'C:\...\codex.exe' and '/usr/bin/codex' are both
+ *  'codex'. It is one path, never a command line, so it may hold a space. */
+function programName(exe: string): string {
+  const leaf = exe.split(/[\\/]/).pop() ?? exe;
+  return leaf.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
+}
+
 /** The bare executable from a command string ('codex --model x' → 'codex'). */
 function commandBinary(command: string | undefined): string {
-  const first = tokenizeCommand(command ?? '')[0] ?? '';
-  // strip a path + extension so 'C:\...\codex.exe' and '/usr/bin/claude' both map
-  const leaf = first.split(/[\\/]/).pop() ?? first;
-  return leaf.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
+  return programName(tokenizeCommand(command ?? '')[0] ?? '');
+}
+
+/** Which engine's program an executable is, as a fixed word a failure report
+ *  may carry (issue 866), never its path. */
+export const ENGINE_PROGRAMS = ['claude', 'codex', 'gemini', 'agy', 'other'] as const;
+export type EngineProgram = (typeof ENGINE_PROGRAMS)[number];
+export function engineProgram(exe: string | undefined): EngineProgram {
+  const name = programName((exe ?? '').trim());
+  return ENGINE_PROGRAMS.find((p) => p === name) ?? 'other';
+}
+
+/** The program a Claude member starts: the one given, unless it is another
+ *  engine's. The office default follows Michael's engine, so on an Antigravity
+ *  or Codex office it is not Claude, and that program quits on Claude's
+ *  options (issue 866). A program of any other name is left alone: it may be
+ *  the owner's own Claude. */
+export function claudeProgram(exe: string): string {
+  const program = engineProgram(exe);
+  return !exe.trim() || (program !== 'claude' && program !== 'other') ? 'claude' : exe;
+}
+
+/** The same for a whole command line, whose options are kept with a Claude and
+ *  dropped with another engine's program, since they are that engine's. */
+export function claudeCommand(command: string | undefined): string {
+  const exe = tokenizeCommand(command ?? '')[0] ?? '';
+  return command && claudeProgram(exe) === exe ? command : 'claude';
 }
 
 /** Infer the provider from a command (or honor an explicit override). Any
@@ -384,45 +414,17 @@ export function autoModeFlagForProvider(provider: AgentProvider): string {
   return providerPreset(provider).autoModeFlag ?? '';
 }
 
-/** Idempotently append a provider's auto-mode flag to an args array, honoring the
- *  user's global autoMode toggle. The renderer's Add Agent flow bakes this same
- *  flag into the command STRING before a GUI hire ever reaches the shared spawn
- *  core (buildSpawnCommand → tokenizeCommand), so `args` for a GUI spawn already
- *  contains it by the time it gets here — this is a no-op for that path. A
- *  main-only spawn (an ephemeral worker) never passes through that
- *  renderer step, so without this it got neither the flag nor any equivalent,
- *  leaving it in an ask-first posture no one could ever answer. */
-export function argsWithAutoModeFlag(args: string[], autoMode: boolean, provider: AgentProvider): string[] {
-  if (!autoMode) return args;
+/** Append a provider's never-ask flag to an args array unless it already states
+ *  a permission stance. Every member acts without asking (owner, 2026-12-21:
+ *  the Autonomy switch is gone). The renderer bakes the same flag into the
+ *  command it builds (buildSpawnCommand), so this is a no-op there; it covers a
+ *  start that skips that step, and a command saved while the switch was off,
+ *  which would otherwise sit in an ask-first posture no one can answer. */
+export function argsWithAutoModeFlag(args: string[], provider: AgentProvider): string[] {
   const flag = autoModeFlagForProvider(provider);
   if (!flag) return args;
   if (hasAutoModeStance(args, provider)) return args;
   return [...args, ...flag.trim().split(/\s+/)];
-}
-
-/** The owner's turn cap (Settings, `maxTurns`) is the most turns any agent may
- *  run. A command can already carry `--max-turns`, typed by the owner or brought
- *  in by a shared hire (hire.ts allows it), so the lowest of them wins: a link
- *  can tighten the cap but never raise it. With no cap set, args are unchanged. */
-export function argsWithTurnCap(args: string[], cap: number | undefined): string[] {
-  if (typeof cap !== 'number' || !(cap > 0)) return args;
-  let lowest = Math.round(cap);
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    let value: string | undefined;
-    if (a === '--max-turns') {
-      if (args[i + 1] !== undefined && !args[i + 1].startsWith('-')) value = args[++i];
-    } else if (a.startsWith('--max-turns=')) {
-      value = a.slice('--max-turns='.length);
-    } else {
-      out.push(a);
-      continue;
-    }
-    const n = Number(value);
-    if (Number.isInteger(n) && n > 0 && n < lowest) lowest = n;
-  }
-  return [...out, '--max-turns', String(lowest)];
 }
 
 /** True when argv already states a permission posture for this provider: the

@@ -37,6 +37,17 @@ function assertFloor(label, source) {
   }
 }
 
+test('the Reliability step says each thing in one short plain line', () => {
+  // Value: protects=a new owner can read the step (owner, 2026-12-21); fails_when=an option grows back into a paragraph or says harness, terminals or missions, or a note loses its info icon; why_new=no test read this copy; seam=en.json and source pins
+  const copy = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/renderer/src/i18n/locales/en.json'), 'utf8')).onboarding.permissions;
+  for (const [key, value] of Object.entries(copy)) {
+    assert.ok(value.length <= 110, `${key} is ${value.length} characters`);
+    assert.doesNotMatch(value, /\b(harness|terminals?|missions?|agents?|timers?)\b/i, key);
+  }
+  const step = between("{step === 'permissions' && (", '{error && (');
+  for (const key of Object.keys(copy).filter((k) => k.endsWith('Tip'))) assert.ok(step.includes(`onboarding.permissions.${key}`), key);
+});
+
 test('Permissions setup text stays at 14px', () => {
   assertFloor('Permissions', between("{step === 'permissions' && (", '{error && ('));
   assertFloor('ToggleRow', between('function ToggleRow', 'function Dots'));

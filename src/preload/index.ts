@@ -28,6 +28,7 @@ import type { WhatsAppAccount } from '../shared/whatsapp';
 import type { GoogleAccount, HeldCalendarChange } from '../shared/google';
 import type { TodayGetArgs, TodayView } from '../shared/todayEvents';
 import type { GitHubCapability, HeldWrite } from '../shared/github';
+import type { MemberAsk } from '../shared/memberAsks';
 import type { OwnerDock } from '../shared/ownerRequests';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { EngineSetupStatus } from '../shared/engineSetup';
@@ -37,6 +38,7 @@ import type { IntegrationRecord, IntegrationTemplate } from '../shared/integrati
 export type { IntegrationRecord, IntegrationTemplate } from '../shared/integrations';
 import type { UpdateStatus } from '../shared/updateState';
 import type { CliUpdateStatus } from '../shared/cliUpdate';
+import type { NewModelContext } from '../shared/newModels';
 import type { OfficeBreakView } from '../shared/officeBreak';
 import type { SilentEpisode } from '../shared/silentEngine';
 export type { UpdateStatus } from '../shared/updateState';
@@ -232,15 +234,6 @@ export interface KnowledgeGraphConfig {
   rootPath?: string;
 }
 
-/** Circuit-breaker thresholds (Lane A #6.6b). Mirrors src/main/config.ts. */
-export interface CircuitBreakerConfig {
-  enabled?: boolean;
-  hardStop?: boolean;
-  repeatedToolLimit?: number;
-  errorStormLimit?: number;
-  tokenVelocityPerMin?: number;
-}
-
 export interface HarnessConfig {
   onboardingComplete: boolean;
   /** Onboarding audience ('technical' | 'non-technical'). No longer asked during
@@ -288,11 +281,10 @@ export interface HarnessConfig {
   /** Recently-opened hive home folders (most-recent first). Mirrors src/main/config.ts. */
   recentHives?: string[];
   registeredRepos: string[];
-  autoMode: boolean;
   defaultCommand: string;
   defaultModel?: string;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
-   *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
+   *  'claude' / 'claude-opus-5-6'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
   godModel?: string;
   mailboxes?: MailboxRecord[];
@@ -313,6 +305,9 @@ export interface HarnessConfig {
   connectorsSeen?: string[];
   /** The connector carry-over ran; a new office sets it at setup. */
   connectorsMigrated?: boolean;
+  /** The new model card's Not now: member (or new hires) to the model put off
+   *  (shared/newModels.ts). */
+  newModelsNotNow?: { [holder: string]: string };
   embeddingModel: 'minilm' | 'embeddinggemma';
   missions?: ScheduledMission[];
   opsStandupSeeded?: boolean;
@@ -323,12 +318,7 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** @deprecated Ignored since 2026-10-02: updates are always checked. */
   autoUpdate?: boolean;
-  costCapUsd?: number;
-  costCapTokens?: number;
-  agentTokenCaps?: Record<string, number>;
   autoDeliveryPausedAgents?: string[];
-  maxTurns?: number;
-  circuitBreaker?: CircuitBreakerConfig;
   /** Company knowledge (the Knowledge Graph store). Default ON. */
   knowledgeGraph?: KnowledgeGraphConfig;
   /** Terminal theme, mirrored into each agent's per-session Claude settings. */
@@ -466,7 +456,7 @@ export interface AgentControlSnapshot {
 /** Circuit-breaker state (Lane A #6 → this lane's avatars/meter). */
 export interface BreakerState {
   agentId: string;
-  level: 'healthy' | 'steering' | 'constrained' | 'stopped';
+  level: 'healthy' | 'steering' | 'constrained';
   reason: string;
   ts: number;
 }
@@ -716,9 +706,6 @@ const api = {
     ipcRenderer.invoke('config:damagedCopy'),
   updateConfig: (patch: Partial<HarnessConfig>): Promise<HarnessConfig> =>
     ipcRenderer.invoke('config:update', patch),
-  /** Set or clear one per-agent token ceiling against main's latest config. */
-  setAgentTokenCap: (agentId: string, tokenCap?: number): Promise<HarnessConfig> =>
-    ipcRenderer.invoke('config:setAgentTokenCap', agentId, tokenCap),
   ensureHarnessHome: (path: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('config:ensureHome', path),
   /** Change the harness home folder. 'move' copies the existing hive + palace
@@ -1485,6 +1472,16 @@ const api = {
     return () => ipcRenderer.removeListener('calendarHeld:updated', listener);
   },
   listGitHubHeld: (): Promise<HeldWrite[]> => ipcRenderer.invoke('githubHeld:list'),
+  // A member's "may I run this?" (docs/designs/member-asks-to-run.md).
+  listMemberAsks: (): Promise<MemberAsk[]> => ipcRenderer.invoke('memberAsks:list'),
+  decideMemberAsk: (id: string, decision: 'once' | 'always' | 'deny', note?: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('memberAsks:decide', id, decision, note),
+  memberAskRules: (agentId: string): Promise<string[]> => ipcRenderer.invoke('memberAsks:rules', agentId),
+  removeMemberAskRule: (agentId: string, words: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('memberAsks:removeRule', agentId, words),
+  onMemberAsksUpdated: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('memberAsks:updated', listener);
+    return () => ipcRenderer.removeListener('memberAsks:updated', listener);
+  },
   decideGitHubHeld: (id: string, decision: 'approve' | 'decline' | 'changes', note?: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('githubHeld:decide', id, decision, note),
   onGitHubHeldUpdated: (cb: () => void): (() => void) => {
     const listener = (): void => cb();
@@ -1658,6 +1655,10 @@ const api = {
   },
   /** The last known status, for a window that subscribed after the push. */
   cliUpdateCurrent: (): Promise<CliUpdateStatus | null> => ipcRenderer.invoke('cliUpdate:current'),
+  /** What Michael's new model card needs beyond the list and the team. */
+  newModelContext: (): Promise<NewModelContext> => ipcRenderer.invoke('models:context'),
+  /** One short test that this Claude account can use a model, before anyone moves to it. */
+  testModel: (model: string): Promise<'ok' | 'refused' | 'unchecked'> => ipcRenderer.invoke('models:test', model),
   /** Members whose terminal ended by itself, until they start again (agentExit.ts). */
   agentsStopped: (): Promise<StoppedMember[]> => ipcRenderer.invoke('agents:stopped'),
   onAgentsStopped: (cb: (list: StoppedMember[]) => void): (() => void) => {

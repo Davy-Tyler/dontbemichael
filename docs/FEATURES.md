@@ -198,7 +198,9 @@ moving, and brings you only the decisions that need you.
   several asks, Michael hands each part to whoever's job it is and names one member to write the
   one reply; the others send that member their part. A separate quick check reads each reply with
   the message it answers before it goes out or onto Needs you, and one that skips a part goes back
-  to its writer. The card lists the sender's asks under the message, each Answered, Said when,
+  to its writer. Only what the sender wrote counts, never a question the reply itself asks. When a
+  reply for the owner's approval still skips a part after one fix, it comes to Needs you with that
+  part marked Not answered, and the owner decides. The card lists the sender's asks under the message, each Answered, Said when,
   Declined or Not checked, greyed once you edit the text. Cards from the same email list each
   other, and the email lists its cards. Michael's answers to you get the same check.
 - A reply card links the other person's last email, so you see what they last wrote before you say
@@ -272,6 +274,11 @@ moving, and brings you only the decisions that need you.
   Company foundations; the dictionary says what the words mean.
 
 ### 6. You stay in charge
+- When a team member's Claude asks "may I run this?", the question comes to Needs you, never a
+  terminal: the card says in plain words what the command does and what could go wrong, with the
+  exact command under it. Allow once, Always allow that kind of command for that member (listed
+  on its Capabilities tab, where you can remove it), or Don't allow, with your reason if you like.
+  The member carries on with other work meanwhile, and its own messages and notes never ask.
 - When you ask for changes to an email, a post or a quote, you see the changed version before it
   goes. The choice reads "Change it, show me again", and a yes covers only the version you saw.
   Michael rewords any choice that would send your changes without showing you again.
@@ -462,9 +469,8 @@ moving, and brings you only the decisions that need you.
 - Team members and Michael can run on Google's Antigravity CLI instead of Claude Code. Every office
   wall still applies: each member stays in its own folder, Antigravity keeps its shell walled in, a
   step the app cannot check is refused, and your own Antigravity settings are never changed. Mail
-  works there too; other connectors need Claude. Its token limit is greyed (Antigravity reports no
-  token counts), Pulse shows Google plan, and the turn limit holds. Offered on Mac, Linux and
-  Windows 11 24H2 or later, where Antigravity can wall its shell; greyed with the reason elsewhere.
+  works there too; other connectors need Claude. Antigravity reports no token counts, and Pulse
+  shows Google plan. Offered on Mac, Linux and Windows 11 24H2 or later, where Antigravity can wall its shell; greyed with the reason elsewhere.
 - If your settings file was damaged, setup says that is why it starts again and where a copy of
   the file was kept.
 - When Michael or a card sends you somewhere in Settings, the words are a button that opens Settings right there, on
@@ -492,14 +498,50 @@ moving, and brings you only the decisions that need you.
 ## Part 2: Every change, release by release
 
 ### 0.7.0 (2026-12-21)
+- Opus 5.6 and Sonnet 5.6 lead their groups in every model list, and a new office starts on Opus
+  5.6. On a Claude Code older than 2.1.354 a member starts on the newest model that version runs.
+- When a newer model comes, Michael's card on Needs you lists each member and the model for new
+  hires with the model they are on, all ticked. Upgrade first tests the model once with your Claude
+  account, then each ticked member restarts when free, one at a time, and keeps its conversation.
+  Not now, or an unticked row, stays off until a still newer model. Nobody moves without your click.
+- Pulse's model advice changes the member's start command too, so Apply and Undo really take effect
+  at the next start.
 - Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
   gets a request carrying the reason and its own draft, and its memory keeps the reason; with none,
   the message is as before. The declined proposal can still never be sent.
+- The check that a reply covers every part counts only what the sender wrote, subject included, so a
+  reply is never refused for its own questions, and a message that asks nothing passes. A reply for
+  the owner's approval that still skips a part after one fix comes to Needs you with that part
+  marked Not answered; under a standing approval it is filed there and not sent.
 - The business count words say the business may be listed by name, place, website and logo on
   dontbemichael.com, never sold, and removed from the site and the list by email.
 - Every background Claude check waits until the text reads as its answer, so a sentence written
   before the answer is no longer taken as the whole answer (issue 863); an unreadable answer's report
   says how it was laid out.
+- A team member's "may I run this?" comes to Needs you instead of stalling in its terminal: plain
+  words, the exact command, Allow once, Always allow (shell commands inside its usual limits only,
+  listed on Capabilities with Remove) or Don't allow with an optional reason. Its own messages,
+  filings and notes and the app's own tools go through without asking. A yes lapses after a day.
+- In an office whose engine is not Claude, Pete (Research), any member set to Claude and the app's
+  own Claude checks now start Claude. They used to start the office's engine with Claude's options
+  and stop at once (#866). A member saved that way is corrected at its next start.
+- A team member whose Claude quits saying it is signed out always brings a card to Needs you with
+  Sign in (or Change key), even when Claude's own check says the account is signed in. The member
+  starts again on its own after the sign in. When only team members stopped, the other cards on
+  Needs you stay in view (#869).
+- When team members reply to each other past the limit of 12 and the app stops the thread, Michael
+  now gets the stopped message's text, not only its subject, and its sender is told it did not
+  arrive and not to send it again (#870).
+- The Autonomy setting is gone, from Settings and from setup: team members always act without
+  asking. An office that had it on Ask first moves to this when its members next start. The setup
+  step it was on is now called Reliability, with one plain line per option and the rest behind the
+  info icon.
+- Settings, Agents loses Circuit breaker and Advanced (Max turns per run), and each team member
+  loses its token limit and usage bar in Michael's panel; the token count stays. Limits and token
+  budgets an office had set no longer apply, and a shared hire's token cap is ignored.
+- The guard behind the circuit breaker is always on now, at its default limits. It tells a team
+  member that repeats itself, keeps failing or stops getting anywhere, then Michael, and never ends
+  one. An office that had switched it off, or chose Stop at once, moves to this.
 
 ### 0.6.9 (2026-12-21)
 - A long email draft, WhatsApp reply, Work style update or Report card on Needs you opens wide in

@@ -882,6 +882,14 @@ the person chip's tooltip and spoken label ("Oscar, Finance"; on a foundations c
   Close office & reopen runs closing time; the card steps aside while the closing bar is up
   and comes back on a refused start or a cancel. It leaves once every agent is on the new
   version. No toast, no top bar chip.
+- **New model card** (NewModelCard, owner 2026-12-21; `docs/designs/opus-5-6.md`): when a model
+  follows the one a member is on, Michael's card on Needs you, framed like the team upgrade card:
+  "A newer model is here", Michael's chip, one ticked row for each member and one for New hires
+  (name in ink at 600, "Opus 5.5 → Opus 5.6" in `ink-2`), one `ink-3` line, Not now (secondary)
+  and Upgrade (primary, off while nothing is ticked). While the model is tested both buttons and
+  the ticks are off and the line reads "Checking Opus 5.6…"; a refusal or a test that could not
+  run is one `coral-text` line on the same card. One card, one in the Needs you number. A member
+  that could not restart brings it back with that line alone. No toast, no chip.
 - **Folding beyond questions** (owner, 2026-11-05): mail approval, schedule change and Work
   style update cards fold like questions and share the one open card rule; the first card
   on the board is open until the owner picks another, and focus inside a card keeps it open.
@@ -3282,7 +3290,7 @@ guide PDF, which use them. Re-shoot after any visible change to these screens.
 | `onboarding-ready.png` | Onboarding step 6, Get Michael ready (installed, not signed in) |
 | `kelly-memory.png` | A person selected, Memory tab |
 | `hire.png` | The hire wizard, step 1 (Who) |
-| `settings-autonomy.png` | Settings, Agents (the default model, autonomy and the circuit breaker) |
+| `settings-autonomy.png` | Settings, Agents (the Claude sign in, the default model and the plan) |
 
 The original mockups (HTML and generators) live with the design session in
 `~/.gstack/projects/agentvivekkumar-dontbemichael/designs/business-first-redesign-20260930/`.

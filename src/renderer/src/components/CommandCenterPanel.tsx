@@ -57,11 +57,6 @@ import { fieldLabel, groupName, hint } from './fieldText';
 type CCTab = 'profile' | 'capabilities' | 'terminal' | 'triggers'
   | 'memory' | 'advanced';
 
-/** Fallback denominator for the per-agent token meter when no floor token budget
- *  is configured — so the bar reads as a budget estimate (filled + remaining)
- *  rather than being pinned to 100% for whichever agent burns the most tokens. */
-const DEFAULT_TOKEN_CAP = 1_000_000;
-
 /** A GitHub issue as returned by `window.cth.githubIssues` (labels/assignees flattened). */
 interface GHIssue {
   number: number;
@@ -272,10 +267,6 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
   // AND live cost/usage in one place).
   const { samples, spark, rate, lastTool, breakers } = useFleetTelemetry();
   const [repos, setRepos] = useState<string[]>([]);
-  // Floor-wide token budget (drives the breaker); also the token-meter denominator.
-  const [tokenCap, setTokenCap] = useState<number | undefined>(undefined);
-  // Per-agent token limit (overrides the floor budget for that agent), keyed by id.
-  const [agentTokenCaps, setAgentTokenCaps] = useState<Record<string, number>>({});
   const [restarting, setRestarting] = useState<string | null>(null);
   const [engineProvider, setEngineProvider] = useState<AgentProvider>('claude');
   const [engineModel, setEngineModel] = useState<string | undefined>(undefined);
@@ -296,8 +287,6 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
   useEffect(() => {
     window.cth.getConfig().then((c) => {
       setRepos(c.registeredRepos ?? []);
-      setTokenCap(c.costCapTokens);
-      setAgentTokenCaps(c.agentTokenCaps ?? {});
       setEngineProvider(c.godProvider ?? 'claude');
       setEngineModel(c.godModel);
       setDefaultModel(c.defaultModel);
@@ -455,6 +444,8 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
               action: provider === previousProvider ? 'restarting…' : `switching to ${providerPreset(provider).label}…`
             };
         updateAgent(a.id, patch);
+        // This start already runs the model a waiting move was for, or the owner's newer pick.
+        useStore.getState().setModelMove(a.id, undefined);
       }
     } catch (error) {
       setRestartErrors((errors) => ({
@@ -518,30 +509,6 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
     setDispatchTo(''); // Michael decomposes and assigns — no more broadcast blasts
   };
 
-  // Set/clear one agent's token limit atomically in main. Renderer config objects
-  // are snapshots, so persisting this whole map could clobber a cap added by the
-  // hire flow after this panel loaded.
-  const setAgentCap = (id: string, tokens: number | undefined) => {
-    setAgentTokenCaps((current) => {
-      const optimistic = { ...current };
-      if (tokens && tokens > 0) optimistic[id] = tokens;
-      else delete optimistic[id];
-      return optimistic;
-    });
-    void window.cth.setAgentTokenCap(id, tokens).then((updated) => {
-      setAgentTokenCaps(updated.agentTokenCaps ?? {});
-    }).catch(() => {
-      // Reconcile a failed optimistic edit with the persisted source of truth.
-      void window.cth.getConfig().then((current) => {
-        setAgentTokenCaps(current.agentTokenCaps ?? {});
-      }).catch(() => { /* noop */ });
-    });
-  };
-
-  // The token meter is scaled to the agent's own limit when set, else the floor
-  // token budget — so each bar reads as "tokens used vs budget" with the remaining
-  // headroom visible, never pinned to a useless 100%.
-  const floorCap = tokenCap && tokenCap > 0 ? tokenCap : DEFAULT_TOKEN_CAP;
   // Fleet totals across the roster (for the AGENTS summary band).
   let sumTokens = 0, sumInput = 0, sumCacheRead = 0, sumRate = 0;
   for (const a of agents) {
@@ -590,21 +557,8 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
           const agentPreset = providerPreset(agentProvider);
           const sample = samples[a.id];
           const breaker = breakers[a.id];
-          const armed = !!breaker && (breaker.level === 'constrained' || breaker.level === 'stopped');
+          const armed = breaker?.level === 'constrained';
           const tokens = sample ? sample.input + sample.output + sample.cacheRead + sample.cacheCreation : 0;
-          // The per-agent cap is measured in WORK tokens — input + output + cache
-          // writes, cache reads excluded (breaker.ts, #189) — so the meter against
-          // that cap reads the same figure; otherwise a cache-heavy agent shows a
-          // full red bar while the breaker is (correctly) calm. The floor budget
-          // sums all kinds, so its meter keeps `tokens`; the count beside the bar
-          // stays the all-kinds spend either way.
-          const workTokens = sample ? sample.input + sample.output + sample.cacheCreation : 0;
-          const agentCap = agentTokenCaps[a.id]; // per-agent limit, if set
-          const hasAgentCap = !!agentCap && agentCap > 0;
-          const denom = hasAgentCap ? agentCap : floorCap;
-          const used = hasAgentCap ? workTokens : tokens;
-          const pct = Math.min(100, Math.round((used / denom) * 100));
-          const meterColor = armed || pct >= 90 ? 'var(--cth-coral)' : pct >= 60 ? 'var(--cth-lemon)' : 'var(--cth-mint)';
           // Sparkline only when the agent is actually burning tokens; otherwise the
           // flat baseline is just a mystery line. Label it with the live rate.
           const sparkSeries = spark[a.id] ?? [];
@@ -641,12 +595,6 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
               <span style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--cth-ink-500)' }}>
                 {t('commandCenter.toolCalls', { count: toolCounts[a.id] ?? 0 })}
               </span>
-              {/* Antigravity reports no token use to the app (owner,
-                  2026-12-18, D3): its limit is greyed with the reason; the
-                  turn cap still holds it. */}
-              {a.provider === 'antigravity'
-                ? <span title={t('commandCenter.noTokenData')} style={{ flexShrink: 0, padding: '1px 6px', fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-300)' }}>{t('commandCenter.setLimit')}</span>
-                : <TokenLimitEditor value={agentCap} onSet={(t) => setAgentCap(a.id, t)} />}
             </div>
             <div style={{ fontSize: 11, color: 'var(--cth-ink-500)', wordBreak: 'break-all' }}>{a.cwd}</div>
             {/* Live telemetry (folded in from the old Fleet tab) */}
@@ -666,25 +614,21 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
                   background: 'var(--cth-paper-200)', boxShadow: 'inset 0 0 0 1px var(--cth-line-2)', color: 'var(--cth-ink-700)'
                 }}>{lastTool[a.id]}</span>
               )}
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.budget')}</span>
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>{fmtTokens(tokens)}</span>
-              <div
-                title={t('commandCenter.meterTitle', {
-                  used: used.toLocaleString(),
-                  limit: denom.toLocaleString(),
-                  note: hasAgentCap ? t('commandCenter.agentLimit') : t('commandCenter.floorBudget')
-                })}
-                style={{ borderRadius: 'var(--cth-r-md)', width: 96, height: 8, background: 'var(--cth-cream-200)', boxShadow: 'inset 0 0 0 1px var(--cth-line-2)', flexShrink: 0 }}
-              >
-                <div style={{ width: `${pct}%`, height: '100%', background: meterColor }} />
-              </div>
-              <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-500)', width: 30, textAlign: 'right' }}>{pct}%</span>
+              {/* Antigravity reports no token use to the app (owner, 2026-12-18, D3). */}
+              {agentProvider === 'antigravity' ? (
+                <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-300)' }}>{t('commandCenter.noTokenData')}</span>
+              ) : (
+                <>
+                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('common.tokens')}</span>
+                  <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 11, color: 'var(--cth-ink-900)', width: 56, textAlign: 'right' }}>{fmtTokens(tokens)}</span>
+                </>
+              )}
             </div>
             {/* Context window — the SAME exact statusLine-fed numbers as the
                 avatar-card gauge (tokens currently in the window vs the real
-                200k/1M size). Distinct from the cumulative budget meter above,
-                which keeps growing forever and pins at 100% — that one is
-                spend, this one is headroom before compaction. */}
+                200k/1M size). Distinct from the token count above, which
+                keeps growing: that one is spend, this one is headroom before
+                compaction. */}
             <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <span style={{ flex: 1 }} />
               <span style={{ fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-300)', flexShrink: 0 }}>{t('commandCenter.ctx')}</span>
@@ -872,12 +816,6 @@ function FloorTab({ seed, embedded = false }: { seed: { text: string; seq: numbe
           <span>Σ <strong>{fmtTokens(sumTokens)}</strong> {t('costHud.tok')}</span>
           <span style={{ color: 'var(--cth-ink-700)' }}>{t('commandCenter.fleetInputs', { value: fmtTokens(sumInput), pct: fleetCachePct })}</span>
           <span style={{ color: 'var(--cth-ink-700)' }}>{t('commandCenter.fleetRate', { value: Math.round(sumRate).toLocaleString() })}</span>
-        </div>
-        <div style={{ marginTop: 6 }}>
-          <Muted>
-            {t('commandCenter.telemetryNote', { cap: fmtTokens(floorCap) })}
-            {tokenCap && tokenCap > 0 ? '' : t('commandCenter.defaultBudgetNote')}
-          </Muted>
         </div>
       </Section>
 
@@ -1163,64 +1101,6 @@ function Sparkline({ series }: { series: number[] }) {
   return (
     <span style={{ flex: 1, fontFamily: 'var(--cth-font-mono)', fontSize: 12, lineHeight: '12px', color: 'var(--cth-sky)', whiteSpace: 'nowrap', overflow: 'hidden', minWidth: 0 }}>
       {text}
-    </span>
-  );
-}
-
-/** Per-agent token-limit control (top-right of each agent card). Shows the
- *  current limit as a lemon chip, or "set limit"; click to edit a token number.
- *  Enter / ✓ / blur commit; Escape cancels. */
-function TokenLimitEditor({ value, onSet }: { value?: number; onSet: (tokens: number | undefined) => void }) {
-  const { t } = useTranslation();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(value != null ? String(value) : '');
-  const skipBlur = useRef(false);
-  const commit = () => {
-    const raw = text.trim();
-    const n = raw === '' ? undefined : Number(raw);
-    onSet(typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : undefined);
-    setEditing(false);
-  };
-  if (!editing) {
-    return (
-      <button
-        onClick={() => { setText(value != null ? String(value) : ''); setEditing(true); }}
-        title={t('commandCenter.tokenLimitTitle')}
-        style={{
-          borderRadius: 'var(--cth-r-md)',
-          flexShrink: 0, padding: '1px 6px', border: 'none', cursor: 'pointer',
-          background: value && value > 0 ? 'var(--cth-lemon)' : 'var(--cth-cream-200)',
-          boxShadow: `inset 0 0 0 1px ${value && value > 0 ? 'var(--cth-ink-900)' : 'var(--cth-ink-700)'}`,
-          fontFamily: 'var(--cth-font-ui)', fontSize: 11, color: 'var(--cth-ink-900)'
-        }}
-      >{value && value > 0
-        ? <>{t('commandCenter.tokenLimit', { value: fmtTokens(value) })}</>
-        : t('commandCenter.setLimit')}</button>
-    );
-  }
-  return (
-    <span style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-      <input
-        type="number" min="0" step="100000" value={text} autoFocus
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => {
-          if (isComposingKey(e)) return;
-          if (e.key === 'Enter') commit();
-          else if (e.key === 'Escape') { skipBlur.current = true; setEditing(false); }
-        }}
-        onBlur={() => { if (skipBlur.current) { skipBlur.current = false; return; } commit(); }}
-        placeholder={t('common.tokens')}
-        style={{
-          borderRadius: 'var(--cth-r-md)',
-          width: 84, padding: '2px 4px', background: 'var(--cth-paper-100)', border: 'none',
-          boxShadow: 'inset 0 0 0 1px var(--cth-ink-100)', fontFamily: 'var(--cth-font-mono)',
-          fontSize: 11, color: 'var(--cth-ink-900)', outline: 'none'
-        }}
-      />
-      <button
-        onMouseDown={(e) => e.preventDefault()} onClick={commit} title={t('commandCenter.saveLimit')}
-        style={{ borderRadius: 'var(--cth-r-md)', flexShrink: 0, padding: '1px 5px', border: 'none', cursor: 'pointer', background: 'var(--cth-mint)', boxShadow: 'inset 0 0 0 1px var(--cth-line-2)', fontSize: 11, color: 'var(--cth-ink-900)' }}
-      >✓</button>
     </span>
   );
 }

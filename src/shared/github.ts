@@ -442,11 +442,15 @@ export function callSays(input: Record<string, unknown>): string {
   return parts.join('\n\n').slice(0, 2000);
 }
 
+/** What expiry and pruning read: shared by the GitHub holds and a member's
+ *  held asks (member-asks-to-run.md). */
+export interface HeldLife { id: string; state: string; created: number; decided?: number }
+
 /** Expire waiting and approved writes older than the TTL. Returns the ids moved. */
-export function expireHeld(list: HeldWrite[], now: number): string[] {
+export function expireHeld<T extends HeldLife>(list: T[], now: number): string[] {
   const out: string[] = [];
   for (const h of list) {
-    if ((h.state === 'waiting' || h.state === 'approved') && now - h.created > HELD_TTL_MS) { h.state = 'expired'; h.decided = now; out.push(h.id); }
+    if ((h.state === 'waiting' || h.state === 'approved') && now - h.created > HELD_TTL_MS) { (h as HeldLife).state = 'expired'; h.decided = now; out.push(h.id); }
   }
   return out;
 }
@@ -487,7 +491,7 @@ export function releaseAgent(list: HeldWrite[], agentId: string): number {
 }
 
 /** Keep the store small: finished writes older than a week go. */
-export function pruneHeld(list: HeldWrite[], now: number): HeldWrite[] {
+export function pruneHeld<T extends HeldLife>(list: T[], now: number): T[] {
   const WEEK = 7 * 24 * 60 * 60 * 1000;
   return list.filter((h) => !(['used', 'declined', 'changes', 'expired'].includes(h.state) && now - (h.decided ?? h.created) > WEEK));
 }

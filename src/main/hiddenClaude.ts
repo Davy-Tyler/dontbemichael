@@ -6,11 +6,12 @@ import { join } from 'node:path';
 import { resolveCommand, userShellPath } from './shellEnv';
 import { expandTilde } from './fs';
 import { projectDir, projectKey } from './transcript';
-import { lastAssistantText, transcriptFile } from './transcriptText';
+import { lastAnsweredBy, lastAssistantText, transcriptFile } from './transcriptText';
 import { ensureKilled } from './procKill';
 import { Terminal } from '@xterm/headless';
 import { ANSWER_MARK, screenAnswer, screenThinking } from './screenAnswer';
 import { tokenizeCommand } from '../shared/commandLine';
+import { claudeCommand } from '../shared/agentProvider';
 import { hiddenPromptInput, pasteSafe } from '../shared/pasteSafe';
 import { buildCmdCommandLine } from './pty';
 import { exitCause, missingCommand, plainLines, type MissingCommand, type PtyLaunch } from '../shared/agentExit';
@@ -206,6 +207,9 @@ export interface HiddenClaudeResult {
   ok: boolean;
   /** The assistant's final text response (stripped of any TUI framing). */
   text?: string;
+  /** With text: the model that wrote it, or the API error Claude Code wrote in
+   *  its place (modelTest.ts). */
+  answeredBy?: { model?: string; apiError?: string };
   error?: string;
   /** Set when the session ended before it answered. */
   exitCause?: HiddenExitCause;
@@ -282,7 +286,9 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     }
     opts = { ...opts, cwd };
 
-    const binary = tokenizeCommand((opts.command || 'claude').trim())[0] || 'claude';
+    // Callers pass the office default, which follows Michael's engine: only a
+    // Claude is run here (issue 866).
+    const binary = tokenizeCommand(claudeCommand(opts.command))[0];
     const exe = resolveCommand(binary);
     const disallowed = opts.disallowedTools ?? ['Edit', 'Write', 'NotebookEdit'];
     const addDirs = (opts.addDirs ?? []).filter((d) => d && existsSync(d));
@@ -434,6 +440,9 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     const finish = (r: HiddenClaudeResult) => {
       if (settled) return;
       settled = true;
+      // Read before the transcript is removed below.
+      const answeredBy = r.ok ? lastAnsweredBy(transcriptFile(sessionDir(), sessionId)) : null;
+      if (answeredBy) r = { ...r, answeredBy };
       if (!r.ok) {
         const missing = r.exitCause === 'command-not-found' ? missingCommand(tail) : null;
         r = { ...r, exitContext: { launch, ...(missing ? { missing } : {}) } };

@@ -19,7 +19,7 @@ require.cache[electron] = {
   exports: { app: { getPath: () => userData } }
 };
 
-const { writeConfig, readConfig, onConfigWritten, setAgentTokenCap, resetConfig } = loadTs('src/main/config.ts');
+const { writeConfig, readConfig, onConfigWritten, resetConfig } = loadTs('src/main/config.ts');
 
 test.after(() => fs.rmSync(userData, { recursive: true, force: true }));
 
@@ -42,20 +42,8 @@ test('a config write notifies subscribers with the persisted config', () => {
   off();
 });
 
-// Token caps and the reset below each save by their own route. These two keep
-// the announcement where every route passes through it.
-test('a token-cap write notifies too, not just writeConfig', () => {
-  const seen = [];
-  const off = onConfigWritten((next) => seen.push(next));
-
-  setAgentTokenCap('jim', 100);
-
-  assert.ok(seen.length >= 1);
-  assert.deepEqual(seen[seen.length - 1], readConfig());
-  assert.equal(seen[seen.length - 1].agentTokenCaps.jim, 100);
-  off();
-});
-
+// The reset saves by its own route. This keeps the announcement where every
+// route passes through it.
 test('resetting the config notifies as well', () => {
   const seen = [];
   const off = onConfigWritten((next) => seen.push(next));
@@ -88,10 +76,10 @@ test('a listener that throws neither fails the write nor starves the next listen
   const offGood = onConfigWritten((next) => reached.push(next));
 
   // The write itself must still return normally and still land on disk.
-  const returned = writeConfig({ autoMode: true });
+  const returned = writeConfig({ strongKeepalive: true });
 
-  assert.equal(returned.autoMode, true);
-  assert.equal(readConfig().autoMode, true);
+  assert.equal(returned.strongKeepalive, true);
+  assert.equal(readConfig().strongKeepalive, true);
   assert.ok(reached.length >= 1);
   offBad(); offGood();
 });

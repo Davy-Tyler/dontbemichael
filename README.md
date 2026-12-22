@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.7.0: Don't send can say why.** Tell a team member why an email should not go, and
-> it acts on your reason next time.
+> **New in 0.7.0: questions come to you.** When a team member needs a yes to run something, you get
+> a card in plain words: Allow once, Always allow or Don't allow.
 
 ## Contents
 
@@ -203,14 +203,14 @@ merges and updates them, so memory gets better instead of piling up.
 ### You stay in charge
 
 Spending money, deleting things and changes of scope come to you. A team member that loops or
-keeps failing is steered, then held, then stopped, and one stuck on a prompt is restarted by the
+keeps failing is told, then held while Michael steps in, and one stuck on a prompt is restarted by the
 app instead of handed to you. Each one works under house rules: state only
 what it can trace to a source, say when it doesn't know, and never make up people, customers or
 quotes.
 
 </td>
 <td width="50%">
-  <img src="./branding/reference/studio/settings-autonomy.png" alt="Settings, Agents: the default model, approvals and the circuit breaker" width="100%">
+  <img src="./branding/reference/studio/settings-autonomy.png" alt="Settings, Agents: the Claude sign in, the default model and the plan" width="100%">
 </td>
 </tr>
 <tr>

@@ -19,7 +19,8 @@ export const FAILURE_KINDS = [
   'main-uncaught', 'main-rejection', 'screen-crash', 'renderer-error', 'agent-exit',
   'router-throw', 'loop-messages', 'loop-agent', 'outbox-bad', 'research-inbox',
   'canary', 'proxy-degraded', 'owner-outbox-unrouted', 'hook-server', 'cmd-fallback',
-  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup', 'agent-stuck'
+  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup', 'agent-stuck',
+  'member-ask-failed'
 ] as const;
 
 /** What a member still stuck after the app's restart was trying to do
@@ -48,7 +49,9 @@ export const HIDDEN_CALL_KINDS = [
   'hire-check-fallback', 'work-style-fallback', 'work-style-revise-failed', 'focus-check-skipped',
   'standing-check-unread', 'foundation-file-check-unread', 'run-compare-failed',
   // The reply parts check (docs/designs/mixed-topic-messages.md).
-  'reply-check-unread'
+  'reply-check-unread',
+  // The plain words on a member's ask (docs/designs/member-asks-to-run.md).
+  'member-ask-words-unread'
 ] as const;
 
 /** Every literal error a background check can end with, and its code side
@@ -226,6 +229,9 @@ export const DROP_REASON_CLASS: Readonly<Record<string, FailureClass>> = {
 export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'agent-exit': 'repo', 'drop': 'repo', 'proxy-degraded': 'repo', 'hook-server-error': 'repo',
   'trust-check-failed': 'repo',
+  // A member's ask the app could not hold (reported as member-ask-failed);
+  // member-asked is the ordinary count of asks and answers.
+  'member-ask-failed': 'repo', 'member-asked': 'none',
   ...Object.fromEntries(HIDDEN_CALL_KINDS.map((k) => [k, 'repo'])),
   // The office break is the owner's account (credit, sign in, limit).
   'office-break': 'owner',
@@ -243,6 +249,8 @@ export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'case-study-draft': 'none', 'case-study-logo': 'none', 'case-study-pdf': 'none', 'case-study-send': 'none', 'case-study-sent': 'none',
   'agent-hold': 'none', 'app-start': 'none', 'archive': 'none', 'card-reopen': 'none', 'clear': 'none',
   'clear-cancelled': 'none', 'clear-handoff-asked': 'none', 'closed-by-owner': 'none', 'compact': 'none',
+  // The new model card's one test shows its own outcome to the owner.
+  'model-test': 'none',
   'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'owner-answer-returned': 'none', 'owner-answer-unchecked': 'none', 'restart-request': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
   // A member gone quiet goes to Michael, who wakes them (memberQuiet.ts); a
   // turn cut off by sleep or an error is the office's, not a bug of the app.
@@ -283,6 +291,9 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
     return (STUCK_REPORT_TOOLS as readonly string[]).includes(tool) && (how === 'restarted' || how === 'no-window');
   },
   'bridge-install': (d) => ERROR_CODE.test(d),
+  // A member's "may I run this?" the app could not hold for the owner: its
+  // store could not be saved (docs/designs/member-asks-to-run.md).
+  'member-ask-failed': (d) => d === 'store-unsaved',
   'hook-server': (d) => ERROR_CODE.test(d),
   'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|command-not-found|file-not-found|not-found|engine-crash|stopped|other))?$/.test(d),
   'loop-messages': (d) => d === 'hop-cap',
@@ -372,8 +383,8 @@ export function classifyLogEvent(
   return null;
 }
 
-/** The breaker arm a trip reason names, for `loop-agent`; null for the
- *  owner's own caps (token limit, cost cap, token cap), which are not bugs.
+/** The breaker arm a trip reason names, for `loop-agent`; null for any
+ *  other reason.
  *  The reason words are breaker.ts's (plainBreakerReason reads the same). */
 export function breakerArm(reason: unknown): 'repeat' | 'error-storm' | 'velocity' | 'no-progress' | null {
   if (typeof reason !== 'string') return null;
@@ -385,11 +396,11 @@ export function breakerArm(reason: unknown): 'repeat' | 'error-storm' | 'velocit
 }
 
 /** The `loop-agent` detail for one breaker decision, or null: a steer is
- *  only a nudge, and the owner's own caps are not bugs. */
+ *  only a nudge. */
 export function loopAgentDetail(action: string, reason: unknown): string | null {
   const arm = breakerArm(reason);
-  if (!arm || (action !== 'constrain' && action !== 'stop')) return null;
-  return `${arm}:${action === 'stop' ? 'stopped' : 'constrained'}`;
+  if (!arm || action !== 'constrain') return null;
+  return `${arm}:constrained`;
 }
 
 /* ── Context ──────────────────────────────────────────────────────────────── */
@@ -464,6 +475,14 @@ export const EXIT_OTHERS = ['0', '1', '2', '3+'] as const;
  *  here because this file imports nothing (a test holds them equal). */
 export const EXIT_LAUNCH = ['exe', 'shim', 'cmd', 'direct', 'unresolved', 'script'] as const;
 export const EXIT_MISSING = ['claude', 'node', 'other'] as const;
+/** Which engine's program ended (issue 866): agentProvider.ts's ENGINE_PROGRAMS,
+ *  kept here for the same reason. */
+export const EXIT_PROGRAM = ['claude', 'codex', 'gemini', 'agy', 'other'] as const;
+/** A signed out exit (issue 869): what the app last knew of the sign in, how
+ *  the team signs in, and agentExit.ts's EXIT_SCREENS, kept here too. */
+export const EXIT_SIGNIN = ['in', 'out', 'unknown'] as const;
+export const EXIT_AUTH = ['account', 'key'] as const;
+export const EXIT_SCREEN = ['full', 'line'] as const;
 export const EXIT_CLOSING = ['no', 'closing-time', 'quitting'] as const;
 export const EXIT_BUILD = ['packaged', 'dev'] as const;
 export const EXIT_OTHERS_WINDOW_MS = 5_000;
@@ -506,10 +525,29 @@ const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
   syscall: oneOf(...SYSCALLS)
 };
 
+export const LOOP_PEOPLE = ['2', '3', '4+'] as const;
+/** hive.ts's MessageAct, and `other` for a word an agent made up. */
+export const LOOP_ACTS = ['request', 'inform', 'propose', 'query', 'agree', 'refuse', 'done', 'other'] as const;
+
+/** The `loop-messages` context for one stopped thread, in fixed words. */
+export function hopDropContext(f: { people: readonly string[]; godId: string; act: string; ms: number }): Record<string, string> {
+  return {
+    people: f.people.length > 3 ? '4+' : f.people.length === 3 ? '3' : '2',
+    michael: f.people.includes(f.godId) ? 'yes' : 'no',
+    act: (LOOP_ACTS as readonly string[]).includes(f.act) ? f.act : 'other',
+    span: agoBucket(f.ms)
+  };
+}
+
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
   // launch and missing (issue 836): how Claude was started, and which command a
-  // "command not found" named, each a fixed word.
-  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
+  // "command not found" named, each a fixed word. program (issue 866): which
+  // engine's program ran, since the engine field is only what was recorded.
+  // signin, auth and screen (issue 869): only on a signed out exit.
+  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), program: oneOf(...EXIT_PROGRAM), signin: oneOf(...EXIT_SIGNIN), auth: oneOf(...EXIT_AUTH), screen: oneOf(...EXIT_SCREEN) },
+  // A thread the loop guard stopped (issue 870): how many were in it, whether
+  // Michael was one, the stopped message's act and how long the thread ran.
+  'loop-messages': { people: oneOf(...LOOP_PEOPLE), michael: oneOf('yes', 'no'), act: oneOf(...LOOP_ACTS), span: ago },
   // Which check a file in Research's inbox failed (issue 807): it could not
   // be read, was not JSON, or was not one the app delivered.
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },
@@ -528,8 +566,8 @@ const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) =
   // The component the screen crashed in (componentFromStack).
   'screen-crash': { component: (v) => COMPONENT_RE.test(v) },
   'loop-agent': {
-    // The limit the arm tripped at, and where it came from: `invalid` is a
-    // value Settings kept that the breaker cannot use (0 or below).
+    // The limit the arm tripped at. `limitSet` and `hardStop` came from the
+    // breaker's settings, gone since 2026-12-21: older versions still send them.
     limit: whole(10_000_000),
     limitSet: oneOf('default', 'custom', 'invalid'),
     // What reached the limit: repeats, errors, tokens a minute or quiet beats.
@@ -606,9 +644,7 @@ export function syscallOf(err: unknown): string | null {
  *  Times are epoch ms, 0 when it never happened. */
 export interface BreakerFacts {
   limit: number;
-  limitSet: 'default' | 'custom' | 'invalid';
   hits: number;
-  hardStop: boolean;
   lastDistinctToolAt: number;
   /** The tool a repeat names, as the breaker saw it. */
   tool?: string;
@@ -626,9 +662,7 @@ export function loopAgentContext(arm: string, f: BreakerFacts, now: number): Rec
   const since = (t: number) => agoBucket(t > 0 ? now - t : -1);
   const out: Record<string, string> = {
     limit: String(Math.max(0, Math.round(f.limit))),
-    limitSet: f.limitSet,
     hits: String(Math.max(0, Math.round(f.hits))),
-    hardStop: f.hardStop ? 'on' : 'off',
     sinceTool: since(f.lastDistinctToolAt)
   };
   if (arm === 'repeat') out.tool = toolClass(f.tool);
@@ -667,6 +701,7 @@ export const KIND_SOURCE: Readonly<Record<FailureKind, string>> = {
   'router-throw': 'src/main/hive.ts (routeOnce)',
   'hive-setup': 'src/main/index.ts (bootstrapHiveServices)',
   'agent-stuck': 'src/main/hooks.ts (escalateStuck), reported from src/main/index.ts',
+  'member-ask-failed': 'src/main/hooks.ts (permissionRequest), reported from src/main/index.ts',
   'loop-messages': 'src/main/hive.ts (hop-cap drop)',
   'loop-agent': 'src/main/breaker.ts (evaluate), reported from src/main/index.ts',
   'outbox-bad': 'src/main/hive.ts (outbox drop)',

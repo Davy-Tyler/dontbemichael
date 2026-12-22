@@ -45,6 +45,12 @@ export function promptToolName(message: string): string | null {
   return m ? m[1].replace(/[.:]+$/, '') : null;
 }
 
+/** A tool's kind, from its own name (Bash, Write, mcp__...), for counts. */
+export function toolKind(name: string): StuckTool {
+  if (/^mcp__/i.test(name)) return 'mcp';
+  return ownValue(TOOL_OF, name.toLowerCase()) ?? 'other';
+}
+
 function toolOf(message: string): StuckTool {
   const name = promptToolName(message);
   if (!name) return 'other';
