@@ -93,11 +93,50 @@ test('a card whose check cannot run is filed with parts not checked; nothing is 
   assert.deepEqual(await c.check(req({ path: 'card', collected: { unreadable: 'too-long' } })), { go: true, unchecked: true });
 });
 
-test('a card that skips a part is not filed: it goes back like a send', async () => {
-  const { c } = checker({ ok: true, text: MISS });
-  const out = await c.check(req({ path: 'card', channel: 'whatsapp' }));
-  assert.equal(out.go, false);
-  assert.match(out.error, /^No suggestion was filed/);
+test('a card that skips a part goes back once, then to the owner with the part marked (D1)', async () => {
+  // Value: protects=a wrong check can never keep an email from the owner, and a real miss is still fixed first; fails_when=the second miss is refused, reads as a pass, holds for Michael, or the count is not cleared; why_new=a good reply was refused five times and never reached the owner; seam=fake model; no_claim=none beyond protects
+  const { c, told, audit } = checker({ ok: true, text: MISS });
+  const card = req({ path: 'card', channel: 'whatsapp' });
+  const one = await c.check(card);
+  assert.equal(one.go, false);
+  assert.equal(one.forOwner, undefined);
+  assert.match(one.error, /^No suggestion was filed/);
+  const two = await c.check(card);
+  assert.equal(two.go, false, 'not a pass: a caller that forgets it refuses the reply');
+  assert.equal(two.forOwner, true);
+  assert.deepEqual(two.parts.map((p) => p.state), ['no', 'answered']);
+  assert.match(two.note, /"Not answered" for the owner: "Wording"/);
+  assert.match(two.error, /^No suggestion was filed.*"Wording"/);
+  assert.equal(told.length, 0, 'nothing is held for Michael');
+  assert.equal(audit[1].outcome, 'flagged');
+  assert.equal(JSON.stringify(audit).includes('Wording'), false);
+  assert.equal((await c.check(card)).forOwner, undefined, 'the next version gets its own send back first (O3)');
+  const blind = checker({ ok: true, text: MISS });
+  await blind.c.check(req({ path: 'card', canRead: false }));
+  assert.doesNotMatch((await blind.c.check(req({ path: 'card', canRead: false }))).note, /Wording/, 'S21');
+});
+
+test('a draft keeps its own path: back twice, then Michael; saved when the check cannot run', async () => {
+  // Value: protects=a saved draft, which has no card to carry a mark, never skips a part silently; fails_when=the card rule reaches drafts, or an outage blocks one; why_new=drafts shared the card path (E5); seam=fake model; no_claim=none beyond protects
+  const { c, told } = checker({ ok: true, text: MISS });
+  const held = [];
+  for (let i = 0; i < 3; i++) { const o = await c.check(req({ path: 'draft' })); assert.equal(o.go, false); assert.equal(o.forOwner, undefined); held.push(o.held); }
+  assert.deepEqual(held, [false, false, true]);
+  assert.equal(told.length, 1);
+  assert.deepEqual(await checker({ ok: false, error: 'x' }).c.check(req({ path: 'draft' })), { go: true, unchecked: true });
+});
+
+test('our own question is dropped before the verdict and counted in the log, and an empty answer is taken early (P1, O2)', async () => {
+  // Value: protects=the runner hands the texts to both reads, and the log shows a drifting check; fails_when=either read loses the texts, or the count or a word reaches the wrong place; why_new=new argument and field; seam=fake model; no_claim=real Claude timing
+  const OWN = '{"parts":[{"words":"Which model are you using","part":"Model","wants_reply":true,"state":"no"}]}';
+  const { c, calls, audit } = checker({ ok: true, text: OWN });
+  const thanks = req({ reply: { text: 'Great. Which model are you using?' }, collected: { messages: [{ from: 'd@example.org', text: 'Thanks!' }] } });
+  assert.deepEqual(await c.check(thanks), { go: true, parts: [] });
+  assert.equal(audit[0].own, 1);
+  assert.equal(JSON.stringify(audit).includes('model'), false);
+  assert.equal(calls[0].opts.answerReady('{"parts":[]}'), true, 'nothing asked is an answer');
+  await c.check(req());
+  assert.equal(calls[1].opts.answerReady('{"parts":[]}'), false, 'their message holds a question');
 });
 
 test("Michael's answer to the owner: delivered when the check cannot run, and on the third miss", async () => {

@@ -9,11 +9,18 @@
  *               │
  *     pass ─────┼──► goes on: sent, filed on a card with its parts, delivered
  *               │
- *     miss ─────┼──► back to the writer, parts named ── 3rd time ──► hold, Michael
+ *     miss ─────┼──► back to the writer, parts named, then by path:
+ *               │      send, draft: 3rd time ──► hold, Michael
+ *               │      card:        2nd time ──► the owner, the part marked
+ *               │      owner:       3rd time ──► delivered
  *               │
  *     can't run ┴──► send: refuse once ── 2nd time ──► hold, Michael (D7)
- *                    card: filed with "parts not checked"
+ *                    card: filed with "parts not checked"; draft: saved
  *                    owner answer: delivered unchecked, logged (A4)
+ *
+ * Where the owner reads the reply before it leaves, the check advises and
+ * never blocks: a wrong check once kept a good email from the owner for good
+ * (docs/designs/reply-check-own-questions.md, D1).
  *
  * A hold stops that reply and tells Michael with the draft. He releases it
  * (the next send of that reply skips the check once, logged) or tells the
@@ -26,7 +33,7 @@ import { quickCheckOptions, type QuickCheckDeps } from './standingCheck';
 import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
 import { replyShape } from '../shared/jsonReply';
 import {
-  decideReply, readReplyParts, replyCheckTooLong, replyPartsPrompt, sendBackText,
+  decideReply, markedText, readReplyParts, replyCheckTooLong, replyPartsPrompt, sendBackText,
   type AnsweredMessage, type CheckedReply, type ReplyPart
 } from '../shared/replyParts';
 
@@ -34,6 +41,9 @@ import {
 export const CHECKS_AT_ONCE = 2;
 /** A writer's third send back for one message goes to Michael (S3). */
 export const SEND_BACKS_BEFORE_HOLD = 3;
+/** A writer's second miss for one message goes to the owner, marked, when the
+ *  owner reads the reply before it leaves (D1). */
+export const MISSES_BEFORE_OWNER = 2;
 /** The second check that cannot run for one reply goes to Michael (D7). */
 export const FAILURES_BEFORE_HOLD = 2;
 /** Counts and releases are forgotten after a day without use. */
@@ -41,10 +51,12 @@ const KEEP_MS = 24 * 60 * 60 * 1000;
 const KEEP_MAX = 2000;
 
 export type ReplyChannel = 'email' | 'whatsapp' | 'owner';
-/** send: the reply leaves now (Can send, a standing send that fits, a draft).
- *  card: it goes to the owner first (propose, a standing send that does not fit,
- *  a WhatsApp suggestion). owner: Michael's answer to the owner. */
-export type ReplyPath = 'send' | 'card' | 'owner';
+/** send: the reply leaves now (Can send).
+ *  card: the owner can see it on Needs you first (propose, a send under a
+ *  standing approval, a WhatsApp suggestion).
+ *  draft: saved in the mailbox, with no card to carry a mark.
+ *  owner: Michael's answer to the owner. */
+export type ReplyPath = 'send' | 'card' | 'draft' | 'owner';
 
 /** What a channel's reader found: the messages, or why they can't be read. */
 export type Collected = { messages: AnsweredMessage[]; earlier?: string } | { unreadable: string };
@@ -68,7 +80,11 @@ export type ReplyCheckOutcome =
    *  whose check could not run: then unchecked is true). */
   | { go: true; parts?: ReplyPart[]; unchecked?: boolean; released?: boolean }
   /** Stops. error is what the writer hears. held: Michael has the reply. */
-  | { go: false; error: string; parts?: ReplyPart[]; missing?: ReplyPart[]; held: boolean; holdId?: string };
+  | { go: false; forOwner?: false; error: string; parts?: ReplyPart[]; missing?: ReplyPart[]; held: boolean; holdId?: string }
+  /** For the owner's Needs you only, with its parts, never sent. Not a pass on
+   *  purpose: a caller that forgets it refuses the reply (E3). note is what
+   *  the writer hears once it is filed, error when it can't be. */
+  | { go: false; forOwner: true; note: string; error: string; parts: ReplyPart[]; missing: ReplyPart[]; held: false };
 
 export interface ReplyCheckDeps extends QuickCheckDeps {
   /** One audit row per check: counts only, never text (S4). */
@@ -105,9 +121,10 @@ export class ReplyChecker {
   }
 
   /** The model's parts for a reply, or null when the check could not run. */
-  async parts(reply: CheckedReply, messages: readonly AnsweredMessage[], earlier?: string): Promise<{ parts: ReplyPart[] } | { failed: string }> {
+  async parts(reply: CheckedReply, messages: readonly AnsweredMessage[], earlier?: string): Promise<{ parts: ReplyPart[]; own: number } | { failed: string }> {
     if (!messages.length) return { failed: 'no-messages' };
     if (replyCheckTooLong(reply, messages, earlier)) return { failed: 'too-long' };
+    const texts = { reply, messages, ...(earlier ? { earlier } : {}) };
     return this.limited(async () => {
       try {
         const result = await runHiddenModel(replyPartsPrompt(reply, messages, randomBytes(6).toString('hex'), earlier), {
@@ -117,13 +134,13 @@ export class ReplyChecker {
           // was read as the whole answer (issue 863; as Work style updates,
           // 2026-12-17). Otherwise the quiet screen after the turn takes the
           // last text.
-          answerReady: (text) => 'parts' in readReplyParts(text)
+          answerReady: (text) => 'parts' in readReplyParts(text, texts)
         });
         // An answer that came back but can't be read names why, in fixed
         // words, so a report says which shape it was (issue 854), and how it
         // was laid out: no JSON, words first, or the object (issue 863).
-        const read = result.ok ? readReplyParts(result.text ?? '') : null;
-        if (read && 'parts' in read) return { parts: read.parts };
+        const read = result.ok ? readReplyParts(result.text ?? '', texts) : null;
+        if (read && 'parts' in read) return read;
         const reason = read ? `unreadable: ${read.unread}` : hiddenFailReason(result);
         const failed = hiddenFailLog(result);
         const context = read ? { ...(failed.context ?? {}), reply: replyShape(result.text ?? '') } : failed.context;
@@ -152,12 +169,15 @@ export class ReplyChecker {
     return n;
   }
 
-  private audit(req: ReplyCheckRequest, outcome: string, started: number, parts?: ReplyPart[], missing?: ReplyPart[]): void {
+  private audit(req: ReplyCheckRequest, outcome: string, started: number, parts?: ReplyPart[], missing?: ReplyPart[], own = 0): void {
     try {
       this.deps.audit?.({
         kind: 'reply-check', channel: req.channel, path: req.path, agentId: req.writer, outcome,
         ...(parts ? { parts: parts.length, asks: parts.filter((p) => p.wants).length } : {}),
         ...(missing ? { missed: missing.length } : {}),
+        // Parts the model listed that were our own words: a check going wrong
+        // again shows here (counts only).
+        ...(own ? { own } : {}),
         durationMs: this.now() - started
       });
     } catch { /* the check stands */ }
@@ -227,19 +247,32 @@ export class ReplyChecker {
     if (verdict.pass) {
       this.misses.delete(k);
       this.failures.delete(k);
-      this.audit(req, 'pass', started, got.parts);
+      this.audit(req, 'pass', started, got.parts, undefined, got.own);
       return { go: true, parts: got.parts };
     }
     const n = this.bump(this.misses, k);
     if (req.path === 'owner' && n >= SEND_BACKS_BEFORE_HOLD) {
       // Michael is the last reader of his own answer: the third goes through.
       this.misses.delete(k);
-      this.audit(req, 'delivered-missed', started, got.parts, verdict.missing);
+      this.audit(req, 'delivered-missed', started, got.parts, verdict.missing, got.own);
       return { go: true, parts: got.parts };
+    }
+    const canRead = req.canRead !== false;
+    if (req.path === 'card' && n >= MISSES_BEFORE_OWNER) {
+      // The counts start again, so a version after Ask for changes gets its
+      // own send back first (O3).
+      this.misses.delete(k);
+      this.failures.delete(k);
+      this.audit(req, 'flagged', started, got.parts, verdict.missing, got.own);
+      return {
+        go: false, forOwner: true, held: false, parts: got.parts, missing: verdict.missing,
+        note: markedText(got.parts, verdict.missing, canRead),
+        error: sendBackText(got.parts, verdict.missing, { canRead, channel: req.channel })
+      };
     }
     const held = n >= SEND_BACKS_BEFORE_HOLD;
     const holdId = held ? this.hold(req, 'missed', got.parts, verdict.missing) : undefined;
-    this.audit(req, held ? 'held' : 'sent-back', started, got.parts, verdict.missing);
-    return { go: false, held, ...(holdId ? { holdId } : {}), parts: got.parts, missing: verdict.missing, error: sendBackText(got.parts, verdict.missing, { canRead: req.canRead !== false, channel: req.channel, held, michael }) };
+    this.audit(req, held ? 'held' : 'sent-back', started, got.parts, verdict.missing, got.own);
+    return { go: false, held, ...(holdId ? { holdId } : {}), parts: got.parts, missing: verdict.missing, error: sendBackText(got.parts, verdict.missing, { canRead, channel: req.channel, held, michael }) };
   }
 }

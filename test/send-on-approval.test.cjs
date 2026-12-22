@@ -513,6 +513,7 @@ test('a draft is checked like a card: a miss saves nothing', async (t) => {
   const r = await s.call('nick', 'draft', { mailbox: 'it', to: 'brad@client.com', subject: 'Re', body: 'Sync.', reply_to: { mailbox: 'it', id: '3' } });
   assert.equal(r.status, 409);
   assert.match(r.body.error, /^Not saved/);
+  assert.equal(s.out.checks[0].path, 'draft', 'no card to mark, so its own path');
   assert.equal(s.out.drafts.length, 0);
 });
 
@@ -540,6 +541,52 @@ test('standing approval: both checks run; a miss goes back to the writer; a fit 
   assert.equal(m.status, 409);
   assert.equal(miss.approvals.waiting().length, waitingBefore, 'a miss is the writer\'s to fix, not the owner\'s');
   assert.equal(miss.out.sends.length, 0);
+});
+
+const MARKED = { go: false, forOwner: true, held: false, error: MISS.error, note: 'The card marks it "Not answered".', parts: [{ label: 'Wording', wants: true, state: 'no' }, { label: 'Sync', wants: true, state: 'answered' }], missing: MISS.missing };
+
+test('a marked reply is filed with the part not answered, and the member is told (D1)', async (t) => {
+  // Value: protects=the owner sees the email itself instead of a card about the check; fails_when=propose refuses it, drops the parts, or says nothing to the member; why_new=new outcome; seam=fake check; no_claim=how the card looks
+  const s = partsSetup({ outcome: MARKED });
+  t.after(s.cleanup);
+  const r = await s.call('pam', 'propose', { mailbox: 'ceo', to: 'brad@client.com', subject: 'Re: testimonial', body: 'Sync: yes.', reply_to: { mailbox: 'ceo', id: '7' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.approvals.get(r.body.proposal).parts.map((p) => p.state), ['no', 'answered']);
+  assert.match(r.body.next, /The card marks it "Not answered"/);
+  assert.equal(s.out.sends.length, 0);
+});
+
+test('standing approval: a marked reply is filed for the owner and never sent, also after a switch to Can send (A1)', async (t) => {
+  // Value: protects=no email the check flags leaves unseen under a standing approval; fails_when=the outcome reads as a pass, falls through to the send, or loses its parts; why_new=new outcome on the only card path that can send; seam=fake checks; no_claim=a real mail server
+  const grant = async (s) => {
+    const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'a@client.com', subject: 'Status', body: 'On track.', offer_standing: 'order status replies' })).body.proposal;
+    assert.deepEqual(s.approvals.decide(id, 'approve', {}, '', 'order status replies'), { ok: true });
+    return s.approvals.standing('pam')[0].id;
+  };
+  const email = (standing) => ({ mailbox: 'ceo', standing, to: 'brad@client.com', subject: 'Re: order', body: 'Sync only.', reply_to: { mailbox: 'ceo', id: '9' } });
+  const s = partsSetup({ outcome: MARKED });
+  t.after(s.cleanup);
+  const r = await s.call('pam', 'send', email(await grant(s)));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.sent, false);
+  assert.match(r.body.why, /does not cover every part/);
+  assert.match(r.body.next, /The card marks it "Not answered"/);
+  assert.equal(s.approvals.get(r.body.proposal).parts[0].state, 'no');
+  assert.equal(s.out.sends.length, 0);
+  // The mailbox becomes Can send while the check runs.
+  const pam = cfg.agentCapabilities.pam;
+  const before = pam.email;
+  let switching = false;
+  const sw = partsSetup({ outcome: () => { if (switching) pam.email = { ...before, send: true, sending: 'send' }; return MARKED; } });
+  t.after(() => { sw.cleanup(); pam.email = before; });
+  const standing = await grant(sw);
+  switching = true;
+  const waiting = sw.approvals.waiting().length;
+  const out = await sw.call('pam', 'send', email(standing));
+  assert.equal(out.status, 409);
+  assert.match(out.body.error, /"Wording"/);
+  assert.equal(sw.out.sends.length, 0);
+  assert.equal(sw.approvals.waiting().length, waiting);
 });
 
 test('REPLY_CHECK off (no checker): every email path behaves as today with zero checks (D15)', async (t) => {

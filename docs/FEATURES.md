@@ -198,7 +198,9 @@ moving, and brings you only the decisions that need you.
   several asks, Michael hands each part to whoever's job it is and names one member to write the
   one reply; the others send that member their part. A separate quick check reads each reply with
   the message it answers before it goes out or onto Needs you, and one that skips a part goes back
-  to its writer. The card lists the sender's asks under the message, each Answered, Said when,
+  to its writer. Only what the sender wrote counts, never a question the reply itself asks. When a
+  reply for the owner's approval still skips a part after one fix, it comes to Needs you with that
+  part marked Not answered, and the owner decides. The card lists the sender's asks under the message, each Answered, Said when,
   Declined or Not checked, greyed once you edit the text. Cards from the same email list each
   other, and the email lists its cards. Michael's answers to you get the same check.
 - A reply card links the other person's last email, so you see what they last wrote before you say
@@ -526,6 +528,10 @@ moving, and brings you only the decisions that need you.
 - Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
   gets a request carrying the reason and its own draft, and its memory keeps the reason; with none,
   the message is as before. The declined proposal can still never be sent.
+- The check that a reply covers every part counts only what the sender wrote, subject included, so a
+  reply is never refused for its own questions, and a message that asks nothing passes. A reply for
+  the owner's approval that still skips a part after one fix comes to Needs you with that part
+  marked Not answered; under a standing approval it is filed there and not sent.
 - The business count words say the business may be listed by name, place, website and logo on
   dontbemichael.com, never sold, and removed from the site and the list by email.
 - Every background Claude check waits until the text reads as its answer, so a sentence written

@@ -673,20 +673,23 @@ async function runRequest(deps: WhatsAppRequestDeps, agentId: string, op: string
     if (!deps.suggest) return { status: 503, body: { error: 'Suggestions are not available right now. Tell Michael.' } };
     const why = typeof body.why === 'string' ? body.why.trim().slice(0, 300) : undefined;
     // Checked with the customer's messages since the office last wrote (E2,
-    // eng E1). A suggestion that skips a part is not filed; one the check
+    // eng E1). A suggestion that skips a part is not filed the first time; the
+    // second it is, with that part marked for the owner (D1). One the check
     // can't read is filed as "not checked", since the owner sends it (S14).
+    let note = '';
     let checked: { parts?: ReplyPart[]; partsUnchecked?: boolean } = {};
     if (REPLY_CHECK && deps.replyCheck) {
       const client = deps.client();
       const collected = client ? await chatSinceLastReply(client, contact).catch(() => ({ unreadable: 'bird' })) : { unreadable: 'no-key' };
       if (!('messages' in collected) || collected.messages.length) {
         const out = await deps.replyCheck.check({ channel: 'whatsapp', path: 'card', writer: agentId, key: `whatsapp\u0000${contact}`, reply: { text }, collected });
-        if (!out.go) return { status: 409, body: { error: out.error } };
-        checked = out.unchecked ? { partsUnchecked: true } : out.parts?.length ? { parts: out.parts } : {};
+        if (!out.go && !out.forOwner) return { status: 409, body: { error: out.error } };
+        if (!out.go) note = ` ${out.note}`;
+        checked = !out.go ? { parts: out.parts } : out.unchecked ? { partsUnchecked: true } : out.parts?.length ? { parts: out.parts } : {};
       }
     }
     const id = deps.suggest({ agentId, contact, name: summary.name, text, why, lastInboundAt: summary.lastInboundAt, ...checked });
-    return { status: 200, body: { suggestion: id, state: 'waiting for the owner on Needs you', next: 'The owner sends it from the office or from the phone, or changes it. You get a message either way; there is nothing to send yourself.' } };
+    return { status: 200, body: { suggestion: id, state: 'waiting for the owner on Needs you', next: `The owner sends it from the office or from the phone, or changes it. You get a message either way; there is nothing to send yourself.${note}` } };
   }
 
   const client = deps.client();
