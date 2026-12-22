@@ -1,5 +1,8 @@
 # Gmail through Sign in with Google (plan, decided, not built)
 
+**GS-3 replaced 2026-12-21:** Google sent the full mail scope back, so signed in mailboxes move to the
+Gmail API with `gmail.modify`. See [gmail-api.md](gmail-api.md).
+
 Status: decided 2026-12-16 (CEO review below, decisions GS-1 to GS-7 and GS-R1). Nothing built,
 nothing applied for at Google. Reverses G6 in `google-workspace.md` (owner, GS-1). Where the shape
 below and the ledger differ, the ledger wins.

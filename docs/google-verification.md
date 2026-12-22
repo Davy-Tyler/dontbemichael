@@ -85,7 +85,7 @@ with the demo video https://youtu.be/f_HMUhliE58 and No on all four questionnair
   Docs) and to read or update only files the app created or that the owner opened with the app. The
   app cannot see the rest of the owner's Drive."
 
-## Gmail: `https://mail.google.com/` (restricted, not submitted yet)
+## Gmail: `https://mail.google.com/` (restricted, submitted 2026-12-17, sent back 2026-12-21)
 
 Decided 2026-12-16 (`docs/designs/gmail-signin.md`, GS-2 and GS-3): a Gmail mailbox can be signed in
 with Google instead of an app password, in this same project. The code ships with the build flag
@@ -120,9 +120,47 @@ left empty. Data access status: under review. The pasted wording:
 Removing only the mailbox does not cancel access at Google: the account stays for Calendar and Drive.
 Removing the Google account revokes it (`removeGoogleAccount`, unless another business uses it).
 
-Demo video additions: add a Gmail mailbox in Settings, Connections, Mailboxes with Sign in with
-Google; the consent screen showing Gmail; the assistant reading a new email and a reply approved and
-sent from Needs you; removing the mailbox.
+### Google's reply, 2026-12-21
+
+Not approved yet. Google says the video does not show why `https://mail.google.com/` is needed or why
+a narrower permission would not do, and asks for a new video, then a reply to the same email.
+
+What Google's own pages say about this scope:
+- The verification FAQ (support.google.com/cloud/answer/13463817) and the Gmail scopes page: ask for
+  it only when the app must permanently delete mail, skipping Trash. Everything else has a narrower
+  scope. An IMAP and SMTP app that fails this has to move to the Gmail API.
+- The XOAUTH2 page: IMAP and SMTP accept only this scope, and an app that does not make full use of it
+  should move to the Gmail API.
+
+The app never permanently deletes mail, and our submitted wording says so ("Nothing is deleted"). So
+a better video is not expected to be enough while the scope stays. `gmail.modify` alone covers what
+the app does (list, read, attachments, labels, archive, junk, mark read, drafts, send), going by the
+scopes listed on each Gmail API method page. It is also restricted, so CASA still applies.
+
+Decided 2026-12-21 (owner): move Gmail sign in to the Gmail API with `gmail.modify`, then change the
+scope, the wording and the video together. Plan and new wording: `docs/designs/gmail-api.md`.
+
+### Gmail demo video, second version
+
+Record only when the scopes in the app, in the Cloud console and on the consent screen are the same.
+Use a test business and a test Gmail account: no real business, client or browser tab names. English
+consent screen, captions or voice over. After every step in the app, show the same change in Gmail
+in the browser.
+
+1. The app and what it does, in one line.
+2. Settings, Connections, Mailboxes, Add a mailbox, Gmail, Sign in with Google.
+3. The unverified app screen, then the consent screen with every permission expanded and readable
+   (Show all services), and the client ID readable in the address bar. Allow.
+4. The mailbox connected, then given to one member on the Access tab.
+5. **Read:** a new email in Gmail, then the member saying what it asks, including an attachment.
+6. **Draft:** Sending set to Draft only; the member drafts a reply; the draft in Gmail's Drafts.
+7. **Send:** Sending set to Send on approval; the reply approved in Needs you; the sent email in
+   Gmail's Sent, in the same conversation.
+8. **Label and archive:** the member files the email under a label; in Gmail it has the label, is
+   read and has left the inbox.
+9. **Junk:** the member moves a spam email to junk; it is in Gmail's Spam.
+10. **Removing access:** Settings, Connections, Google, Remove; the app gone from the Google
+    account's list of connected apps.
 
 ## Demo video shot list
 
