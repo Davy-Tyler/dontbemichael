@@ -12,8 +12,8 @@
  */
 import { providerPreset } from '../shared/agentProvider';
 import { existsSync, readdirSync } from 'node:fs';
-import { engineSetupNeeded, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY, isEngineSetupPty, type EngineSetupStatus } from '../shared/engineSetup';
-export { engineSetupNeeded, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY, isEngineSetupPty, type EngineSetupStatus };
+import { engineSetupNeeded, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY, CODEX_ENGINE_INSTALL_PTY, CODEX_ENGINE_SIGNIN_PTY, isEngineSetupPty, type EngineSetupStatus } from '../shared/engineSetup';
+export { engineSetupNeeded, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY, CODEX_ENGINE_INSTALL_PTY, CODEX_ENGINE_SIGNIN_PTY, isEngineSetupPty, type EngineSetupStatus };
 
 /** Where Claude is, without launching a shell. The PTY's lookup runs a login
  *  shell (`which`, about a second on the main thread) on every miss and never
@@ -55,6 +55,68 @@ export function findClaudeFast(e: {
     }
   }
   return null;
+}
+
+/** Find the Codex CLI without starting a shell. Codex is normally installed
+ *  with npm; Electron's PATH can predate an install, so check the common npm,
+ *  Node version-manager and package-manager locations as well. */
+export function findCodexFast(e: {
+  platform: string;
+  pathEnv: string;
+  home: string;
+  appData?: string;
+  localAppData?: string;
+  exists?: (p: string) => boolean;
+  listDir?: (p: string) => string[];
+}): string | null {
+  const exists = e.exists ?? existsSync;
+  const listDir = e.listDir ?? ((p: string) => { try { return readdirSync(p); } catch { return []; } });
+  const win = e.platform === 'win32';
+  const sep = win ? '\\' : '/';
+  const names = win ? ['codex.exe', 'codex.cmd'] : ['codex'];
+  const dirs = e.pathEnv.split(win ? ';' : ':').filter(Boolean);
+  const known = win
+    ? [`${e.home}\\.local\\bin`, ...(e.appData ? [`${e.appData}\\npm`] : []), `${e.home}\\.volta\\bin`, `${e.home}\\.bun\\bin`]
+    : [`${e.home}/.local/bin`, `${e.home}/.volta/bin`, `${e.home}/.bun/bin`, `${e.home}/.npm-global/bin`,
+      ...nodeVersionBins(`${e.home}/.nvm/versions/node`, listDir), `${e.home}/.asdf/shims`,
+      `${e.home}/Library/pnpm`, `${e.home}/.local/share/pnpm`,
+      `${e.home}/Library/Application Support/fnm/aliases/default/bin`, `${e.home}/.local/share/fnm/aliases/default/bin`];
+  for (const dir of [...dirs, ...known]) {
+    for (const name of names) {
+      const path = dir.endsWith(sep) ? dir + name : dir + sep + name;
+      if (exists(path)) return path;
+    }
+  }
+  return null;
+}
+
+/** `codex login status` is documented to exit 0 when signed in. Exit 1 is the
+ *  CLI's signed-out result; other process failures stay unknown and never
+ *  block opening the office. */
+export function parseCodexLoginStatus(exitCode: number | null): boolean | null {
+  if (exitCode === 0) return true;
+  if (exitCode === 1) return false;
+  return null;
+}
+
+/** Windows npm installs expose a .cmd shim, which needs cmd.exe. */
+export function codexLoginStatusCommand(platform: string, path: string, comSpec?: string): { file: string; args: string[]; verbatim: boolean } {
+  if (platform === 'win32' && /\.(cmd|bat)$/i.test(path)) {
+    return { file: comSpec || 'cmd.exe', args: ['/d', '/s', '/c', `""${path}" login status"`], verbatim: true };
+  }
+  return { file: path, args: ['login', 'status'], verbatim: false };
+}
+
+/** Codex has its own ChatGPT/API-key login flow. Unknown status remains
+ *  non-blocking so an older CLI or an unusual credential store cannot strand
+ *  the owner in onboarding. */
+export async function readCodexSetupStatus(i: {
+  codexPath: string | null;
+  authStatus: (path: string) => Promise<boolean | null>;
+}): Promise<EngineSetupStatus> {
+  if (!i.codexPath) return { provider: 'codex', applies: true, installed: false, signedIn: false, needed: true };
+  const signedIn = await i.authStatus(i.codexPath);
+  return { provider: 'codex', applies: true, installed: true, signedIn, needed: engineSetupNeeded(true, signedIn) };
 }
 
 /** Each Node version's bin folder under nvm, newest first. */
@@ -137,18 +199,18 @@ export async function readEngineSetupStatus(i: {
   /** `claude auth status --json`, parsed; null when unreadable. */
   authStatus: (path: string) => Promise<{ signedIn: boolean; email?: string } | null>;
 }): Promise<EngineSetupStatus> {
-  if (!i.isClaude && !i.teamNeedsClaude) return { applies: false, installed: true, signedIn: null, needed: false };
+  if (!i.isClaude && !i.teamNeedsClaude) return { provider: 'claude', applies: false, installed: true, signedIn: null, needed: false };
   const team = !i.isClaude ? { forTeam: true } : {};
-  if (!i.claudePath) return { applies: true, ...team, installed: false, signedIn: false, needed: true };
+  if (!i.claudePath) return { provider: 'claude', applies: true, ...team, installed: false, signedIn: false, needed: true };
   // An API key the owner chose signs every Claude agent in; no account needed.
   if (i.claudeAuth === 'apiKey') {
     const has = i.hasKey();
-    return { applies: true, ...team, installed: true, signedIn: has, method: 'apiKey', needed: engineSetupNeeded(true, has) };
+    return { provider: 'claude', applies: true, ...team, installed: true, signedIn: has, method: 'apiKey', needed: engineSetupNeeded(true, has) };
   }
   // A Claude too old to have `auth status` reads as unknown: never blocking.
   const auth = await i.authStatus(i.claudePath);
   const signedIn = auth ? auth.signedIn : null;
-  return { applies: true, ...team, installed: true, signedIn, method: 'account', ...(auth?.email ? { email: auth.email } : {}), needed: engineSetupNeeded(true, signedIn) };
+  return { provider: 'claude', applies: true, ...team, installed: true, signedIn, method: 'account', ...(auth?.email ? { email: auth.email } : {}), needed: engineSetupNeeded(true, signedIn) };
 }
 
 /** Start the install only when Claude is missing and no install is running:

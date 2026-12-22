@@ -65,7 +65,8 @@ export function buildMissingCliScript(
   provider: AgentProvider,
   npmAvailable: boolean,
   platform: string = process.platform,
-  nodeInstaller?: NodeInstaller | null
+  nodeInstaller?: NodeInstaller | null,
+  forSetup = false
 ): string {
   const info: ProviderInstallInfo = installInfoForProvider(provider, platform);
   const safeBin = (bin || provider).replace(/[^A-Za-z0-9._-]/g, '') || provider;
@@ -107,8 +108,12 @@ export function buildMissingCliScript(
         'echo.',
         cmd,
         'echo.',
-        'echo   [done] If it succeeded, the agent launches automatically.',
-        'echo   If it failed, run the command above manually, then restart the agent.',
+        forSetup
+          ? 'echo   [done] Installed. Return to setup and check again.'
+          : 'echo   [done] If it succeeded, the agent launches automatically.',
+        forSetup
+          ? 'echo   If it failed, run the command above manually, then check again.'
+          : 'echo   If it failed, run the command above manually, then restart the agent.',
         // echo leaves ERRORLEVEL alone, so this hands back the installer's own code
         // (the exit handler relaunches only on 0).
         'if errorlevel 1 exit /b'
@@ -175,12 +180,16 @@ export function buildMissingCliScript(
       `__clirc=$?`,
       `echo ''`,
       `if [ $__clirc -eq 0 ]; then`,
-      `  echo '  [done] Installed. Launching the agent…'`,
+      forSetup
+        ? `  echo '  [done] Installed. Return to setup and check again.'`
+        : `  echo '  [done] Installed. Launching the agent…'`,
       `else`,
       `  echo "  [x] Install exited with code $__clirc. Finish it manually:"`,
       `  echo '    ${cmd}'`,
       ...(docs ? [`  echo '    Docs: ${docs}'`] : []),
-      `  echo '  Then restart the agent to launch it.'`,
+      forSetup
+        ? `  echo '  Then return to setup and check again.'`
+        : `  echo '  Then restart the agent to launch it.'`,
       `fi`,
       // The exit handler relaunches only on 0, so report what the installer did.
       `exit $__clirc`

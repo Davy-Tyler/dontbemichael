@@ -122,6 +122,13 @@ export class OfficeBreak {
     return this.state ? { ...this.state, cutOff: [...this.state.cutOff], prompted: [...this.state.prompted] } : null;
   }
 
+  /** A team-wide engine switch can remove the Claude dependency that caused
+   *  this stop. Clear the persisted stop so it cannot keep the office marked
+   *  stopped after every member has moved to another provider. */
+  clear(): void {
+    if (this.state) this.set(null);
+  }
+
   /** Whether Claude terminals are held right now (schedules never are). */
   holding(): boolean {
     return this.state?.phase === 'waiting';

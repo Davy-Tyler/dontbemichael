@@ -11,7 +11,26 @@ import { hardKillTree } from './procKill';
 import { parseNpmCmdShim, type ProcessLaunch } from './pty';
 import { resolveCommand, userShellPath } from './shellEnv';
 import { tokenizeCommand } from '../shared/commandLine';
-import type { AgentProvider } from '../shared/agentProvider';
+import { DEFAULT_OFFICE_ENGINE, modelIdForProvider, providerPreset, type AgentProvider } from '../shared/agentProvider';
+
+function spawnBinary(command: string | undefined): string {
+  const first = tokenizeCommand(command ?? '')[0] ?? '';
+  const leaf = first.split(/[\\/]/).pop() ?? first;
+  return leaf.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
+}
+
+/** Codex exec rejects Claude model ids; omit them so the CLI uses its default. */
+export function codexBackgroundModel(engineModel?: string): string | undefined {
+  return modelIdForProvider('codex', engineModel);
+}
+
+/** Background checks must spawn the engine named in `engine`, not a stale command. */
+export function hiddenCheckCommand(engine: AgentProvider, command?: string): string {
+  const preset = providerPreset(engine);
+  const bin = spawnBinary(command);
+  if (bin && bin !== engine) return preset.defaultCommand;
+  return command?.trim() ? command : preset.defaultCommand;
+}
 
 export interface HiddenModelEngine {
   /** Missing on old configs means Claude, regardless of the command's name. */
@@ -24,11 +43,18 @@ export type HiddenModelOptions = HiddenClaudeOptions & HiddenModelEngine;
 
 export async function runHiddenModel(prompt: string, opts: HiddenModelOptions): Promise<HiddenClaudeResult> {
   if (opts.signal?.aborted) return { ok: false, error: 'cancelled' };
-  const { engine = 'claude', engineModel, ...claudeOpts } = opts;
+  const engine = opts.engine ?? DEFAULT_OFFICE_ENGINE;
+  const { engine: _ignoredEngine, engineModel, ...claudeOpts } = opts;
   if (engine === 'claude') return runHiddenClaude(prompt, claudeOpts);
   // Only Claude is shown pictures (its session attaches a pasted path).
-  if (engine !== 'codex' || !opts.noTools || opts.images?.length) return { ok: false, error: 'engine unavailable' };
-  return runHiddenCodex(prompt, opts);
+  if (engine !== 'codex' || !opts.noTools || opts.images?.length) {
+    return { ok: false, error: 'engine unavailable' };
+  }
+  return runHiddenCodex(prompt, {
+    ...opts,
+    command: hiddenCheckCommand('codex', opts.command),
+    engineModel: codexBackgroundModel(engineModel)
+  });
 }
 
 /** Use stdin for the prompt: outside text never reaches a shell or the OS

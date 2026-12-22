@@ -29,10 +29,9 @@ const { autoModeFlagForProvider } = loadTs('src/shared/agentProvider.ts');
 
 function tmpHome() { return fs.mkdtempSync(path.join(os.tmpdir(), 'md-sandbox-')); }
 
-test('codex auto mode is workspace-write with approvals off, never the full bypass', () => {
+test('codex auto mode matches Claude bypass (no prompts, no sandbox blocks)', () => {
   const flag = autoModeFlagForProvider('codex');
-  assert.equal(flag, '-a never -s workspace-write');
-  assert.ok(!flag.includes('dangerously'));
+  assert.equal(flag, '--dangerously-bypass-approvals-and-sandbox');
 });
 
 test('a Claude agent gets a native sandbox that still allows its agent dir and the hive root', async () => {

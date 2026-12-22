@@ -30,7 +30,8 @@ import { FOUNDATION_JOBS, FOUNDATION_QUESTIONS, holdsSystem, isFoundationId, job
 import type { DepartmentSource } from '../shared/officeRoles';
 import {
   apiKeyShapeOk, checkAnthropicKey, claudeInstallScript, claudeMissingScript, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY,
-  claudeAuthStatusCommand, findClaudeFast, isEngineSetupPty, makeClaudeAuthReader, makeNoticeCoalescer, readEngineSetupStatus,
+  CODEX_ENGINE_INSTALL_PTY, CODEX_ENGINE_SIGNIN_PTY, codexLoginStatusCommand, parseCodexLoginStatus,
+  claudeAuthStatusCommand, findClaudeFast, findCodexFast, isEngineSetupPty, makeClaudeAuthReader, makeNoticeCoalescer, readEngineSetupStatus, readCodexSetupStatus,
   shouldStartInstall, type EngineSetupStatus, type KeyCheckFetch
 } from './engineSetup';
 import { runHiddenClaude, setHiddenClaudeAuthEnv } from './hiddenClaude';
@@ -152,7 +153,7 @@ import { agentIntegrations, fillSavedCall, mcpProbeRequest, hasIntegrationTools,
 import { RosterStore } from './roster';
 import { PASTE_KEEP_MS, savePaste, sweepOldPastes } from './pastes';
 import { CASE_STUDY_DIR, CHECK_FOLDERS, JOB_CHECK_DIR, RUN_COMPARE_DIR, STANDING_CHECK_DIR, TRUST_CHECK_DIR, businessDataFolder, eraseOfficeData } from './factoryReset';
-import { autoMemoryFolders, eraseMemoryTargets, foldersFromRoster, gitTopOf, idsFromCostRows, idsFromRecord, memberIdsIn, memoryResetTargets, transcriptsFromRecord } from './memoryReset';
+import { autoMemoryFolders, codexAgentIdsFromRoster, eraseMemoryTargets, foldersFromRoster, gitTopOf, idsFromCostRows, idsFromRecord, memberIdsIn, memoryResetTargets, transcriptsFromRecord } from './memoryReset';
 import { groupMembers, hardKillTree, isAlive, KILL_GRACE_MS, snapshotRemains } from './procKill';
 import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
@@ -175,11 +176,15 @@ import {
   argsWithAutoModeFlag,
   argsWithTurnCap,
   bridgeOf,
+  DEFAULT_OFFICE_ENGINE,
   inferAgentProvider,
+  isAgentProvider,
   isClaudeProvider,
   nonInteractiveEnvForProvider,
   providerPreset,
   installInfoForProvider,
+  codexSpawnModel,
+  ensureCodexSpawnModel,
   type AgentProvider
 } from '../shared/agentProvider';
 import { buildMissingCliScript, chooseInstallRung, installSucceeded } from './cliInstall';
@@ -275,8 +280,8 @@ let shellDnt: boolean | null = null;
 /** The engine a failure ran on: the member's, else Michael's. */
 function failureEngineFor(agentId?: string): string {
   try {
-    if (agentId) return hive.registry().agents[agentId]?.provider ?? 'claude';
-    return readConfig().godProvider ?? 'claude';
+    if (agentId) return hive.registry().agents[agentId]?.provider ?? DEFAULT_OFFICE_ENGINE;
+    return readConfig().godProvider ?? DEFAULT_OFFICE_ENGINE;
   } catch { return 'none'; }
 }
 const appStartedAt = Date.now();
@@ -724,14 +729,14 @@ app.on('will-quit', () => { knowledgeEdits.stopAll(); knowledgeEdits.clearCopies
 // the background. It replaces the old whole-file condenser (reflect.ts).
 const memoryTidy = new MemoryTidy(
   () => readConfig().harnessHome,
-  () => readConfig().defaultCommand ?? 'claude',
+  () => readConfig().defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand,
   () => memory.env(),
   () => isFloorQuiet(300_000),
   (id) => hive.registry().agents[id]?.name ?? id,
   (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
   () => {
     const cfg = readConfig();
-    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+    return { engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE, engineModel: cfg.godModel };
   },
   // Learning counts notes from the app's own record (owner, 2026-10-18).
   (agentId, added) => { const ts = Date.now(); for (const n of added) pulseTelemetry.record({ agentId, kind: 'note-added', ts, attrs: { id: n.id, source: n.source } }); },
@@ -879,7 +884,7 @@ function silentBeat(): void {
   const members: WatchMember[] = Object.entries(reg.agents ?? {}).filter(([, a]) => a && !a.isAssistant && !(a.archived && a.closedByOwner)).map(([id, a]) => {
     const ptyId = ptyForAgent(id) ?? '';
     const s = ptyId && !a.archived ? sessions.get(ptyId) : undefined;
-    const provider = (a.provider ?? 'claude') as AgentProvider;
+    const provider = (a.provider ?? DEFAULT_OFFICE_ENGINE) as AgentProvider;
     const claude = isClaudeProvider(provider);
     return {
       id, ptyId, running: !!s, pid: s?.pid,
@@ -1619,7 +1624,7 @@ const standingFit = standingFitCheck({
   command: () => readConfig().defaultCommand ?? 'claude',
   modelEngine: () => {
     const cfg = readConfig();
-    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+    return { engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE, engineModel: cfg.godModel };
   },
   env: () => memory.env(),
   log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
@@ -1637,7 +1642,7 @@ const fileFit = fileFitCheck({
   command: () => readConfig().defaultCommand ?? 'claude',
   modelEngine: () => {
     const cfg = readConfig();
-    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+    return { engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE, engineModel: cfg.godModel };
   },
   env: () => memory.env(),
   log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
@@ -2052,11 +2057,11 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
 }
 
 ptyManager.setExitHandler((id, exitCode, info) => {
-  // The Get Michael ready terminals (engineSetup.ts): the step re-reads where
-  // Claude stands. They are not agents, so nothing else applies.
+  // The setup terminals: the step re-reads the selected engine. They are not
+  // agents, so nothing else applies.
   if (isEngineSetupPty(id)) {
-    // The next sign in read starts after this, never joining an older one.
-    claudeAuth.invalidate();
+    // The next Claude sign-in read starts after this, never joining an older one.
+    if (id === ENGINE_INSTALL_PTY || id === ENGINE_SIGNIN_PTY) claudeAuth.invalidate();
     const changed = (): void => {
       try { liveWebContents()?.send('engineSetup:changed', { id, exitCode: exitCode ?? null }); } catch { /* window gone */ }
     };
@@ -2754,6 +2759,71 @@ function publishOfficeBreak(): void {
   try { liveWebContents()?.send('office:break', officeBreak.view()); } catch { /* window gone */ }
 }
 
+/** Switch all saved team spawn recipes in the current office. Registry state
+ *  drives hooks and delivery; roster.json drives the renderer's restore list,
+ *  so both must move together before any old PTY is restarted. */
+function applyOfficeTeamProvider(provider: AgentProvider): {
+  ok: boolean; provider?: AgentProvider; agentIds?: string[]; changed?: string[]; restartPtyIds?: string[]; error?: string
+} {
+  const moved = hive.setTeamProvider(provider);
+  if (!moved.ok) return { ok: false, error: moved.error };
+
+  const snap = roster.read();
+  if (snap) {
+    const moveEntries = (entries: unknown[]): unknown[] => entries.map((value) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+      return { ...(value as Record<string, unknown>), provider, command: undefined, model: undefined, contextTokens: undefined, contextLimit: undefined };
+    });
+    const saved = roster.write({
+      ...snap,
+      savedAt: new Date().toISOString(),
+      agents: moveEntries(snap.agents),
+      archived: moveEntries(snap.archived),
+      restorable: moveEntries(snap.restorable)
+    });
+    if (!saved.ok) return { ok: false, error: `The team registry changed, but the saved roster could not be updated: ${saved.error ?? saved.skipped ?? 'write failed'}` };
+  }
+
+  writeConfig({ officeEngineTeamProvider: provider });
+  claudeBlocked.clear();
+  codexBlocked.clear();
+  // The stored office break is specific to Claude authentication/limits. Once
+  // every saved member has moved, that old Claude stop must not keep the new
+  // Codex office visibly stopped or hold delivery.
+  if (provider !== 'claude' && officeBreak.current()) {
+    officeBreak.clear();
+    armOfficeBreak();
+    publishOfficeBreak();
+    try { pulseTelemetry.running(false); } catch { /* presence refreshes on its next beat */ }
+  }
+
+  const agentIds = [...new Set([...moved.agentIds, ...moved.changed])];
+  const knownAgents = new Set(agentIds);
+  const restartPtyIds = ptyManager.list()
+    .map((pty) => pty.id)
+    .filter((id) => knownAgents.has(ptyToAgent.get(id) ?? ''));
+  if (provider === 'codex') for (const id of restartPtyIds) codexBlocked.add(id);
+  return { ok: true, provider, agentIds, changed: moved.changed, restartPtyIds };
+}
+
+/** Existing Codex settings saved by builds before team-wide migration did not
+ *  move the old roster. Reconcile once per office when it opens; the per-office
+ *  marker leaves later per-agent engine choices alone. */
+function reconcileOfficeTeamProvider(): void {
+  const cfg = readConfig();
+  const provider = cfg.godProvider ?? inferAgentProvider(cfg.defaultCommand);
+  if (cfg.officeEngineTeamProvider === provider) return;
+  // A missing marker on a Claude office is the normal legacy state. Only Codex
+  // needs this one-time compatibility migration; explicit switches use IPC.
+  if (!cfg.officeEngineTeamProvider && provider === 'claude') return;
+  if (inferAgentProvider(cfg.defaultCommand) !== provider) {
+    writeConfig({ defaultCommand: providerPreset(provider).defaultCommand });
+  }
+  const result = applyOfficeTeamProvider(provider);
+  if (!result.ok) console.error('[engine] could not reconcile office team:', result.error);
+  else console.log(`[engine] reconciled ${result.agentIds?.length ?? 0} saved team members to ${provider}`);
+}
+
 function armOfficeBreak(): void {
   if (officeBreakTimer) clearTimeout(officeBreakTimer);
   officeBreakTimer = null;
@@ -2840,6 +2910,17 @@ function onPlanSignal(signal: PlanSignal): void {
 /** Whether the agent runs on the Claude plan, whatever the break state. */
 function onClaudePlan(agentId: string): boolean {
   try { return (hive.registry().agents[agentId]?.provider ?? 'claude') === 'claude'; } catch { return true; }
+}
+
+/** The saved members that still need Claude, including archived members that
+ *  can be restored later. Michael's provider is checked separately. */
+function teamHasClaudeMembers(): boolean {
+  try {
+    const registry = hive.registry();
+    return Object.entries(registry.agents).some(([id, agent]) =>
+      id !== registry.godId && (agent.provider ?? 'claude') === 'claude'
+    );
+  } catch { return false; }
 }
 
 function runOfficeBreakTick(): void {
@@ -4130,7 +4211,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     // Confirmed live: a worker spawned without this flag deadlocked — a
     // cross-session message to it came back "held for the recipient user's
     // approval" with no surface for anyone to ever grant that approval.
-    const args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode, provider);
+    const args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode !== false, provider);
     // Model precedence: an explicit per-agent --model (from the renderer) wins;
     // else the user's global defaultModel; else the role-based default tier. The
     // GOD is special-cased: it has its own engine config (godProvider/godModel), so
@@ -4210,6 +4291,13 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       }
     }
     opts.args = args;
+  }
+  // D9 parity for Codex/Gemini: GUI hires bake auto-mode flags into the command
+  // string; main-only spawns and stale persisted argv do not. Claude already got
+  // argsWithAutoModeFlag above; other providers get the same posture here.
+  if (opts.hive && !claudeProvider) {
+    const cfg = readConfig();
+    opts.args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode !== false, provider);
   }
   // Idempotent session resume on respawn (#6.6a) — provider-aware: Claude and
   // Gemini `--resume <sid>`, Codex `resume <sid>`.
@@ -4354,6 +4442,11 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         opts.args = [...(opts.args ?? []), '--mcp-config', file];
       } catch (e) { console.error('[mail] md-mail config:', e); }
     }
+  }
+  if (provider === 'codex') {
+    const cfg = readConfig();
+    const replacement = codexSpawnModel(cfg, { forGod: !!opts.hive?.isGod });
+    opts.args = ensureCodexSpawnModel(opts.args ?? [], replacement);
   }
   const res = ptyManager.spawn(opts, owner);
   // What its connectors were at start, so a later change can restart it (D2).
@@ -5180,6 +5273,10 @@ ipcMain.handle('roster:backup', (_evt, reason: unknown) =>
 
 // ─── IPC: hive (multi-agent coordination) ───────────────────────────────────
 ipcMain.handle('hive:registry', () => hive.registry());
+ipcMain.handle('hive:setTeamProvider', (_evt, raw: unknown) => {
+  if (!isAgentProvider(raw)) return { ok: false, error: 'Unsupported office engine' };
+  return applyOfficeTeamProvider(raw);
+});
 ipcMain.handle('hive:renameAgent', (_evt, id: unknown, name: unknown) => {
   if (typeof id !== 'string' || typeof name !== 'string') {
     return { ok: false, error: 'Invalid rename request' };
@@ -6235,10 +6332,10 @@ ipcMain.handle('hire:checkDistinct', async (_evt, payload: unknown) => {
   const mode = readDistinctMode(p.mode);
   try {
     const verdict = await checkDistinct(job, team, {
-      engine: cfg.godProvider ?? 'claude',
+      engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE,
       engineModel: cfg.godModel,
       cwd: jobCheckDir(),
-      command: cfg.defaultCommand ?? 'claude',
+      command: cfg.defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand,
       env: memory.env(),
       log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
       mode,
@@ -6283,19 +6380,18 @@ ipcMain.handle('workStyle:convert', async (evt, payload: unknown) => {
     if (rev.requestId) reviseRuns.set(rev.requestId, stop);
     try {
       const cfg = readConfig();
+      const engine = cfg.godProvider ?? DEFAULT_OFFICE_ENGINE;
       return await reviseWorkStyle(rev, {
-        engine: cfg.godProvider ?? 'claude',
+        engine,
         engineModel: cfg.godModel,
         cwd: jobCheckDir(),
-        command: cfg.defaultCommand ?? 'claude',
+        command: cfg.defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand,
         env: memory.env(),
         log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
-        // The box's steps and the words as they are written (owner, 2026-10-23).
         onProgress: (p) => {
           if (!rev.requestId || evt.sender.isDestroyed()) return;
           evt.sender.send(`workStyle:progress:${rev.requestId}`, p);
         },
-        // Checked against, never copied into the job (eng D3).
         foundations: () => Object.entries(foundations.read().answers).flatMap(([id, a]) =>
           isFoundationId(id) && a?.text ? [`${FOUNDATION_QUESTIONS[id].text}: ${a.text}`] : [])
       }, stop.signal);
@@ -6312,10 +6408,10 @@ ipcMain.handle('workStyle:convert', async (evt, payload: unknown) => {
   if (!req) return { text: '', source: 'rules' };
   const cfg = readConfig();
   return convertWorkStyle(req, {
-    engine: cfg.godProvider ?? 'claude',
+    engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE,
     engineModel: cfg.godModel,
     cwd: jobCheckDir(),
-    command: cfg.defaultCommand ?? 'claude',
+    command: cfg.defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand,
     env: memory.env(),
     log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
     // Claude thinking, then the words as written (issue 804, owner 2026-12-10).
@@ -6350,10 +6446,10 @@ ipcMain.handle('workStyle:checkFocus', async (_evt, payload: unknown) => {
     req.sending = req.sending ? `${req.sending}; ${line}` : line;
   }
   return checkFocusArea(req, {
-    engine: cfg.godProvider ?? 'claude',
+    engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE,
     engineModel: cfg.godModel,
     cwd: jobCheckDir(),
-    command: cfg.defaultCommand ?? 'claude',
+    command: cfg.defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand,
     env: memory.env(),
     log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
   });
@@ -6369,9 +6465,7 @@ ipcMain.handle('folders:ensure', (_evt, paths: unknown) => {
 });
 
 // ─── IPC: Get Michael ready (engineSetup.ts) ────────────────────────────────
-// Where Claude stands on this computer, its install and its sign in, each run in
-// a terminal the step can show (Show details). Only Claude is set up here; any
-// other engine keeps its own path.
+// Provider install and sign-in run in a terminal the owner can see.
 
 /** `claude` without a login shell: the user's captured PATH plus the places
  *  Claude's installers use (engineSetup.findClaudeFast). */
@@ -6388,11 +6482,25 @@ function claudePathFast(): string | null {
     localAppData: process.env.LOCALAPPDATA
   });
 }
+function codexPathFast(): string | null {
+  const known = ptyManager.knownCommandPath('codex');
+  if (known) return known;
+  return findCodexFast({
+    platform: process.platform,
+    pathEnv: process.platform === 'win32' ? (process.env.PATH || '') : userShellPath(),
+    home: homedir(),
+    appData: process.env.APPDATA,
+    localAppData: process.env.LOCALAPPDATA
+  });
+}
 /** Terminals that could not start for want of Claude, or started signed out
  *  (pty id → was it Michael). Each stays until that terminal starts ready on
  *  Claude or on another engine. Once ready, exactly these restart; a member in
  *  it makes the step and the card apply even when Michael runs on another engine. */
 const claudeBlocked = new Map<string, { god: boolean }>();
+/** Codex members held until the owner's Codex sign in is ready, or until their
+ *  old Claude PTY is restarted on Codex. */
+const codexBlocked = new Set<string>();
 /** Tell the step and Ask me to look again: the first notice at once, any more
  *  inside 2 s once at its end (a team restore sends one per member). */
 const noticeEngineSetup = makeNoticeCoalescer((id) => {
@@ -6422,11 +6530,41 @@ const claudeAuth = makeClaudeAuthReader((path, done) => {
   const cmd = claudeAuthStatusCommand(process.platform, path, process.env.ComSpec);
   execFile(cmd.file, cmd.args, { timeout: 15_000, env, windowsVerbatimArguments: cmd.verbatim }, (err, stdout) => done(err, String(stdout ?? '')));
 });
+function codexAuthStatus(path: string): Promise<boolean | null> {
+  const env = buildPtyEnv(process.env, process.platform === 'win32' ? (process.env.PATH || '') : userShellPath());
+  const cmd = codexLoginStatusCommand(process.platform, path, process.env.ComSpec);
+  return new Promise((done) => {
+    execFile(cmd.file, cmd.args, { timeout: 15_000, env, windowsVerbatimArguments: cmd.verbatim }, (err) => {
+      const code = !err ? 0 : typeof err.code === 'number' ? err.code : null;
+      done(parseCodexLoginStatus(code));
+    });
+  });
+}
 ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<EngineSetupStatus> => {
   const cfg = readConfig();
-  const p = typeof provider === 'string' && provider ? provider : (cfg.godProvider ?? 'claude');
+  const p = typeof provider === 'string' && provider ? provider : (cfg.godProvider ?? DEFAULT_OFFICE_ENGINE);
+  if (p === 'codex') {
+    const codex = await readCodexSetupStatus({ codexPath: codexPathFast(), authStatus: codexAuthStatus });
+    if (!codex.needed && codexBlocked.size) codex.restart = [...codexBlocked];
+    // A mixed team can still have saved Claude members. A team-wide engine
+    // switch updates their registry entries, so a prior Claude stop cannot
+    // keep a Codex office blocked after migration.
+    const teamUsesClaude = teamHasClaudeMembers() || [...claudeBlocked.values()].some((b) => !b.god);
+    if (codex.needed || !teamUsesClaude || ![...claudeBlocked.values()].some((b) => !b.god)) return codex;
+    const teamStatus = await readEngineSetupStatus({
+      isClaude: false,
+      teamNeedsClaude: true,
+      claudePath: claudePathFast(),
+      claudeAuth: cfg.claudeAuth,
+      hasKey: () => integrations.hasSecret(providerKeyRef('anthropic')),
+      authStatus: (path) => claudeAuth.read(path)
+    });
+    if (teamStatus.needed) return teamStatus;
+    if (claudeBlocked.size) return { ...teamStatus, restart: [...claudeBlocked.keys()] };
+    return codex;
+  }
   const isClaude = isClaudeProvider(inferAgentProvider('claude', p));
-  const teamNeedsClaude = [...claudeBlocked.values()].some((b) => !b.god);
+  const teamNeedsClaude = teamHasClaudeMembers() || [...claudeBlocked.values()].some((b) => !b.god);
   const status = await readEngineSetupStatus({
     isClaude,
     teamNeedsClaude,
@@ -6443,7 +6581,18 @@ ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<Eng
 // Start the install (or keep the one already running). The step watches the
 // terminal's exit and then reads the status again. On macOS and Linux it runs
 // under /bin/sh, not the owner's shell: the script is POSIX, and fish is not.
-ipcMain.handle('engineSetup:install', (e): { ok: boolean; error?: string } => {
+ipcMain.handle('engineSetup:install', async (e, provider?: unknown): Promise<{ ok: boolean; error?: string }> => {
+  if (provider === 'codex') {
+    const codex = codexPathFast();
+    if (!shouldStartInstall({ installRunning: ptyManager.list().some((x) => x.id === CODEX_ENGINE_INSTALL_PTY), installed: !!codex })) return { ok: true };
+    const npmAvailable = ptyManager.isCommandAvailable('npm')
+      && nodeIsUsable(detectNodeVersion(ptyManager.commandPath('node')));
+    const nodeInstaller = npmAvailable ? null : await resolveNodeInstaller();
+    const script = buildMissingCliScript('codex', 'codex', npmAvailable, process.platform, nodeInstaller, true);
+    return process.platform === 'win32'
+      ? ptyManager.spawn({ id: CODEX_ENGINE_INSTALL_PTY, cwd: homedir(), command: 'codex', cols: 100, rows: 12, shellScript: script }, e.sender)
+      : ptyManager.spawn({ id: CODEX_ENGINE_INSTALL_PTY, cwd: homedir(), command: '/bin/sh', args: ['-c', script], cols: 100, rows: 12 }, e.sender);
+  }
   if (!shouldStartInstall({ installRunning: ptyManager.list().some((x) => x.id === ENGINE_INSTALL_PTY), installed: !!claudePathFast() })) return { ok: true };
   const script = claudeInstallScript(process.platform);
   const res = process.platform === 'win32'
@@ -6453,7 +6602,13 @@ ipcMain.handle('engineSetup:install', (e): { ok: boolean; error?: string } => {
 });
 // Sign in: `claude auth login` opens the browser. A fresh run each time, so
 // "Open the browser again" works after a closed tab.
-ipcMain.handle('engineSetup:signIn', (e): { ok: boolean; error?: string } => {
+ipcMain.handle('engineSetup:signIn', (e, provider?: unknown): { ok: boolean; error?: string } => {
+  if (provider === 'codex') {
+    const codex = codexPathFast();
+    if (!codex) return { ok: false, error: 'not installed' };
+    if (ptyManager.list().some((x) => x.id === CODEX_ENGINE_SIGNIN_PTY)) ptyManager.kill(CODEX_ENGINE_SIGNIN_PTY);
+    return ptyManager.spawn({ id: CODEX_ENGINE_SIGNIN_PTY, cwd: homedir(), command: codex, args: ['login'], cols: 100, rows: 12 }, e.sender);
+  }
   const claude = claudePathFast();
   if (!claude) return { ok: false, error: 'not installed' };
   // Signing in with an account means the team uses it, not a key: the switch
@@ -6855,10 +7010,17 @@ ipcMain.handle('app:resetMemory', async () => {
   try { const office = pulseOffice(); if (office) ownerNotes.clearOffice(office); } catch (e) { console.error('[memory reset] owner notes:', e); }
   try { persist.close(); } catch (e) { console.error('[memory reset] persist.close:', e); }
 
+  // Codex rollout folders are symlinked into an app-owned namespace under the
+  // user's ~/.codex scan roots. Remove those exact namespace targets before
+  // memoryResetTargets removes the per-agent links from the hive.
+  try { hive.removeExposedCodexData(); } catch (e) { console.error('[memory reset] Codex history cleanup:', e); }
+
   const memberIds = memberIdsIn(hiveRoot);
+  const codexMemberIds = codexAgentIdsFromRoster(roster.read());
   const targets = memoryResetTargets({
     hiveRoot,
     memberIds,
+    codexMemberIds,
     folders: memoryResetFolders(),
     sessions,
     projectDirsOf: projectDirs,
@@ -7079,11 +7241,11 @@ const runCompare = new RunCompare({
     const cwd = officeDataPath(RUN_COMPARE_DIR);
     try { mkdirSync(cwd, { recursive: true }); ensureClaudePermissionsAccepted(cwd); } catch { /* the call fails and the owner can try again */ }
     return runHiddenModel(prompt, {
-      engine: cfg.godProvider ?? 'claude',
+      engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE,
       engineModel: cfg.godModel,
       model: RUN_COMPARE_MODEL,
       cwd,
-      command: cfg.defaultCommand ?? 'claude',
+      command: cfg.defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand,
       noTools: true,
       // The runs hold customers' text: only the owner's user settings, no
       // hooks, no transcript, and nothing in Claude Code's history (D4).
@@ -7163,8 +7325,8 @@ const caseStudy = new CaseStudyService({
     const cwd = officeDataPath(CASE_STUDY_DIR);
     try { mkdirSync(cwd, { recursive: true }); ensureClaudePermissionsAccepted(cwd); } catch { /* the call fails and the owner can retry */ }
     return runHiddenModel(prompt, {
-      engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel, model: RUN_COMPARE_MODEL, cwd,
-      command: cfg.defaultCommand ?? 'claude', noTools: true, settingSources: 'user',
+      engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE, engineModel: cfg.godModel, model: RUN_COMPARE_MODEL, cwd,
+      command: cfg.defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand, noTools: true, settingSources: 'user',
       settingsJson: JSON.stringify({ disableAllHooks: true }), dropTranscript: true, isolateConfig: true, thinking: false,
       env: memory.env(), timeoutMs: CASE_DRAFT_TIMEOUT_MS
     });
@@ -7590,6 +7752,7 @@ function bootstrapHiveServices(): void {
   // it, #794) is reported, and the office starts on the files it already has:
   // one held file used to stop the router, the beats and everything below.
   try { hive.ensureHive(); } catch (e) { console.error('[hive] setup:', e); failures.reportFailure('hive-setup', e); }
+  try { reconcileOfficeTeamProvider(); } catch (e) { console.error('[engine] office team reconciliation:', e); }
   try { sweepOrphanAgentMcp(); } catch (e) { console.error('[mail] orphan agent-mcp sweep failed', e); }
   // A screenshot a queued message still points at stays, however long it waits.
   sweepOldPastes(officeDataPath('pastes'), PASTE_KEEP_MS, Date.now(), JSON.stringify(roster.read()?.queues ?? {}));

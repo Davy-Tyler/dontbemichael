@@ -16,6 +16,7 @@ import { ProviderLogo } from './ProviderLogo';
 import { modelsForProvider, onboardingEngineChoices, teamDefaultsFromMichael, type AgentProvider, type HarnessConfig } from '@/store/config';
 import { isClaudeProvider, providerPreset } from '@shared/agentProvider';
 import { GetMichaelReady, GetMichaelReadyInfo } from './GetMichaelReady';
+import { GetCodexReady } from './GetCodexReady';
 import {
   classifyEngineAvailability, engineBlocksOnboarding
 } from '@shared/engineAvailability';
@@ -76,6 +77,7 @@ const glyphFor = (glyph?: string): string =>
 
 /** Anthropic's plan comparison, linked from the manager step's Max plan note. */
 const CLAUDE_PLANS_URL = 'https://claude.com/pricing';
+const CHATGPT_PLANS_URL = 'https://chatgpt.com/pricing';
 
 // One-liner of what each engine is, shown under its row on the orchestrator step.
 const PROVIDER_BLURB_KEYS: Partial<Record<AgentProvider, string>> = {
@@ -295,7 +297,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
   // Get Michael ready (docs/designs/get-michael-ready.md): with Claude, setup
   // ends on a Ready step that installs it and signs the owner in, where they
   // can see it. Open the office waits for it; Set up later does not.
-  const withReady = isClaudeProvider(godProvider);
+  const withReady = isClaudeProvider(godProvider) || godProvider === 'codex';
   const lastStep: Step = withReady ? 'ready' : 'permissions';
   const [engineReady, setEngineReady] = useState(false);
 
@@ -626,7 +628,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
           <div style={{ padding: '22px 22px 4px' }}>
             <h1 style={{ margin: 0, fontSize: 22, fontWeight: 600, letterSpacing: '-0.03em', color: 'var(--cth-ink)', display: 'flex', alignItems: 'center', gap: 8 }}>
               {stepTitle}
-              {step === 'ready' && <GetMichaelReadyInfo />}
+              {step === 'ready' && <GetMichaelReadyInfo provider={godProvider} />}
             </h1>
           </div>
           <div style={{ padding: '14px 22px 22px', display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -863,7 +865,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
             {step === 'orchestrator' && (
               <>
                 <p style={{ margin: 0, fontSize: 14, lineHeight: '22px' }}>
-                  {t('onboarding.orchestrator.desc')}
+                  {t(godProvider === 'codex' ? 'onboarding.orchestrator.descCodex' : 'onboarding.orchestrator.desc')}
                 </p>
 
                 <div style={{
@@ -874,7 +876,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                 }}>
                   <span style={{ flexShrink: 0, marginTop: 1 }}><Icon name="sparkle" /></span>
                   <span>
-                    <Trans i18nKey="onboarding.orchestrator.cliAgent" components={{ strong: <span style={{ color: 'var(--cth-ink-900)' }} /> }}>
+                  <Trans i18nKey={godProvider === 'codex' ? 'onboarding.orchestrator.cliAgentCodex' : 'onboarding.orchestrator.cliAgent'} components={{ strong: <span style={{ color: 'var(--cth-ink-900)' }} /> }}>
                       <strong>Claude Code</strong>, made by Anthropic, is the AI that powers
                       your office. It runs right here on this computer. <strong>Your manager</strong> is
                       always on and runs your whole office. We recommend Opus 5.5, the newest model.
@@ -1042,16 +1044,10 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                   background: 'var(--cth-peach-light)', boxShadow: 'inset 0 0 0 2px var(--cth-peach)',
                   fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-700)'
                 }}>
-                  <span>
-                    <Trans i18nKey="onboarding.orchestrator.maxPlan" components={{ strong: <span style={{ color: 'var(--cth-ink-900)' }} /> }}>
-                      <strong>You&apos;ll need a Claude Max plan</strong> to keep your office running
-                      full time. Smaller plans reach their usage limit during the day, and the
-                      office pauses until the limit resets.
-                    </Trans>
-                  </span>
+                  <span>{t(godProvider === 'codex' ? 'onboarding.orchestrator.codexUsage' : 'onboarding.orchestrator.maxPlan')}</span>
                   <div>
-                    <PixelButton variant="ghost" size="sm" onClick={() => { void window.cth.openExternal(CLAUDE_PLANS_URL); }}>
-                      {t('onboarding.orchestrator.seePlans')}
+                    <PixelButton variant="ghost" size="sm" onClick={() => { void window.cth.openExternal(godProvider === 'codex' ? CHATGPT_PLANS_URL : CLAUDE_PLANS_URL); }}>
+                      {t(godProvider === 'codex' ? 'onboarding.orchestrator.seeChatGPTPlans' : 'onboarding.orchestrator.seePlans')}
                     </PixelButton>
                   </div>
                 </div>
@@ -1123,7 +1119,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
               </>
             )}
 
-            {step === 'ready' && add && (
+            {step === 'ready' && add && isClaudeProvider(godProvider) && (
               <ClaudeAccountChoice
                 newName={businessName.trim() || t('addBusiness.thisBusiness')}
                 openName={add.openBusinessName || t('addBusiness.openBusiness')}
@@ -1132,12 +1128,13 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
               />
             )}
             {/* Its own account is signed in when it opens, in its own Claude folder. */}
-            {step === 'ready' && !(add && claudeLogin === 'own') && <GetMichaelReady provider={godProvider} onReadyChange={setEngineReady} />}
+            {step === 'ready' && godProvider === 'codex' && <GetCodexReady onReadyChange={setEngineReady} />}
+            {step === 'ready' && godProvider !== 'codex' && !(add && claudeLogin === 'own') && <GetMichaelReady provider={godProvider} onReadyChange={setEngineReady} />}
 
             {step === 'permissions' && (
               <>
                 {/* AUTONOMY — one choice that maps to each engine's flag: autoMode →
-                    claude bypassPermissions / codex -a never -s workspace-write
+                    claude bypassPermissions / codex --dangerously-bypass-approvals-and-sandbox
                     (sandbox kept), etc.; off → each engine's ask-first default. */}
                 <h3 style={groupName}>
                   {t('onboarding.permissions.autonomyHead')}

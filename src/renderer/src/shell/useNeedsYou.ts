@@ -188,7 +188,7 @@ function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests
   const restart = merged.engineSetup?.restart ?? [];
   if (wasNeeded && merged.engineSetup?.applies && !merged.engineSetup.needed && restart.length
     && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-    window.dispatchEvent(new CustomEvent(ENGINE_READY_EVENT, { detail: { restart } }));
+    window.dispatchEvent(new CustomEvent(ENGINE_READY_EVENT, { detail: { restart, provider: merged.engineSetup.provider ?? 'claude' } }));
   }
 }
 

@@ -25,11 +25,11 @@ much cheaper than finding out in review.
 - **Paths with spaces are real.** Several shipped bugs came from a hive folder
   living under a directory with a space in its name. Quote, and test one.
 - **The code carries twelve agent CLIs; this build offers one.** Setup offers
-  only the engines in `BUILD_ENGINES` (`src/shared/agentProvider.ts`), which is
-  Claude Code today, but every other preset stays wired so it can come back by
-  adding its id there. Keep shared behaviour provider neutral and put provider
-  specific logic behind an explicit check. Anything that assumes Claude Code
-  specifically will break the other eleven when they return.
+  only the engines in `BUILD_ENGINES` (`src/shared/agentProvider.ts`), OpenAI
+  Codex today, but every other preset stays wired so it can come back by adding
+  its id there. Keep shared behaviour provider neutral and put provider specific
+  logic behind an explicit check. Anything that assumes Claude Code specifically
+  will break Codex and the other ten when they share a path.
 - **Hidden surfaces have one switch each.** Git views, the IDE, temporary
   workers, voice and the organisation trigger are off in this build through
   `src/shared/buildFeatures.ts`. Gate new code for those surfaces on the same

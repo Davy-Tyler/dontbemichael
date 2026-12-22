@@ -157,7 +157,7 @@ export type ReviseFailure = 'no-name' | 'not-started' | 'slow' | 'unreadable' | 
 export type ReviseResult = ReviseAnswer | { kind: 'error'; reason: ReviseFailure | 'cancelled' };
 
 /** A hidden run's failure as the owner's reason. */
-export function reviseFailure(result: { ok: boolean; error?: string }, engine: HiddenModelEngine['engine'] = 'claude'): ReviseFailure {
+export function reviseFailure(result: { ok: boolean; error?: string }, engine: HiddenModelEngine['engine'] = 'codex'): ReviseFailure {
   if (result.ok) return 'unreadable';
   if (/never took the prompt/.test(result.error ?? '')) return 'not-started';
   if (/timed out/.test(result.error ?? '')) return 'slow';

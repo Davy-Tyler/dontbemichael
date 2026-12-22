@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { useStore, type Agent, ACTION_CLOCKING_IN } from '@/store/store';
+import { modelIdForProvider, spawnCommandNeedsRebuild } from '@shared/agentProvider';
 import { buildSpawnCommand, inferAgentProvider, tokenizeCommand, type HarnessConfig } from '@/store/config';
 import { roleForHiveSpawn } from '@shared/agentRole';
 import { RESEARCH_ID } from '@shared/research';
@@ -78,6 +79,11 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
     // The team coming back is an opening: the card and the pill say so.
     useStore.getState().reopenOffice();
     emit();
+    // Main owns the current provider for each durable member. A saved Office
+    // engine switch can be newer than this origin's local roster, so reconcile
+    // before choosing commands for a boot restore.
+    const registry = await window.cth.hiveRegistry().catch(() => null);
+    if (registry?.agents) useStore.getState().syncAgentProviders(registry.agents);
     const restorableAgents = useStore.getState().restorableAgents;
     // Tally every agent's outcome so the run ALWAYS leaves a visible trace — the
     // original bug was that every failure path was console-only, so a click that
@@ -103,7 +109,10 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
         // entire restore a silent no-op after the first bad agent.
         try {
           const provider = inferAgentProvider(a.command, a.provider);
-          const command = (a.command ?? '').trim() || (config ? buildSpawnCommand(config, a.model, provider) : '');
+          const recorded = (a.command ?? '').trim();
+          const command = config && spawnCommandNeedsRebuild(recorded, provider, config.autoMode)
+            ? buildSpawnCommand(config, modelIdForProvider(provider, a.model, config.providerDefaultModels?.[provider]), provider)
+            : recorded || (config ? buildSpawnCommand(config, a.model, provider) : '');
           if (!command || !a.cwd) {
             // No spawn recipe (an old entry persisted before `command`, with no
             // config to rebuild one). Keep it restorable and SAY why rather than

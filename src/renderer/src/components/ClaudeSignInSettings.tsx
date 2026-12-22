@@ -1,6 +1,7 @@
 import type { CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNeedsYou } from '@/shell/useNeedsYou';
+import { useStore } from '@/store/store';
 import { groupName, panelStyle } from './fieldText';
 import { GetMichaelReady } from './GetMichaelReady';
 import { InfoTip } from './InfoTip';
@@ -15,13 +16,14 @@ import { InfoTip } from './InfoTip';
 export function ClaudeSignInSettings() {
   const { t } = useTranslation();
   const { engineSetup } = useNeedsYou();
-  if (!engineSetup?.applies || !engineSetup.installed) return null;
+  const hasClaudeAgents = useStore((s) => s.agents.some((agent) => !agent.provider || agent.provider === 'claude'));
+  if (!engineSetup?.applies || !engineSetup.installed || (engineSetup.provider === 'codex' && !hasClaudeAgents)) return null;
   return (
     <div data-claude-sign-in="" style={group}>
       <h3 style={{ ...groupName, display: 'flex', gap: 6, alignItems: 'center' }}>
         {t('settings.claudeSignIn.title')}<InfoTip text={t('settings.claudeSignIn.tip')} />
       </h3>
-      <GetMichaelReady manage />
+      <GetMichaelReady provider="claude" manage />
     </div>
   );
 }

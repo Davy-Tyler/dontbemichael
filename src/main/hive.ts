@@ -48,7 +48,7 @@ import {
   existsSync, mkdirSync, readFileSync, writeFileSync, renameSync,
   readdirSync, statSync, lstatSync, mkdtempSync, realpathSync, rmSync, appendFileSync,
   symlinkSync, unlinkSync, copyFileSync, cpSync, chmodSync,
-  openSync, fstatSync, closeSync, ftruncateSync, writeSync, readSync, constants, type Stats
+  readlinkSync, openSync, fstatSync, closeSync, ftruncateSync, writeSync, readSync, constants, type Stats
 } from 'node:fs';
 import { join, dirname, basename, isAbsolute, relative, resolve, sep } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
@@ -65,13 +65,17 @@ import type { AgentUsageSample } from './usage';
 import type { CostLedgerRow } from './costLedger';
 import { COMMAND_GROUPS } from '../shared/claudeCommands';
 import {
+  DEFAULT_OFFICE_ENGINE,
   isClaudeProvider,
   isHiveAwareProvider,
+  modelIdForProvider,
   providerPreset,
   bridgeOf,
+  sanitizeCodexConfigToml,
   type AgentProvider,
   ON_SHIFT_PROMPT
 } from '../shared/agentProvider';
+import { readConfig } from './config';
 import { answeredAtOf, cardConversation, cardText, jobChangeAsk, jobChangeAskNotes, openAskIndexes, raiserOf } from '../shared/askMeRouting';
 import { dueLeftovers, leftoverDueNote, leftoversToDecide } from '../shared/askLeftovers';
 import { GOT_IT, GOT_IT_STREAK, gotItStreak, keepShowingNote, NOT_NEEDED, noticeKey, noticeKindOf, skipNoticeLine } from '../shared/noticeCards';
@@ -1521,7 +1525,7 @@ export class HiveManager {
     // started with.
     if (opts.theme) env.COLORFGBG = opts.theme === 'dark' ? '15;0' : '0;15';
 
-    const claudeProvider = isClaudeProvider(meta.provider ?? 'claude');
+    const claudeProvider = isClaudeProvider(meta.provider ?? DEFAULT_OFFICE_ENGINE);
 
     // Non-hive-aware providers (OpenAI's `codex`, Google's `gemini`) don't
     // understand Claude Code's flags (no `--append-system-prompt`, no telemetry,
@@ -1538,7 +1542,7 @@ export class HiveManager {
     //    bare prompt as a trailing arg (node-pty passes argv literally, so it
     //    arrives as one positional argument after codex's own flags).
     if (!isHiveAwareProvider(meta.provider)) {
-      const preset = providerPreset(meta.provider ?? 'claude');
+      const preset = providerPreset(meta.provider ?? DEFAULT_OFFICE_ENGINE);
       const flag = preset.initialPromptFlag;
       const prompt = this.injectedPrompt(meta, dir, root, opts.knowledgeGraph ?? false, opts.kgCliPath, opts.businessFolder, opts.docTextCliPath, opts.kgRoot, opts.meaningSearch, opts.business);
       this._injectedPrompts.set(meta.id, prompt);
@@ -1565,8 +1569,8 @@ export class HiveManager {
               // that already vets hook sources"). Without it the hooks silently
               // never fire. Must precede the positional prompt.
               preArgs.push('--dangerously-bypass-hook-trust');
-              // Auto mode keeps codex's OS sandbox (`-a never -s workspace-write`,
-              // agentProvider.ts). workspace-write only covers cwd, so the agent
+              // Auto mode uses the full bypass flag (agentProvider.ts). When the
+              // sandbox is on, workspace-write only covers cwd, so the agent
               // folder (inbox/.done, memory.md, outbox) and the triage folder are
               // added as extra writable roots; Michael also gets the hive for the
               // board (engineWritableDirs). Harmless outside auto mode.
@@ -1723,6 +1727,37 @@ export class HiveManager {
       return { ok: true };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /** Move every saved member in this office to the selected engine. The app's
+   *  Office engine selector is a team-wide switch: old providers cannot remain
+   *  on the floor after the owner changes it. Provider sessions are not
+   *  portable, so their recorded session id is dropped and the renderer starts
+   *  each live PTY with the new CLI. */
+  setTeamProvider(provider: AgentProvider): { ok: boolean; agentIds: string[]; changed: string[]; error?: string } {
+    const root = this.root();
+    if (!root) return { ok: true, agentIds: [], changed: [] };
+    try {
+      const reg = this.rosterForSave();
+      if (!reg) return { ok: false, agentIds: [], changed: [], error: ROSTER_UNREADABLE };
+      const agentIds = Object.keys(reg.agents);
+      const changed: string[] = [];
+      for (const [id, agent] of Object.entries(reg.agents)) {
+        if (agent.provider === provider) continue;
+        agent.provider = provider;
+        delete agent.sessionId;
+        agent.lastSeen = Date.now();
+        changed.push(id);
+      }
+      if (changed.length) {
+        this.saveRoster(reg);
+        this.appendLog({ kind: 'provider-switch', provider, members: changed.length });
+        this.commit(`hive: switch team to ${provider}`);
+      }
+      return { ok: true, agentIds, changed };
+    } catch (e) {
+      return { ok: false, agentIds: [], changed: [], error: e instanceof Error ? e.message : String(e) };
     }
   }
 
@@ -5729,10 +5764,18 @@ export class HiveManager {
 
   /** Write developer instructions into an existing CODEX_HOME's config.toml,
    *  ensuring resumed sessions pick up updated work style / role text (#298). */
+  private codexConfigModelFallback(): string | undefined {
+    try {
+      const cfg = readConfig();
+      return modelIdForProvider('codex', cfg.godModel, cfg.providerDefaultModels?.codex);
+    } catch { return undefined; }
+  }
+
   writeCodexInstructions(codexHome: string, instructions: string): void {
     try {
       const configPath = join(codexHome, 'config.toml');
       let config = existsSync(configPath) ? readFileSync(configPath, 'utf8') : '';
+      config = sanitizeCodexConfigToml(config, this.codexConfigModelFallback());
       config = config.replace(/^\s*developer_instructions\s*=.*(\r?\n)?/gm, '');
       config = `developer_instructions = ${JSON.stringify(instructions)}\n\n` + config;
       this.atomicWriteText(configPath, config);
@@ -5764,16 +5807,41 @@ export class HiveManager {
     const home = join(dir, '.codex');
     try {
       mkdirSync(home, { recursive: true });
-      const userHome = join(homedir(), '.codex');
+      const userHome = resolve(process.env.CODEX_HOME?.trim() || join(homedir(), '.codex'));
       // Symlink the user's login so the isolated home authenticates as them.
       // (config.toml is NOT symlinked — we write our own below, seeded from theirs,
       // because it must carry our [hooks] tables.) Fall back to copy where symlinks
-      // need privilege (Windows). Idempotent — skip if already linked.
+      // need privilege (Windows). Refresh a copied auth file on every spawn: the
+      // owner may have signed in after this worker's CODEX_HOME was first created.
       const authSrc = join(userHome, 'auth.json');
       const authDest = join(home, 'auth.json');
-      if (existsSync(authSrc) && !existsSync(authDest)) {
-        try { symlinkSync(authSrc, authDest); }
-        catch { try { copyFileSync(authSrc, authDest); } catch { /* best-effort */ } }
+      if (existsSync(authSrc)) {
+        let linkedToOwner = false;
+        let copied = false;
+        try {
+          const destStat = lstatSync(authDest);
+          if (destStat.isSymbolicLink()) {
+            try { linkedToOwner = resolve(dirname(authDest), readlinkSync(authDest)) === resolve(authSrc); }
+            catch { /* replace an unreadable app-managed link below */ }
+            if (!linkedToOwner) unlinkSync(authDest);
+          } else {
+            copyFileSync(authSrc, authDest);
+            try { chmodSync(authDest, 0o600); } catch { /* Windows ACLs own this */ }
+            copied = true;
+          }
+        } catch { /* no destination yet */ }
+        if (!linkedToOwner && !copied) {
+          try { symlinkSync(authSrc, authDest); }
+          catch {
+            try {
+              copyFileSync(authSrc, authDest);
+              try { chmodSync(authDest, 0o600); } catch { /* Windows ACLs own this */ }
+            } catch { /* best-effort; the CLI will report missing sign in */ }
+          }
+        }
+      } else {
+        // Do not let a copied credential survive a global Codex logout.
+        try { unlinkSync(authDest); } catch { /* absent or already removed */ }
       }
       // The managed app-server daemon used by Codex Remote Control is launched
       // from the standalone install rooted at $CODEX_HOME/packages. Share the
@@ -5816,6 +5884,7 @@ export class HiveManager {
       const shim = this.shimPath();
       const userConfigPath = join(userHome, 'config.toml');
       let config = existsSync(userConfigPath) ? readFileSync(userConfigPath, 'utf8') : '';
+      config = sanitizeCodexConfigToml(config, this.codexConfigModelFallback());
       if (instructions) {
         config = config.replace(/^\s*developer_instructions\s*=.*(\r?\n)?/gm, '');
         config = `developer_instructions = ${JSON.stringify(instructions)}\n\n` + config;

@@ -4,16 +4,16 @@ import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import type { EngineSetupStatus } from '@shared/engineSetup';
 import { Dialog } from '@/shell/Dialog';
 import { refreshNeedsYou } from '@/shell/useNeedsYou';
+import { restartOfficeForProvider } from '@/shell/restartStoppedMichael';
 import { PixelButton } from './PixelButton';
 import { GetMichaelReady } from './GetMichaelReady';
+import { GetCodexReady } from './GetCodexReady';
 
 /**
  * Michael can't start yet (docs/designs/get-michael-ready.md): on Ask me while
- * Claude Code is missing or signed out, so an owner who chose Set up later, or
- * whose Claude went away, is never left with an office that silently does
- * nothing. It opens the same Get Michael ready rows as setup's last step. The
- * team restarts when Claude turns ready, however that happens (useHive), not
- * from this card.
+ * his configured engine is missing or signed out, so an owner who chose Set up
+ * later, or whose sign-in went away, is never left with an office that silently
+ * does nothing. It opens the same engine-specific setup rows as onboarding.
  */
 export function EngineSetupCard({ status }: { status: EngineSetupStatus | null }) {
   const { t } = useTranslation();
@@ -49,7 +49,12 @@ export function EngineSetupCard({ status }: { status: EngineSetupStatus | null }
           onClose={done}
           footer={<PixelButton variant="primary" size="md" onClick={done}>{ready ? t('engineSetup.done') : t('common.close')}</PixelButton>}
         >
-          <GetMichaelReady onReadyChange={setReady} />
+          {status.provider === 'codex'
+            ? <GetCodexReady onReadyChange={setReady} onSignInComplete={() => restartOfficeForProvider('codex')} />
+            : <GetMichaelReady provider={status.provider} onReadyChange={(next) => {
+                setReady(next);
+                if (next && status.provider) restartOfficeForProvider(status.provider);
+              }} />}
         </Dialog>
       )}
     </>

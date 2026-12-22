@@ -1,16 +1,23 @@
+import type { AgentProvider } from './agentProvider';
+
 /** Where Michael's engine stands for the Get Michael ready step and its Ask me
  *  card (docs/designs/get-michael-ready.md). Shared by main and the renderer. */
 
 /** The setup terminals main runs. Not agents: no hive record, no relaunch. */
 export const ENGINE_INSTALL_PTY = 'engine-setup-install';
 export const ENGINE_SIGNIN_PTY = 'engine-setup-signin';
+export const CODEX_ENGINE_INSTALL_PTY = 'engine-setup-codex-install';
+export const CODEX_ENGINE_SIGNIN_PTY = 'engine-setup-codex-signin';
 
 export function isEngineSetupPty(id: string): boolean {
-  return id === ENGINE_INSTALL_PTY || id === ENGINE_SIGNIN_PTY;
+  return id === ENGINE_INSTALL_PTY || id === ENGINE_SIGNIN_PTY
+    || id === CODEX_ENGINE_INSTALL_PTY || id === CODEX_ENGINE_SIGNIN_PTY;
 }
 
 export interface EngineSetupStatus {
-  /** False for an engine this step does not set up (anything but Claude). */
+  /** Engine whose install or sign-in this status describes. */
+  provider?: AgentProvider;
+  /** False for an engine this step does not set up. */
   applies: boolean;
   /** Michael runs on another engine, but a team member on Claude could not
    *  start for want of it: the card speaks about the team, not Michael. */
@@ -19,7 +26,7 @@ export interface EngineSetupStatus {
   /** null: installed, but the sign in state could not be read. Never blocks. */
   signedIn: boolean | null;
   email?: string;
-  /** How Claude signs in: the owner's Claude account or an Anthropic API key. */
+  /** Provider-specific sign-in method, when the engine exposes one. */
   method?: 'account' | 'apiKey';
   /** Michael cannot start until this is done. */
   needed: boolean;

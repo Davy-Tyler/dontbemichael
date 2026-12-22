@@ -7,9 +7,17 @@ const loadTs = require('./load-ts.cjs');
 const {
   AGENT_PROVIDER_PRESETS,
   BUILD_ENGINES,
+  commandCarriesClaudeModel,
+  codexSpawnModel,
+  ensureCodexSpawnModel,
   inferAgentProvider,
   isAgentProvider,
-  providerPreset
+  modelIdForProvider,
+  normalizeAgentForBuild,
+  providerPreset,
+  sanitizeCodexConfigToml,
+  sanitizeSpawnArgs,
+  spawnCommandNeedsRebuild
 } = loadTs('src/shared/agentProvider.ts');
 const {
   buildSpawnCommand,
@@ -43,11 +51,54 @@ test('provider commands use matching models and equivalent bypass modes', () => 
   );
   assert.equal(
     buildSpawnCommand(autoConfig, 'gpt-5.6-sol', 'codex'),
-    'codex --model gpt-5.6-sol -a never -s workspace-write'
+    'codex --model gpt-5.6-sol --dangerously-bypass-approvals-and-sandbox'
+  );
+  assert.equal(
+    buildSpawnCommand({ ...autoConfig, providerDefaultModels: { codex: 'gpt-6-astra' } }, 'claude-opus-5-5', 'codex'),
+    'codex --model gpt-6-astra --dangerously-bypass-approvals-and-sandbox'
+  );
+  assert.equal(modelIdForProvider('codex', 'claude-opus-5-5', 'gpt-6-astra'), 'gpt-6-astra');
+  assert.deepEqual(
+    sanitizeSpawnArgs('codex', ['codex', '--model', 'claude-opus-5-5', '-a', 'never'], 'gpt-6-astra'),
+    ['codex', '--model', 'gpt-6-astra', '-a', 'never']
+  );
+  assert.equal(commandCarriesClaudeModel('codex --model claude-opus-5-5'), true);
+  assert.ok(!sanitizeCodexConfigToml('model = "claude-opus-5-5"\nother = 1', 'gpt-6-astra').includes('claude-opus'));
+  assert.match(sanitizeCodexConfigToml('model = "claude-opus-5-5"', 'gpt-6-astra'), /model = "gpt-6-astra"/);
+  assert.equal(
+    codexSpawnModel({ godModel: 'claude-opus-5-5', providerDefaultModels: { codex: 'gpt-6-astra' } }, { forGod: true }),
+    'gpt-6-astra'
+  );
+  assert.deepEqual(
+    ensureCodexSpawnModel(['resume', 'sess-1', 'prompt'], 'gpt-6-astra'),
+    ['resume', '--model', 'gpt-6-astra', 'sess-1', 'prompt']
+  );
+  assert.deepEqual(
+    normalizeAgentForBuild({ provider: 'codex', command: 'codex --model claude-opus-5-5', model: 'claude-opus-5-5' }),
+    { provider: 'codex', command: '', model: undefined }
   );
   assert.equal(
     buildSpawnCommand(autoConfig, 'pro', 'gemini'),
     'gemini --model pro --approval-mode=yolo'
+  );
+  assert.equal(spawnCommandNeedsRebuild('', 'codex', true), true);
+  assert.equal(
+    spawnCommandNeedsRebuild('codex --model gpt-5.6-sol', 'codex', true),
+    true,
+    'missing auto posture rebuilds'
+  );
+  assert.equal(
+    spawnCommandNeedsRebuild('codex --model gpt-5.6-sol -a never -s workspace-write', 'codex', true),
+    true,
+    'legacy sandbox posture rebuilds'
+  );
+  assert.equal(
+    spawnCommandNeedsRebuild(
+      'codex --model gpt-5.6-sol --dangerously-bypass-approvals-and-sandbox',
+      'codex',
+      true
+    ),
+    false
   );
 });
 
@@ -111,13 +162,10 @@ test('God only sees providers that can drain hive inbox messages', () => {
   );
 });
 
-test('this build offers only Claude Code at setup, and keeps Codex and Gemini in the code', () => {
-  // The owner's call (2026-09-23): the current build supports Claude Code only.
-  // Codex and Gemini stay wired so each can come back by adding its id to
-  // BUILD_ENGINES, with no other change (the rest went 2026-11-11).
-  assert.deepEqual([...BUILD_ENGINES], ['claude']);
+test('this build offers Codex at setup, and keeps Claude and Gemini in the code', () => {
+  assert.deepEqual([...BUILD_ENGINES], ['codex']);
   const { eligible, workersOnly } = onboardingEngineChoices();
-  assert.deepEqual(eligible.map((preset) => preset.id), ['claude']);
+  assert.deepEqual(eligible.map((preset) => preset.id), ['codex']);
   assert.deepEqual(workersOnly, [], 'engines this build does not offer are not shown, not even disabled');
   for (const id of ['codex', 'gemini']) {
     assert.ok(AGENT_PROVIDER_PRESETS.some((p) => p.id === id), `${id} preset must stay in the code`);

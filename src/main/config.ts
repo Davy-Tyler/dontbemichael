@@ -11,6 +11,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rename
 import { dirname, join } from 'node:path';
 import { homedir } from 'node:os';
 import {
+  DEFAULT_OFFICE_ENGINE,
   onRetiredEngine,
   providerPreset,
   type AgentProvider
@@ -313,6 +314,10 @@ export interface HarnessConfig {
    *  constant; only its engine is selectable. Default 'claude'. Eligible providers
    *  are those that can receive inbox (claude/codex/gemini). */
   godProvider?: AgentProvider;
+  /** Engine last applied to every saved member when the owner used the
+   *  team-wide Office engine switch. Per-office so another business is
+   *  reconciled when it is next opened. */
+  officeEngineTeamProvider?: AgentProvider;
   /** How Claude Code signs in for the team (docs/designs/get-michael-ready.md):
    *  the owner's Claude account (default), or an Anthropic API key kept in the
    *  secret store under `apikey:anthropic` and handed to each Claude agent as
@@ -475,13 +480,13 @@ const DEFAULTS: HarnessConfig = {
   recentHives: [],
   registeredRepos: [],
   autoMode: true,
-  defaultCommand: 'claude',
-  godProvider: 'claude',
-  godModel: 'claude-opus-5-5',
+  defaultCommand: providerPreset('codex').defaultCommand,
+  godProvider: DEFAULT_OFFICE_ENGINE,
+  godModel: providerPreset(DEFAULT_OFFICE_ENGINE).recommendedOrchestratorModel,
   // Global default model for every agent that hasn't picked one explicitly — wins
   // over the role-based tiers (modelForRole) in the spawn handler, so all agents
   // (incl. god) default to Fable 5. A per-agent model choice still overrides it.
-  defaultModel: 'claude-fable-5',
+  defaultModel: undefined,
   integrations: [],
   embeddingModel: 'minilm',
   missions: [OPS_STANDUP_MISSION],
@@ -683,17 +688,23 @@ function normalizeStoredHomes(cfg: HarnessConfig): HarnessConfig {
 }
 
 /** Michael, or the office's default command, saved on an engine this build
- *  no longer runs (Pi, Grok, Kimi, Antigravity, Qwen, OpenCode, Crush, Copilot,
- *  Cursor, a custom command) moves to Claude Code, with the old engine's model
- *  dropped. Applied on every read, so nothing on disk has to be rewritten. */
+ *  no longer offers moves to the office default (Codex today), with the old
+ *  model dropped. Applied on every read, so nothing on disk has to be rewritten. */
 function offRetiredEngines(cfg: HarnessConfig): HarnessConfig {
   if (onRetiredEngine(undefined, cfg.godProvider)) {
-    cfg.godProvider = 'claude';
+    cfg.godProvider = DEFAULT_OFFICE_ENGINE;
     cfg.godModel = undefined;
   }
   if (onRetiredEngine(cfg.defaultCommand, undefined)) {
     cfg.defaultCommand = DEFAULTS.defaultCommand;
     cfg.defaultModel = undefined;
+  }
+  if (cfg.godProvider === DEFAULT_OFFICE_ENGINE && cfg.godModel && /^claude[-_]/i.test(cfg.godModel)) {
+    cfg.godModel = cfg.providerDefaultModels?.[DEFAULT_OFFICE_ENGINE]
+      ?? providerPreset(DEFAULT_OFFICE_ENGINE).recommendedOrchestratorModel;
+  }
+  if (cfg.godProvider === DEFAULT_OFFICE_ENGINE && cfg.defaultModel && /^claude[-_]/i.test(cfg.defaultModel)) {
+    cfg.defaultModel = cfg.providerDefaultModels?.[DEFAULT_OFFICE_ENGINE] ?? undefined;
   }
   return cfg;
 }
@@ -912,7 +923,7 @@ export function modelForRole(
   if (meta.isGod) {
     // GOD engine is selectable: an explicit godModel wins, else the chosen
     // provider's recommended orchestrator model, else the legacy Opus default.
-    const preset = providerPreset(config?.godProvider ?? 'claude');
+    const preset = providerPreset(config?.godProvider ?? DEFAULT_OFFICE_ENGINE);
     return config?.godModel ?? preset.recommendedOrchestratorModel ?? MODEL_GOD;
   }
   const hay = `${meta.role ?? ''} ${(meta.capabilities ?? []).join(' ')}`.toLowerCase();

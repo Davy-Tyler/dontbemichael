@@ -3,10 +3,10 @@ import type { StoppedMember } from '@shared/agentExit';
 import { startResearch } from '@/shell/research';
 import { useEffect, useRef } from 'react';
 import { useStore, type Agent, type QueuedMessage, type StationKind, type ToolKind, type TeamStartResult } from '@/store/store';
+import { syncCodexAgentsToOfficeModel } from '@/store/syncCodexOfficeModel';
+import { codexSpawnModel, inferAgentProvider, isClaudeProvider, modelIdForProvider, spawnCommandNeedsRebuild } from '@shared/agentProvider';
 import {
   buildSpawnCommand,
-  inferAgentProvider,
-  isClaudeProvider,
   tokenizeCommand,
   type HarnessConfig
 } from '@/store/config';
@@ -516,9 +516,13 @@ async function respawnResumed(a: Agent, ptyId: string): Promise<{ ok: boolean; e
   // clear the stale frame so the revived TUI paints clean, like the button.
   resetTerminal(ptyId);
   const provider = inferAgentProvider(a.command, a.provider);
+  const model = modelIdForProvider(provider, a.model, cfg.providerDefaultModels?.[provider]);
   // Prefer the agent's exact recorded command (same model/flags); fall back to
   // a rebuilt one only if it predates the persisted `command` field.
-  const command = (a.command ?? '').trim() || buildSpawnCommand(cfg, a.model, provider);
+  const recorded = (a.command ?? '').trim();
+  const command = spawnCommandNeedsRebuild(recorded, provider, cfg.autoMode)
+    ? buildSpawnCommand(cfg, model, provider)
+    : recorded;
   const [exe, ...args] = tokenizeCommand(command);
   const hive = a.isGod
     ? { id: a.id, name: a.name, cwd, provider, isGod: true, role: roleForHiveSpawn(a) }
@@ -632,6 +636,11 @@ export function useHive(config: HarnessConfig | null): void {
     }).catch(() => { /* hive not ready yet */ });
   }, [config?.onboardingComplete]);
 
+  useEffect(() => {
+    if (!config?.onboardingComplete) return;
+    syncCodexAgentsToOfficeModel(config);
+  }, [config?.onboardingComplete, config?.providerDefaultModels?.codex, config?.godModel]);
+
   // Members whose terminal ended by itself (agentExit.ts): main keeps the
   // list, this window mirrors it.
   useEffect(() => {
@@ -682,8 +691,8 @@ export function useHive(config: HarnessConfig | null): void {
       const reg = await window.cth.hiveRegistry().catch(() => null);
       const godName = resolveGodName(reg?.agents?.[GOD_ID]?.name);
 
-      const godProvider = config.godProvider ?? 'claude';
-      const godModel = config.godModel;
+      const godProvider = config.godProvider ?? 'codex';
+      const godModel = isClaudeProvider(godProvider) ? config.godModel : codexSpawnModel(config, { forGod: true });
       const command = buildSpawnCommand(config, godModel, godProvider);
       const [exe, ...args] = tokenizeCommand(command.trim());
       // Decision 44: on a business install Michael works in the business folder,
@@ -1282,10 +1291,12 @@ export function useHive(config: HarnessConfig | null): void {
   useEffect(() => {
     if (!config?.onboardingComplete) return;
     const onReady = (e: Event): void => {
-      const restart = new Set(((e as CustomEvent<{ restart?: string[] }>).detail?.restart) ?? []);
+      const detail = (e as CustomEvent<{ restart?: string[]; provider?: AgentProvider }>).detail;
+      const restart = new Set(detail?.restart ?? []);
+      const provider = detail?.provider ?? 'claude';
       const { agents, setPendingRestart } = useStore.getState();
       for (const a of agents) {
-        if (a.ptyId && restart.has(a.ptyId) && isClaudeProvider(a.provider ?? 'claude')) setPendingRestart(a.id, { at: Date.now(), reason: 'engine', now: true });
+        if (a.ptyId && restart.has(a.ptyId) && inferAgentProvider(a.command, a.provider) === provider) setPendingRestart(a.id, { at: Date.now(), reason: 'engine', now: true });
       }
     };
     window.addEventListener(ENGINE_READY_EVENT, onReady);
@@ -1293,7 +1304,7 @@ export function useHive(config: HarnessConfig | null): void {
     // a key, office-stopped-account.md): the running Claude terminals restart,
     // resumed, the same way.
     const offKey = window.cth.onOfficeRestartClaude?.((restart) => {
-      onReady(new CustomEvent(ENGINE_READY_EVENT, { detail: { restart } }));
+      onReady(new CustomEvent(ENGINE_READY_EVENT, { detail: { restart, provider: 'claude' } }));
     });
     return () => { window.removeEventListener(ENGINE_READY_EVENT, onReady); offKey?.(); };
   }, [config?.onboardingComplete]);
@@ -1340,7 +1351,7 @@ export function useHive(config: HarnessConfig | null): void {
     const CEILING_MS = 10 * 60_000;
     const POLL_MS = 5_000;
     const BUSY = new Set(['thinking', 'working', 'compacting', 'looping']);
-    const WHY = { email: 'turn on email', whatsapp: 'turn on WhatsApp', google: 'turn on Google', connectors: 'apply its connectors', integrations: 'apply its integrations', engine: 'start on Claude Code', stuck: 'clear a stuck prompt', silent: 'report to the app again' } as const;
+    const WHY = { email: 'turn on email', whatsapp: 'turn on WhatsApp', google: 'turn on Google', connectors: 'apply its connectors', integrations: 'apply its integrations', engine: 'switch to the selected engine', stuck: 'clear a stuck prompt', silent: 'report to the app again' } as const;
     const inFlight = new Set<string>();
     const tick = (): void => {
       const { pendingRestart, agents, setPendingRestart, updateAgent } = useStore.getState();

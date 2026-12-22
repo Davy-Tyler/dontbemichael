@@ -3,16 +3,18 @@ import { cleanDataClassOverrides } from '../../../shared/dataClasses';
 import type { PlaceGroup } from '@shared/settingsPlaces';
 import { ClaudeConnectorsSettings } from './ClaudeConnectorsSettings';
 import { AppConnections } from './AppConnections';
-import { useState, useEffect, useRef, type CSSProperties } from 'react';
+import { useCallback, useState, useEffect, useRef, type CSSProperties } from 'react';
 import { fieldLabel, groupName, hint, panelStyle } from './fieldText';
 import { useDialog } from '@/shell/useDialog';
 import { useBackdropClose } from '@/hooks/useBackdropClose';
 import { useTranslation } from 'react-i18next';
-import { agentModels, type HarnessConfig } from '@/store/config';
+import { agentModels, modelsForProvider, teamDefaultsFromMichael, type AgentProvider, type HarnessConfig } from '@/store/config';
 import { useStore } from '@/store/store';
+import { syncCodexAgentsToOfficeModel } from '@/store/syncCodexOfficeModel';
 import { clearLocalState, restoreLocalState, snapshotLocalState } from '@/store/localState';
 import { plainReasonKey } from '@/store/plainReason';
 import { SHOW_GOOGLE, SHOW_MAILBOXES, SHOW_SIMPLE_MODE_SWITCH, SHOW_WHATSAPP } from '@shared/buildFeatures';
+import { BUILD_ENGINES, codexSpawnModel, providerPreset } from '@shared/agentProvider';
 import { InfoTip } from './InfoTip';
 import { OfficeGuardNotice, type OfficeGuard } from './OfficeGuardNotice';
 import { YourBusinesses } from './YourBusinesses';
@@ -26,7 +28,10 @@ import { CompanyProfileSettings, type CompanyProfileDraft } from './CompanyProfi
 import { cityLine, cleanCompanyProfile, mergeEditedProfile } from '@shared/companyProfile';
 import { SetupPanel } from './SetupPanel';
 import { ClaudeSignInSettings } from './ClaudeSignInSettings';
+import { GetCodexReady } from './GetCodexReady';
 import { Icon } from './Icon';
+import { refreshNeedsYou } from '@/shell/useNeedsYou';
+import { restartOfficeForProvider } from '@/shell/restartStoppedMichael';
 
 export interface SettingsModalProps {
   config: HarnessConfig;
@@ -209,6 +214,44 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
   const stage = (patch: Partial<HarnessConfig>): void =>
     setPending((prev) => ({ ...prev, ...patch }));
 
+  const [godProviderSel, setGodProviderSel] = useState<AgentProvider>(
+    cfgX.godProvider ?? BUILD_ENGINES[0] ?? 'codex'
+  );
+  const resolveGodModelSel = (cfg: HarnessConfig, provider: AgentProvider): string => {
+    if (provider === 'codex') return codexSpawnModel(cfg, { forGod: true });
+    return cfg.godModel ?? providerPreset(provider).recommendedOrchestratorModel ?? '';
+  };
+  const [godModelSel, setGodModelSel] = useState<string>(() => resolveGodModelSel(cfgX, godProviderSel));
+  const saveGodModel = (id: string): void => {
+    setGodModelSel(id);
+    stage({ godModel: id || undefined } as Partial<HarnessConfig>);
+  };
+  const chooseOfficeEngine = (provider: AgentProvider): void => {
+    setGodProviderSel(provider);
+    setGodModelSel(resolveGodModelSel(config, provider));
+    setPending((prev) => {
+      // Switching back before Save must discard the earlier engine's staged
+      // default command/model instead of leaving a half-switched office.
+      const next = { ...prev };
+      delete next.godProvider;
+      delete next.godModel;
+      delete next.defaultCommand;
+      const engineDefaults = teamDefaultsFromMichael(config, provider, undefined);
+      if (provider === (cfgX.godProvider ?? 'claude')) {
+        return { ...next, ...engineDefaults };
+      }
+      return {
+        ...next,
+        ...engineDefaults,
+        godProvider: provider,
+        godModel: undefined
+      };
+    });
+  };
+  const onCodexSignInComplete = useCallback(() => {
+    if (godProviderSel === 'codex') restartOfficeForProvider('codex');
+  }, [godProviderSel]);
+
   const [keepAwake, setKeepAwake] = useState<boolean>(cfgX.strongKeepalive === true);
   const toggleKeepAwake = async () => {
     const next = !keepAwake;
@@ -231,6 +274,18 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
   const saveDefaultModel = (id: string): void => {
     setDefaultModelSel(id);
     stage({ defaultModel: id } as Partial<HarnessConfig>);
+  };
+  const [codexDefaultModelSel, setCodexDefaultModelSel] = useState<string>(cfgX.providerDefaultModels?.codex ?? '');
+  const saveCodexDefaultModel = (id: string): void => {
+    setCodexDefaultModelSel(id);
+    const patch: Partial<HarnessConfig> = {
+      providerDefaultModels: { ...(cfgX.providerDefaultModels ?? {}), codex: id }
+    };
+    if (godProviderSel === 'codex') {
+      setGodModelSel(id);
+      patch.godModel = id || undefined;
+    }
+    stage(patch);
   };
   const [maxTurnsVal, setMaxTurnsVal] = useState<string>(cfgX.maxTurns != null ? String(cfgX.maxTurns) : '');
   // The Claude plan's price a month, for Pulse's split by share of the work.
@@ -307,6 +362,11 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
         ...budgetPatch(),
         ...pending
       };
+      const codexDefaultChanged = patch.providerDefaultModels?.codex !== undefined
+        && patch.providerDefaultModels.codex !== cfgX.providerDefaultModels?.codex;
+      const godModelChanged = patch.godModel !== undefined && patch.godModel !== cfgX.godModel;
+      const officeEngineChanged = patch.godProvider !== undefined
+        && patch.godProvider !== (cfgX.godProvider ?? BUILD_ENGINES[0] ?? 'codex');
       if (companyProfileDirty) {
         // Apply only owner edits to the latest profile: foundations may have
         // recorded other fields while Settings was open.
@@ -319,6 +379,27 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
         });
       }
       await window.cth.updateConfig(patch);
+      if (godModelChanged && !codexDefaultChanged) {
+        const god = useStore.getState().agents.find((a) => a.isGod);
+        if (god) useStore.getState().setPendingRestart(god.id, { at: Date.now(), reason: 'engine', now: true });
+      }
+      if (codexDefaultChanged || godModelChanged) {
+        syncCodexAgentsToOfficeModel({
+          ...cfgX,
+          ...patch,
+          providerDefaultModels: { ...cfgX.providerDefaultModels, ...patch.providerDefaultModels }
+        });
+      }
+      if (officeEngineChanged && patch.godProvider) {
+        const moved = await window.cth.hiveSetTeamProvider(patch.godProvider);
+        if (!moved.ok) throw new Error(moved.error ?? 'The team could not be moved to the selected engine.');
+        refreshNeedsYou();
+        // Do not start a team on a provider known to be signed out. Its setup
+        // card will move and restart the floor when the sign-in completes.
+        void window.cth.engineSetupStatus(patch.godProvider)
+          .then((status) => { if (!status.needed) restartOfficeForProvider(patch.godProvider!); })
+          .catch(() => { /* the setup card can retry the status read */ });
+      }
       // Mark only the submitted draft saved. An edit made while the write
       // was running must still be shown as unsaved and included next time.
       if (companyProfileDirty) setSavedCompanyDraft(companyDraft);
@@ -624,6 +705,7 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                 <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 15, lineHeight: '22px', color: 'var(--cth-ink-700)' }}>
                   <span>{t('settings.resetMemoryConfirm.body', { godName })}</span>
                   <span>{t('settings.resetMemoryConfirm.keeps')}</span>
+                  <span>{t('settings.resetMemoryConfirm.codexHistory')}</span>
                   {memoryFolders.length > 0 && (
                     <>
                       <span>{t('settings.resetMemoryConfirm.folders')}</span>
@@ -789,7 +871,6 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                         )}
                       </div>
 
-
                       {/* Back up everything, or restore it on a new computer
                           (docs/designs/backup-restore.md). */}
                       <div style={group}>
@@ -870,37 +951,131 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                   {/* AGENTS: the model, autonomy, and the limits that stop them. */}
                   {activeSection === 'Agents' && (
                     <>
-                      <ClaudeSignInSettings />
+                      {BUILD_ENGINES.includes('codex') && (
+                        <div style={group}>
+                          <h3 style={groupName}>{t('settings.agentsModels.officeEngine')}</h3>
+                          <span style={hint}>{t('settings.agentsModels.officeEngineDesc')}</span>
+                          <select
+                            aria-label={t('settings.agentsModels.officeEngine')}
+                            className="cth-input"
+                            style={{ ...fieldInputStyle, maxWidth: 360 }}
+                            value={godProviderSel}
+                            onChange={(event) => {
+                              const provider = BUILD_ENGINES.find((engine) => engine === event.target.value);
+                              if (provider) chooseOfficeEngine(provider);
+                            }}
+                          >
+                            {BUILD_ENGINES.map((provider) => (
+                              <option key={provider} value={provider}>{providerPreset(provider).label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+
+                      {BUILD_ENGINES.includes('claude') && <ClaudeSignInSettings />}
+
+                      {BUILD_ENGINES.includes('codex') && (
+                        <div style={{ ...panelStyle, gap: 10 }}>
+                          <h3 style={{ ...groupName, display: 'flex', gap: 6, alignItems: 'center' }}>
+                            {t('settings.agentsModels.codexSignIn')}
+                            <InfoTip text={t('engineSetup.codexInfo', { godName })} />
+                          </h3>
+                          <GetCodexReady autoInstall={false} manage onSignInComplete={onCodexSignInComplete} />
+                        </div>
+                      )}
+
+                      {BUILD_ENGINES.includes('claude') && (
+                        <div style={group}>
+                          <h3 style={groupName}>
+                            {t('settings.agentsModels.defaultModel')}
+                          </h3>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <span style={hint}>
+                              {t('settings.agentsModels.defaultModelDesc', { godName })}
+                            </span>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {agentModels().map((m) => (
+                                <button
+                                  key={m.label}
+                                  onClick={() => { if (m.id) void saveDefaultModel(m.id); }}
+                                  style={{
+                                    borderRadius: 'var(--cth-r-md)',
+                                    padding: '3px 8px 1px', border: 'none', cursor: 'pointer',
+                                    fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
+                                    background: defaultModelSel === m.id ? 'var(--cth-sky-light)' : 'var(--cth-cream-100)',
+                                    boxShadow: defaultModelSel === m.id ? 'inset 0 0 0 1.5px var(--cth-indigo)' : 'inset 0 0 0 1px var(--cth-ink-100)'
+                                  }}
+                                >{m.label}</button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      )}
 
                       <div style={group}>
-                        <h3 style={groupName}>
-                          {t('settings.agentsModels.defaultModel')}
-                        </h3>
+                        <h3 style={groupName}>{t('settings.agentsModels.godModel', { godName })}</h3>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                          <span style={hint}>
-                            {t('settings.agentsModels.defaultModelDesc', { godName })}
-                          </span>
+                          <span style={hint}>{t('settings.agentsModels.godModelDesc')}</span>
                           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                            {agentModels().map((m) => (
-                              <button
-                                key={m.label}
-                                onClick={() => { if (m.id) void saveDefaultModel(m.id); }}
-                                style={{
-                                  borderRadius: 'var(--cth-r-md)',
-                                  padding: '3px 8px 1px', border: 'none', cursor: 'pointer',
-                                  fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
-                                  background: defaultModelSel === m.id ? 'var(--cth-sky-light)' : 'var(--cth-cream-100)',
-                                  boxShadow: defaultModelSel === m.id ? 'inset 0 0 0 1.5px var(--cth-indigo)' : 'inset 0 0 0 1px var(--cth-ink-100)'
-                                }}
-                              >{m.label}</button>
-                            ))}
+                            {modelsForProvider(godProviderSel).map((model) => {
+                              const value = model.id ?? '';
+                              return (
+                                <button
+                                  key={`god-${model.label}`}
+                                  type="button"
+                                  onClick={() => saveGodModel(value)}
+                                  style={{
+                                    borderRadius: 'var(--cth-r-md)',
+                                    padding: '3px 8px 1px', border: 'none', cursor: 'pointer',
+                                    fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
+                                    background: godModelSel === value ? 'var(--cth-sky-light)' : 'var(--cth-cream-100)',
+                                    boxShadow: godModelSel === value ? 'inset 0 0 0 1.5px var(--cth-indigo)' : 'inset 0 0 0 1px var(--cth-ink-100)'
+                                  }}
+                                >{model.label}</button>
+                              );
+                            })}
                           </div>
                         </div>
                       </div>
 
+                      {BUILD_ENGINES.includes('codex') && (
+                        <div style={group}>
+                          <h3 style={groupName}>
+                            {BUILD_ENGINES.includes('claude')
+                              ? t('settings.agentsModels.codexDefaultModel')
+                              : t('settings.agentsModels.defaultModel')}
+                          </h3>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            <span style={hint}>
+                              {BUILD_ENGINES.includes('claude')
+                                ? t('settings.agentsModels.codexDefaultModelDesc', { godName })
+                                : t('settings.agentsModels.codexOnlyDefaultModelDesc', { godName })}
+                            </span>
+                            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                              {modelsForProvider('codex').map((model) => {
+                                const value = model.id ?? '';
+                                return (
+                                  <button
+                                    key={model.label}
+                                    onClick={() => saveCodexDefaultModel(value)}
+                                    style={{
+                                      borderRadius: 'var(--cth-r-md)',
+                                      padding: '3px 8px 1px', border: 'none', cursor: 'pointer',
+                                      fontFamily: 'var(--cth-font-ui)', fontSize: 12, color: 'var(--cth-ink-900)',
+                                      background: codexDefaultModelSel === value ? 'var(--cth-sky-light)' : 'var(--cth-cream-100)',
+                                      boxShadow: codexDefaultModelSel === value ? 'inset 0 0 0 1.5px var(--cth-indigo)' : 'inset 0 0 0 1px var(--cth-ink-100)'
+                                    }}
+                                  >{model.label}</button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       {/* The Claude plan's price (owner, 2026-10-15): Pulse splits it
                           across the team by share of the work. Not on an API key. */}
-                      {cfgX.claudeAuth !== 'apiKey' && (
+                      {BUILD_ENGINES.includes('claude') && cfgX.claudeAuth !== 'apiKey' && (
                         <>
                           <div style={group}>
                             <h3 style={{ ...groupName, display: 'flex', gap: 6, alignItems: 'center' }}>

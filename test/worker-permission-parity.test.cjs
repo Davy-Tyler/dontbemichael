@@ -56,9 +56,16 @@ test('the input array is never mutated in place', () => {
   assert.notEqual(result, input);
 });
 
-test('codex\'s multi-token auto flag is applied the same way as Claude\'s two-token flag', () => {
+test('codex\'s auto flag is applied the same way as Claude\'s bypass flag', () => {
   assert.deepEqual(
     argsWithAutoModeFlag(['--model', 'gpt-5.6-sol'], true, 'codex'),
-    ['--model', 'gpt-5.6-sol', '-a', 'never', '-s', 'workspace-write']
+    ['--model', 'gpt-5.6-sol', '--dangerously-bypass-approvals-and-sandbox']
+  );
+});
+
+test('a main-only codex spawn gets the bypass flag when autoMode is on', () => {
+  assert.deepEqual(
+    argsWithAutoModeFlag([], true, 'codex'),
+    ['--dangerously-bypass-approvals-and-sandbox']
   );
 });

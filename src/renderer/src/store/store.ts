@@ -5,7 +5,7 @@ import type { AccentColorName } from '@/design/tokens';
 import type { OfficeCharacterName } from '@/scene/office/cast';
 import type { StatusKind } from '@/components/PixelBadge';
 import type { AccessSection } from '@shared/settingsPlaces';
-import { moveOffRetiredEngine, type AgentProvider } from '@shared/agentProvider';
+import { inferAgentProvider, normalizeAgentForBuild, type AgentProvider } from '@shared/agentProvider';
 import type { HireManifest } from '@shared/hire';
 import { ownValue } from '@shared/ownValue';
 import {
@@ -355,6 +355,10 @@ interface State {
   needsYouFocus: { seq: number; taskId?: string } | null;
 
   updateAgent: (id: string, patch: Partial<Agent>) => void;
+  /** Apply the team-wide Office engine selection to every saved spawn recipe. */
+  setOfficeEngineProvider: (provider: AgentProvider) => void;
+  /** Reconcile cached spawn recipes with the authoritative main-process hive. */
+  syncAgentProviders: (registry: Record<string, { provider?: AgentProvider }>) => void;
   /** Copy durable hive roles onto roster descriptions (and the reverse is a
    *  no-op when the roster already has a real job string). */
   syncDescriptionsFromRoles: (roles: Record<string, string>) => void;
@@ -800,7 +804,7 @@ function loadPersistedAgents(): Agent[] {
     if (!parsed.length) return [];
     // Reset volatile run-state; the PTY stream / mock loop will repopulate it.
     return parsed.map((a) => ({
-      ...moveOffRetiredEngine(a),
+      ...normalizeAgentForBuild(a),
       progress: 0,
       status: 'idle',
       action: ACTION_CLOCKING_IN,
@@ -828,7 +832,7 @@ function loadPersistedArchived(): Agent[] {
     if (!parsed.length) return [];
     // Archived agents have no live process — force the flag + clear run-state.
     return parsed.map((a) => ({
-      ...moveOffRetiredEngine(a),
+      ...normalizeAgentForBuild(a),
       archived: true,
       status: 'idle',
       ptyId: undefined,
@@ -861,7 +865,7 @@ function loadPersistedRestorable(): Agent[] {
     if (!parsed.length) return [];
     // No live process — clear run-state; the spawn recipe fields are what matter.
     return parsed.map((a) => ({
-      ...moveOffRetiredEngine(a),
+      ...normalizeAgentForBuild(a),
       status: 'idle',
       carrying: undefined,
       currentStation: undefined
@@ -1146,6 +1150,52 @@ export const useStore = create<State>((set, get) => ({
       if (touchesDurableAgentField(patch)) persistAgents(agents, s.selectedId);
       return { agents };
     }),
+  setOfficeEngineProvider: (provider) => set((s) => {
+    const migrate = (list: Agent[]): Agent[] => list.map((agent) => {
+      const savedCommandProvider = agent.command ? inferAgentProvider(agent.command) : undefined;
+      if (agent.provider === provider && (!savedCommandProvider || savedCommandProvider === provider)) return agent;
+      return {
+        ...agent,
+        provider,
+        // A command and model belong to the previous CLI. The new CLI's spawn
+        // recipe is rebuilt from the provider defaults on restart.
+        command: undefined,
+        model: undefined,
+        contextTokens: undefined,
+        contextLimit: undefined
+      };
+    });
+    const agents = migrate(s.agents);
+    const archivedAgents = migrate(s.archivedAgents);
+    const restorableAgents = migrate(s.restorableAgents);
+    if (agents !== s.agents) persistAgents(agents, s.selectedId);
+    if (archivedAgents !== s.archivedAgents) persistArchived(archivedAgents);
+    if (restorableAgents !== s.restorableAgents) persistRestorable(restorableAgents);
+    return { agents, archivedAgents, restorableAgents };
+  }),
+  syncAgentProviders: (registry) => set((s) => {
+    const reconcile = (list: Agent[]): Agent[] => list.map((agent) => {
+      const savedProvider = registry[agent.id]?.provider;
+      if (!savedProvider) return agent;
+      const commandProvider = agent.command ? inferAgentProvider(agent.command) : undefined;
+      if (agent.provider === savedProvider && (!commandProvider || commandProvider === savedProvider)) return agent;
+      return {
+        ...agent,
+        provider: savedProvider,
+        command: undefined,
+        model: undefined,
+        contextTokens: undefined,
+        contextLimit: undefined
+      };
+    });
+    const agents = reconcile(s.agents);
+    const archivedAgents = reconcile(s.archivedAgents);
+    const restorableAgents = reconcile(s.restorableAgents);
+    if (agents !== s.agents) persistAgents(agents, s.selectedId);
+    if (archivedAgents !== s.archivedAgents) persistArchived(archivedAgents);
+    if (restorableAgents !== s.restorableAgents) persistRestorable(restorableAgents);
+    return { agents, archivedAgents, restorableAgents };
+  }),
   syncDescriptionsFromRoles: (roles) =>
     set((s) => {
       const apply = (list: Agent[]): Agent[] => {

@@ -293,6 +293,7 @@ export interface HarnessConfig {
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
    *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
+  officeEngineTeamProvider?: AgentProvider;
   godModel?: string;
   mailboxes?: MailboxRecord[];
   whatsapp?: WhatsAppAccount;
@@ -848,6 +849,10 @@ const api = {
 
   // ─── Hive (multi-agent coordination) ─────────────────────────────────────
   hiveRegistry: (): Promise<HiveRegistry> => ipcRenderer.invoke('hive:registry'),
+  /** Move every saved member in the current office to the selected engine. */
+  hiveSetTeamProvider: (provider: AgentProvider): Promise<{
+    ok: boolean; provider?: AgentProvider; agentIds?: string[]; changed?: string[]; restartPtyIds?: string[]; error?: string
+  }> => ipcRenderer.invoke('hive:setTeamProvider', provider),
   /** Persist a hire/job role to hive registry.json + identity.md (no respawn). */
   hivePatchAgentRole: (id: string, role: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:patchAgentRole', id, role),
@@ -1013,9 +1018,9 @@ const api = {
    *  before it is saved; otherwise Michael's saved engine. */
   engineSetupStatus: (provider?: AgentProvider): Promise<EngineSetupStatus> => ipcRenderer.invoke('engineSetup:status', provider),
   /** Run Claude's standalone installer in the `engine-setup-install` terminal. */
-  engineSetupInstall: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('engineSetup:install'),
+  engineSetupInstall: (provider?: AgentProvider): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('engineSetup:install', provider),
   /** Run `claude auth login` (opens the browser) in the `engine-setup-signin` terminal. */
-  engineSetupSignIn: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('engineSetup:signIn'),
+  engineSetupSignIn: (provider?: AgentProvider): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('engineSetup:signIn', provider),
   /** Use an Anthropic API key instead of a Claude account: checked with
    *  Anthropic, then kept write only in the secret store. Never read back. */
   engineSetupUseApiKey: (key: string): Promise<{ ok: boolean; error?: 'invalid' | 'rejected' | 'refused' | 'workspace' | 'busy' | 'unreachable' | 'store'; reason?: string }> =>

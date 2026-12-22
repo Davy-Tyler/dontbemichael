@@ -63,14 +63,9 @@ runs on your computer.
 
 Don't Be Michael is a desktop app that runs a small office of AI team members for your business.
 
-Each team member is a [Claude Code](https://claude.com/claude-code) agent with a specific role
-(finance, customer support, sales, marketing, and more). Michael is the office manager. You talk
-to him. He routes the work, answers the team's questions, and only brings you the decisions that
-need your attention.
+Each team member runs as a [Claude Code](https://claude.com/claude-code) or [OpenAI Codex](https://developers.openai.com/codex/cli) agent with a specific role (finance, customer support, sales, marketing, and more). Michael is the office manager. You talk to him. He routes the work, answers the team's questions, and only brings you the decisions that need your attention.
 
-Everything runs on your computer, on the Claude plan you already have. Each team member has a
-desk in an office you can watch, with a pod for each department around Michael's glass office, so
-you can see who is working on what.
+Everything runs on your computer. Use a Claude account or Anthropic API key with Claude Code, or a ChatGPT account or OpenAI API key with Codex. Each team member has a desk in an office you can watch, with a pod for each department around Michael's glass office, so you can see who is working on what.
 
 ## Your team
 
@@ -236,8 +231,9 @@ member's work live.
 
 Setup asks for your business name, your kind of business, the owner and your headquarters
 address. Contact details, hours and prices are optional and can wait for Settings. Michael then
-suggests a starter team: you pick who joins and where each one works. The last step, Get Michael ready, installs Claude Code if your computer doesn't have it
-and signs you in where you can see it, or takes an Anthropic API key instead.
+suggests a starter team: you pick who joins and where each one works. The last step installs
+the engine you chose if needed and helps you sign in where you can see it. Claude accepts a
+Claude account or Anthropic API key; Codex accepts a ChatGPT account or OpenAI API key.
 
 </td>
 <td width="50%">
@@ -288,13 +284,7 @@ and signs you in where you can see it, or takes an Anthropic API key instead.
 ### What you need
 
 - A Mac with Apple Silicon or Intel, or a Windows 11 PC (x64).
-- [Claude Code](https://claude.com/claude-code), signed in to your Claude plan. A Claude Max plan
-  keeps the office running all day; smaller plans reach their usage limit during the day, and the
-  office takes a break until it resets, while scheduled jobs still go out on time and wait in the
-  inbox. No Claude plan? An Anthropic API key works too, billed to your
-  Anthropic account. You don't need to install anything first: setup ends on **Get Michael
-  ready**, which installs Claude Code and signs you in. Skip it, and Needs you keeps a card that
-  opens the same step until Michael can start.
+- Either [Claude Code](https://claude.com/claude-code) or [OpenAI Codex](https://developers.openai.com/codex/cli). Setup installs the engine you choose and helps you sign in on this computer. Claude uses your Claude account or an Anthropic API key; Codex uses your ChatGPT account or an OpenAI API key. Plan and API usage limits can pause work until access returns, while scheduled jobs wait in the inbox.
 
 ### Install
 
@@ -321,8 +311,8 @@ follow.
 ## Your data
 
 - **It stays on your computer.** Your team's work, memory and files live in folders on your
-  computer. The team members themselves run through your own Claude Code and Claude plan, or
-  your Anthropic API key.
+  computer. Team members run through the Claude Code or Codex CLI you chose, using its account or
+  API key sign-in.
 - **Only the Research team member goes online.** In every office, one team member, Pete unless
   you rename them, does the web research. Nobody else, Michael included, opens web pages, searches
   the web or reaches the internet from a command (on a Mac). Every message to them first passes a
@@ -342,7 +332,7 @@ follow.
 ## For developers
 
 Don't Be Michael is an Electron app (React, TypeScript, xterm.js, node-pty). Each team
-member is a real Claude Code process in its own terminal. The team coordinates through the hive,
+member is a real Claude Code or Codex process in its own terminal. The team coordinates through the hive,
 a folder of plain files with a mailbox, memory and a task board per agent; only the app commits to
 it.
 
@@ -354,7 +344,7 @@ You need Node.js 20 or newer, npm, and a C/C++ toolchain for `node-pty` (on a Ma
 ```bash
 git clone https://github.com/agentvivekkumar/dontbemichael.git
 cd dontbemichael
-npm install        # also rebuilds node-pty for Electron
+npm install --allow-git=all  # npm 12: allows the lockfile's pinned Electron node-gyp Git dependency; rebuilds node-pty
 npm run dev        # the app with hot reload
 ```
 
@@ -378,9 +368,8 @@ If `node-pty` fails to load after an Electron upgrade, run `npm install` again.
 
 ### What this build leaves out
 
-Setup offers only Claude Code, signed in with a Claude account or an Anthropic API key. The code
-still carries presets for two other agent CLIs (Codex, the ChatGPT engine, and Gemini CLI),
-but this build doesn't offer them. A team member saved on any other engine moves to Claude Code. The app is in English only.
+Setup offers Claude Code and OpenAI Codex. Gemini CLI remains in the code but is not offered in
+this build. The app is in English only.
 Features business owners didn't use were removed in 0.3.8: voice, webhooks, Slack, git views, the
 built in code editor, temporary helper agents and the Skills page (skills keep working). A few
 developer controls, such as opening a Terminal in an agent's folder, are switched off in

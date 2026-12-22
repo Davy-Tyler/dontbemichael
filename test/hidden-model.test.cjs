@@ -43,9 +43,15 @@ test('Claude keeps its original model, settings, preview and cancellation option
   assert.deepEqual(await HM.runHiddenModel('outside text', opts), { ok: true, text: 'FITS' });
   assert.deepEqual(seen, { prompt: 'outside text', opts: { command: 'custom-claude', model: base.model, noTools: true, cwd: base.cwd, timeoutMs: base.timeoutMs, thinking: false, settingSources: 'user', signal, onScreenText: preview } });
   assert.equal(calls.length, before);
-  // The default is explicit legacy Claude, not an inference from a filename.
-  await HM.runHiddenModel('legacy', { ...base, engine: undefined, command: 'codex' });
-  assert.equal(seen.opts.model, base.model);
+  // With no engine set, this build defaults to Codex, not Claude.
+  assert.equal((await HM.runHiddenModel('legacy', { ...base, engine: undefined, command: 'codex' })).ok, true);
+  assert.equal(calls.length, before + 1);
+});
+
+test('Codex drops a Claude godModel and a stale claude command', async () => {
+  assert.equal(HM.codexBackgroundModel('claude-opus-5-5'), undefined);
+  assert.equal(HM.codexBackgroundModel('gpt-6-astra'), 'gpt-6-astra');
+  assert.equal(HM.hiddenCheckCommand('codex', 'claude --model x'), 'codex');
 });
 
 test('unimplemented engines and a request for Codex tools fail without launching a process', async () => {

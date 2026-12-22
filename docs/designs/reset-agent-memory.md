@@ -80,6 +80,13 @@ A Reset memory action on each member's panel instead of Settings. Effort M, risk
 
 SELECTIVE EXPANSION (owner answer to D2, 2026-10-22). Core: R1. Observability in the core: each memory reset is written to the office log (when, by the owner, which members).
 
+## Implementation update (2026-12-13)
+
+Codex is now offered by the app. Reset memory also removes each Codex member's live and
+archived sessions, prompt history and session database under that member's private `.codex`
+folder. The account sign-in, `config.toml`, hooks and skills remain. Claude transcript and
+auto-memory cleanup continues as described above.
+
 ## Scope candidates (0G, each decided on its own)
 
 | ID and owner | Contract and evidence | Current | Proposed | Status | Exact approval and scope |

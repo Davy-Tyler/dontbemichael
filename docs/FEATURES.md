@@ -13,6 +13,10 @@ team of AI employees does the work on your computer.
 job, its own folder, its own mailbox and its own memory. Michael hands out the work, keeps the team
 moving, and brings you only the decisions that need you.
 
+**Engines:** Choose Claude Code or OpenAI Codex for Michael and the team. Setup installs the chosen
+CLI, completes its account or API-key sign-in, and keeps that engine's sessions and usage visible
+in the office. Each engine has its own default model in Settings.
+
 ### 1. Michael runs the office
 - You talk to one person. Michael sends each job to whoever's job it is, runs an hourly standup,
   keeps the task board right and brings you only what needs you.
@@ -370,7 +374,8 @@ moving, and brings you only the decisions that need you.
   the street, business hours set day by day, languages served and currency picked from a list,
   and one field per social link with the site named. Team setup shows the members side by side
   and asks for one office folder.
-- Runs on your computer with the Claude plan you already have. Plain words, no developer settings.
+- Runs on your computer with Claude Code or OpenAI Codex and the account or API key you choose.
+  Plain words, no developer settings.
   A Windows 11 (x64) build ships with every release.
 - Run two separate businesses on one computer, such as a bakery and a real estate agency. Each
   keeps its own settings, saved passwords and keys, files, history and, if you choose, its own
@@ -390,10 +395,10 @@ moving, and brings you only the decisions that need you.
   the floor say when work starts again. Nothing is typed into a Claude terminal meanwhile, and
   scheduled jobs still go out on time and wait in the inbox. At the reset the team carries on by
   itself.
-- Setup ends on Get Michael ready: it installs Claude Code and signs you in where you can see it,
-  or takes an Anthropic API key instead. Skip it, and Ask me keeps a card until Michael can start.
-  Settings, Agents shows how the team signs in to Claude and changes it: a new key, your Claude
-  account in place of a key, or a key in place of the account.
+- Setup ends on Get Michael ready: it installs your chosen engine and helps you sign in where you
+  can see it. Claude accepts a Claude account or Anthropic API key; Codex accepts a ChatGPT account
+  or OpenAI API key. Skip it, and Ask me keeps a card until Michael can start. Settings, Agents
+  shows the Claude sign-in and API key controls.
 - If your settings file was damaged, setup says that is why it starts again and where a copy of
   the file was kept.
 - When Michael or a card sends you somewhere in Settings, the words are a button that opens Settings right there, on

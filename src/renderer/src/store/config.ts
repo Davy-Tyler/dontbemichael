@@ -15,6 +15,8 @@ import {
   providerPreset,
   inferAgentProvider,
   isClaudeProvider,
+  codexSpawnModel,
+  modelIdForProvider,
   type AgentProvider,
   type AgentProviderPreset
 } from '@shared/agentProvider';
@@ -120,6 +122,9 @@ export interface HarnessConfig {
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
    *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
+  /** Engine last applied to every saved member by the Office engine switch.
+   *  Mirrors src/main/config.ts. */
+  officeEngineTeamProvider?: AgentProvider;
   /** How Claude Code signs in: the owner's Claude account, or an Anthropic API key (mirrors src/main/config.ts). */
   claudeAuth?: 'account' | 'apiKey';
   /** The owner's monthly Claude plan price in USD; unset uses the detected plan's (mirrors src/main/config.ts). */
@@ -383,7 +388,7 @@ export function modelProvidersForAgent(isGod = false) {
  *  for the selectable group, and every other preset in the disabled group.
  *
  *  Both groups are limited to `offered`, the engines this build supports
- *  (`BUILD_ENGINES`, only Claude Code today). An engine left out is not shown
+ *  (`BUILD_ENGINES`). An engine left out is not shown
  *  at all, not even disabled: the owner can't use it in this build. */
 export function onboardingEngineChoices(offered: readonly AgentProvider[] = BUILD_ENGINES): {
   eligible: AgentProviderPreset[];
@@ -444,7 +449,7 @@ export function decodeProviderModel(value: string): {
  *  configured `defaultCommand`; other providers use their preset binary so the
  *  app works without Claude installed. */
 export function buildSpawnCommand(
-  config: Pick<HarnessConfig, 'defaultCommand' | 'autoMode'>,
+  config: Pick<HarnessConfig, 'defaultCommand' | 'autoMode' | 'providerDefaultModels' | 'godModel'>,
   model?: string,
   provider: AgentProvider = inferAgentProvider(config.defaultCommand)
 ): string {
@@ -457,10 +462,16 @@ export function buildSpawnCommand(
       ? config.defaultCommand || preset.defaultCommand
       : preset.defaultCommand;
   let cmd = base;
-  if (preset.supportsModel && model && preset.modelFlag) {
+  const fallback = provider === 'codex'
+    ? codexSpawnModel(config, { memberModel: model, forGod: model === config.godModel })
+    : config.defaultModel;
+  const effectiveModel = provider === 'codex'
+    ? codexSpawnModel(config, { memberModel: model })
+    : modelIdForProvider(provider, model, fallback);
+  if (preset.supportsModel && effectiveModel && preset.modelFlag) {
     // Quote model values that contain whitespace so the command tokenizer
     // keeps them one arg.
-    const m = /\s/.test(model) ? `"${model}"` : model;
+    const m = /\s/.test(effectiveModel) ? `"${effectiveModel}"` : effectiveModel;
     cmd = `${cmd} ${preset.modelFlag} ${m}`;
   }
   // Auto (skip-permissions) mode appends each provider's own flag — Claude's

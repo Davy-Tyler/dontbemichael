@@ -28,6 +28,7 @@ export const BUSINESS_KEYS = [
   'research', 'dataClasses', 'researchPublic',
   // knowledge and memory
   'knowledgeGraph', 'knowledgeOnSeeded', 'knowledgeOnNoticeSeen', 'embeddingModel',
+  'officeEngineTeamProvider',
   // owner messages
   'ownerAnswerKeys', 'ownerDockKeys',
   // integrations and budget

@@ -56,7 +56,9 @@ argument/configuration construction, stdin transport, output isolation,
 failure/cancel/timeout, cleanup, and each caller's success/unavailable paths.
 They do not prove a real Codex release exposes no tools. The real CLI must be
 verified against these restrictions before Codex can enter `BUILD_ENGINES`.
-That engine list and all other engine-readiness gaps are unchanged here.
+At the time of this validation, the release gate kept `BUILD_ENGINES` Claude only. That gate has
+since been opened for Codex; the recorded checks below cover the background runner, not the
+current end-to-end Codex setup flow.
 
 ### Optional live acceptance checks
 

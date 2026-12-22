@@ -132,10 +132,12 @@ export interface AgentProviderPreset {
   instructionsDelivery?: InstructionsDelivery;
 }
 
-/** The engines this build offers the owner. Only Claude Code is supported for
- *  now; the Codex and Gemini presets stay below, fully wired, so bringing one
- *  back means adding its id here and nothing else. Setup's manager step reads this. */
-export const BUILD_ENGINES: readonly AgentProvider[] = ['claude'];
+/** The engines this build offers the owner. Presets for other CLIs stay wired;
+ *  add an id here to offer it in setup. This build runs on OpenAI Codex only. */
+export const BUILD_ENGINES: readonly AgentProvider[] = ['codex'];
+
+/** Default engine when config omits `godProvider` or a saved member has no engine. */
+export const DEFAULT_OFFICE_ENGINE: AgentProvider = BUILD_ENGINES[0] ?? 'codex';
 
 export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
   {
@@ -171,17 +173,12 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     label: 'Codex · GPT',
     defaultCommand: 'codex',
     commandGroups: CODEX_COMMAND_GROUPS,
-    // Auto mode: never prompt (-a never) but KEEP codex's OS sandbox, scoped to the
-    // workspace (-s workspace-write). The app used to spawn with
-    // `--dangerously-bypass-approvals-and-sandbox` for one reason only: a hive
-    // worker must write to its agent folder at <harnessHome>/hive/agents/<id>/,
-    // a different path tree from cwd, which workspace-write blocked. That is a
-    // path-layout problem, not a reason to drop the sandbox: codex's documented
-    // `--add-dir <DIR>` makes extra directories writable alongside the workspace,
-    // and the hive spawn path (hive.ts, which knows the agent dir) appends it.
-    // So: approvals off, sandbox on, hive housekeeping still works.
-    autoModeFlag: '-a never -s workspace-write',
-    autoFlag: '-a never -s workspace-write',
+    // Auto mode: match Claude's `bypassPermissions` posture — no approval prompts
+    // and no OS sandbox blocking hive work (inbox, temp tools, paths outside cwd).
+    // Hive paths still get explicit `--add-dir` grants; lifecycle policy stays in
+    // the cth-hook shim (same as Claude's per-session settings + hooks).
+    autoModeFlag: '--dangerously-bypass-approvals-and-sandbox',
+    autoFlag: '--dangerously-bypass-approvals-and-sandbox',
     // Any of these on a command line means the user already chose a posture
     // (including the old full bypass) — do not stack ours on top.
     autoStanceTokens: ['-a', '--ask-for-approval', '-s', '--sandbox', '--full-auto', '--dangerously-bypass-approvals-and-sandbox'],
@@ -205,9 +202,9 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     canReceiveInbox: true,
     initialPromptFlag: undefined,
     positionalInitialPrompt: true,
-    // Codex's long-context coding model for the orchestrator role. // TODO-verify
-    // the exact codex CLI model id (couldn't install the codex CLI to confirm).
-    recommendedOrchestratorModel: 'gpt-5-codex',
+    // Keep the recommended model in sync with the first current Codex model in
+    // modelCatalog.json. The CLI model default remains available in the picker.
+    recommendedOrchestratorModel: 'gpt-6-astra',
     // Codex resumes via a SUBCOMMAND, not a flag: `codex resume [OPTIONS]
     // [SESSION_ID]`. A `--resume <id>` flag does not exist, which is why restarts
     // used to silently start a brand-new session instead of continuing.
@@ -215,7 +212,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     resumeSubcommand: 'resume',
     // Official OpenAI Codex CLI install (npm global). Used by the missing-CLI auto-install.
     installCommand: 'npm install -g @openai/codex',
-    docsUrl: 'https://github.com/openai/codex',
+    docsUrl: 'https://developers.openai.com/codex/cli',
     instructionsDelivery: 'system-level'
   },
   {
@@ -253,22 +250,143 @@ export function normalizeAgentProvider(value: unknown): AgentProvider | undefine
 }
 
 export function providerPreset(provider: AgentProvider): AgentProviderPreset {
-  return AGENT_PROVIDER_PRESETS.find((p) => p.id === provider) ?? AGENT_PROVIDER_PRESETS[0];
+  const id = provider ?? DEFAULT_OFFICE_ENGINE;
+  return AGENT_PROVIDER_PRESETS.find((p) => p.id === id)
+    ?? AGENT_PROVIDER_PRESETS.find((p) => p.id === DEFAULT_OFFICE_ENGINE)
+    ?? AGENT_PROVIDER_PRESETS[0];
 }
 
 export function isClaudeProvider(provider: AgentProvider | undefined): boolean {
   return provider === 'claude';
 }
 
+const CLAUDE_MODEL_ID = /^claude[-_]/i;
+
+/** True when `model` is an Anthropic catalog id (invalid on Codex). */
+export function isClaudeModelId(model?: string | null): boolean {
+  const m = model?.trim();
+  return !!m && CLAUDE_MODEL_ID.test(m);
+}
+
+/** Model id to splice into a spawn line for this provider. Claude ids on Codex are dropped. */
+export function modelIdForProvider(
+  provider: AgentProvider,
+  model?: string | null,
+  fallback?: string | null
+): string | undefined {
+  const chosen = model?.trim();
+  const fb = fallback?.trim();
+  if (provider === 'codex') {
+    if (!chosen || isClaudeModelId(chosen)) return fb || undefined;
+    return chosen;
+  }
+  return chosen || fb || undefined;
+}
+
+/** Codex model for a spawn: office defaults, never a stale Claude id. */
+export function codexSpawnModel(
+  cfg: { godModel?: string; providerDefaultModels?: Partial<Record<AgentProvider, string>> },
+  opts?: { memberModel?: string; forGod?: boolean }
+): string {
+  const presetDefault = providerPreset('codex').recommendedOrchestratorModel ?? 'gpt-5.6-sol';
+  const officeDefault = cfg.providerDefaultModels?.codex ?? presetDefault;
+  const raw = opts?.forGod ? cfg.godModel : opts?.memberModel;
+  return modelIdForProvider('codex', raw, officeDefault) ?? officeDefault;
+}
+
+/** Sanitize argv and attach an explicit Codex `--model` (including `codex resume`). */
+export function ensureCodexSpawnModel(args: string[], model: string): string[] {
+  const m = model.trim();
+  if (!m || isClaudeModelId(m)) return sanitizeSpawnArgs('codex', [...args]);
+  let out = sanitizeSpawnArgs('codex', [...args], m);
+  if (spawnArgvModelValue(out)) return out;
+  if (out[0] === 'resume') return ['resume', '--model', m, ...out.slice(1)];
+  return [...out, '--model', m];
+}
+
+/** Reads `--model` from an argv slice produced by `tokenizeCommand`. */
+export function spawnArgvModelValue(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === '--model' && i + 1 < args.length) return args[i + 1];
+    if (args[i].startsWith('--model=')) return args[i].slice('--model='.length);
+  }
+  return undefined;
+}
+
+export function commandCarriesClaudeModel(command: string): boolean {
+  return isClaudeModelId(spawnArgvModelValue(tokenizeCommand(command)));
+}
+
+/** Model id baked into a saved spawn command line, if any. */
+export function commandSpawnModel(command: string): string | undefined {
+  return spawnArgvModelValue(tokenizeCommand(command));
+}
+
+export function commandCarriesModelOtherThan(command: string, model: string): boolean {
+  const m = commandSpawnModel(command);
+  return !!m && m.trim() !== model.trim();
+}
+
+/** Remove Claude model defaults seeded from an old office engine in Codex config.toml. */
+export function sanitizeCodexConfigToml(config: string, fallbackModel?: string): string {
+  const fb = fallbackModel?.trim();
+  const out: string[] = [];
+  for (const line of config.split(/\r?\n/)) {
+    const m = line.match(/^(\s*model\s*=\s*)(.+)\s*$/);
+    if (!m) {
+      out.push(line);
+      continue;
+    }
+    const raw = m[2].trim();
+    const quoted = raw.match(/^["']([^"']*)["']/);
+    const id = (quoted?.[1] ?? raw).trim();
+    if (!isClaudeModelId(id)) {
+      out.push(line);
+      continue;
+    }
+    if (fb && !isClaudeModelId(fb)) out.push(`${m[1]}${JSON.stringify(fb)}`);
+  }
+  return out.join('\n');
+}
+
+/** Strip or replace a Claude `--model` on Codex argv (saved commands survive migration). */
+export function sanitizeSpawnArgs(
+  provider: AgentProvider,
+  args: string[],
+  replacement?: string
+): string[] {
+  if (provider !== 'codex') return args;
+  const out = [...args];
+  const rep = replacement?.trim();
+  for (let i = 0; i < out.length; i++) {
+    if (out[i] === '--model' && i + 1 < out.length) {
+      if (isClaudeModelId(out[i + 1])) {
+        if (rep) out[i + 1] = rep;
+        else out.splice(i, 2);
+      }
+      return out;
+    }
+    if (out[i].startsWith('--model=')) {
+      const val = out[i].slice('--model='.length);
+      if (isClaudeModelId(val)) {
+        if (rep) out[i] = `--model=${rep}`;
+        else out.splice(i, 1);
+      }
+      return out;
+    }
+  }
+  return out;
+}
+
 /** Whether this provider takes the hive's Claude-only identity injection. */
 export function isHiveAwareProvider(provider: AgentProvider | undefined): boolean {
-  return providerPreset(provider ?? 'claude').hiveAware;
+  return providerPreset(provider ?? DEFAULT_OFFICE_ENGINE).hiveAware;
 }
 
 /** Whether the router may deliver inbox mail to this provider (else bounce to
  *  the god). True when lifecycle status supports guarded idle delivery. */
 export function canReceiveInbox(provider: AgentProvider | undefined): boolean {
-  return providerPreset(provider ?? 'claude').canReceiveInbox;
+  return providerPreset(provider ?? DEFAULT_OFFICE_ENGINE).canReceiveInbox;
 }
 
 /** The bare executable from a command string ('codex --model x' → 'codex'). */
@@ -289,7 +407,8 @@ export function inferAgentProvider(command: string | undefined, explicit?: unkno
   const bin = commandBinary(command);
   if (bin === 'codex') return 'codex';
   if (bin === 'gemini') return 'gemini';
-  return 'claude';
+  if (bin === 'claude') return 'claude';
+  return DEFAULT_OFFICE_ENGINE;
 }
 
 /** Engines a past build ran that this one no longer does: Pi, then Grok, Kimi,
@@ -309,17 +428,34 @@ const ENGINE_BINARIES: ReadonlySet<string> = new Set(['claude', 'codex', 'gemini
  *  claude, codex or gemini (agy, cursor-agent, qwen, an owner's own command)
  *  is retired. No command at all is Claude Code. */
 export function onRetiredEngine(command: string | undefined, provider: unknown): boolean {
-  if (typeof provider === 'string' && provider) return RETIRED_ENGINES.has(provider);
+  if (typeof provider === 'string' && provider) {
+    if (RETIRED_ENGINES.has(provider)) return true;
+    if (isAgentProvider(provider) && !BUILD_ENGINES.includes(provider)) return true;
+    return false;
+  }
   const bin = commandBinary(command);
+  if (bin && isAgentProvider(bin) && !BUILD_ENGINES.includes(bin)) return true;
   return !!bin && !ENGINE_BINARIES.has(bin);
 }
 
-/** The member moved to Claude Code: the old engine's command and model go, so
- *  its next start builds the office's Claude command; its name, job, memory and
- *  folders stay. Returned unchanged when it is not on a retired engine. */
+/** The member moved to this build's office engine: the old engine's command and
+ *  model go; its name, job, memory and folders stay. Unchanged when not retired. */
 export function moveOffRetiredEngine<T extends { command?: string; provider?: unknown; model?: string }>(a: T): T {
   if (!onRetiredEngine(a.command, a.provider)) return a;
-  return { ...a, provider: 'claude', command: '', model: undefined };
+  return { ...a, provider: DEFAULT_OFFICE_ENGINE, command: '', model: undefined };
+}
+
+/** Retired-engine move plus Codex hygiene: drop Claude model ids and stale command lines. */
+export function normalizeAgentForBuild<T extends { command?: string; provider?: unknown; model?: string }>(a: T): T {
+  const moved = moveOffRetiredEngine(a);
+  const provider = inferAgentProvider(moved.command, moved.provider);
+  if (provider !== 'codex') return moved;
+  const model = modelIdForProvider('codex', moved.model);
+  let next = { ...moved, provider, model };
+  if (next.command?.trim() && commandCarriesClaudeModel(next.command)) {
+    next = { ...next, command: '' };
+  }
+  return next;
 }
 
 /** The structured bridge descriptor for how a non-hiveAware provider receives hive
@@ -328,7 +464,7 @@ export function moveOffRetiredEngine<T extends { command?: string; provider?: un
  *  undefined (claude uses its native `--settings` path). The single accessor call
  *  sites switch on. */
 export function bridgeOf(provider: AgentProvider | undefined): BridgeDescriptor | undefined {
-  const preset = providerPreset(provider ?? 'claude');
+  const preset = providerPreset(provider ?? DEFAULT_OFFICE_ENGINE);
   if (preset.bridge) return preset.bridge;
   if (preset.hookBridge) return { kind: 'hooks', shim: preset.hookBridge };
   return undefined;
@@ -390,6 +526,33 @@ export function hasAutoModeStance(args: string[], provider: AgentProvider): bool
   const lead = flag.trim().split(/\s+/)[0];
   const stance = new Set([...(lead ? [lead] : []), ...(preset.autoStanceTokens ?? [])]);
   return args.some((a) => stance.has(a.split('=')[0]));
+}
+
+function codexUsesLegacySandboxStance(args: string[]): boolean {
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '-s' && args[i + 1] === 'workspace-write') return true;
+    if (a === '--sandbox' && args[i + 1] === 'workspace-write') return true;
+    if (a === '--sandbox=workspace-write') return true;
+  }
+  return false;
+}
+
+/** Whether a persisted spawn command should be rebuilt (stale model or auto-mode posture). */
+export function spawnCommandNeedsRebuild(
+  recorded: string | undefined,
+  provider: AgentProvider,
+  autoMode: boolean | undefined
+): boolean {
+  const trimmed = (recorded ?? '').trim();
+  if (!trimmed) return true;
+  if (provider === 'codex' && commandCarriesClaudeModel(trimmed)) return true;
+  const args = tokenizeCommand(trimmed).slice(1);
+  if (autoMode !== false) {
+    if (!hasAutoModeStance(args, provider)) return true;
+    if (provider === 'codex' && codexUsesLegacySandboxStance(args)) return true;
+  }
+  return false;
 }
 
 /** Returns any env vars the provider needs for non-interactive / first-run suppression. */

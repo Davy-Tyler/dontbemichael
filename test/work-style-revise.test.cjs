@@ -319,7 +319,7 @@ test('a change that can never work on a retry says why, and the app hears of a r
 });
 
 test('the engine note names the manager, never a raw {{name}}', () => {
-  // Value: protects=the card reads "Job changes need Michael on Claude or Codex", with the office's own name for him; fails_when=the error note's t() call stops passing name, so i18next shows "{{name}}" as written; why_new=errorEngine is the first job change note with a placeholder (2026-11-13), and the i18n placeholder check skips this call because its key is chosen at run time; seam=source pin, the box needs a renderer; no_claim=the rendered card
+  // Value: protects=the card reads "Job changes need Michael on Codex", with the office's own name for him; fails_when=the error note's t() call stops passing name, so i18next shows "{{name}}" as written; why_new=errorEngine is the first job change note with a placeholder (2026-11-13), and the i18n placeholder check skips this call because its key is chosen at run time; seam=source pin, the box needs a renderer; no_claim=the rendered card
   const box = read('src/renderer/src/components/JobChangeReview.tsx');
   const call = /\{t\(failureNote\(state\.reason, !!p\.autoRun\), \{ name: (\w+) \}\)\}/.exec(box);
   assert.ok(call, 'the error note passes a name');

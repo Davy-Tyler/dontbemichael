@@ -10,6 +10,8 @@
  *   - its handled messages (inbox/.done, outbox/.sent; R6, R8)
  *   - its Claude Code conversations, by the session ids the app recorded (E3)
  *   - Claude Code's own auto memory for its working folders (R2)
+ *   - its Codex conversations and prompt index, while keeping Codex sign-in and
+ *     settings (R4, completed when Codex entered BUILD_ENGINES)
  * and once for the office: the tidy up's copies (hive/backups).
  *
  * Where ids and folders come from (R5): never from the hive's log or registry,
@@ -158,6 +160,8 @@ export interface MemoryResetInput {
   hiveRoot: string;
   /** Members to reset: every folder under hive/agents but the owner's. */
   memberIds: string[];
+  /** Members whose private CODEX_HOME histories must be cleared too. */
+  codexMemberIds?: string[];
   /** Working folders by member (foldersFromRoster). */
   folders: Map<string, string[]>;
   /** Session ids by member (idsFromCostRows + idsFromRecord). */
@@ -175,12 +179,22 @@ export interface MemoryResetInput {
 export function memoryResetTargets(p: MemoryResetInput): string[] {
   const out = new Set<string>();
   const ids = p.memberIds.filter((id) => MEMBER_ID.test(id) && id !== 'human');
+  const codexIds = new Set((p.codexMemberIds ?? []).filter((id) => MEMBER_ID.test(id) && ids.includes(id)));
   for (const id of ids) {
     const dir = join(p.hiveRoot, 'agents', id);
     out.add(join(dir, 'memory.md'));
     out.add(join(dir, 'memory'));
     out.add(join(dir, 'inbox', '.done'));
     out.add(join(dir, 'outbox', '.sent'));
+    if (codexIds.has(id)) {
+      const codexHome = join(dir, '.codex');
+      // Codex stores full rollouts separately from the app's recorded session
+      // id. Clear both live and archived history plus the index that can expose
+      // old prompts after a reset. auth.json, config.toml, hooks and skills stay.
+      for (const name of ['sessions', 'archived_sessions', 'history.jsonl', 'state_5.sqlite', 'state_5.sqlite-wal', 'state_5.sqlite-shm', 'state_5.sqlite-journal']) {
+        out.add(join(codexHome, name));
+      }
+    }
     const sessions = [...(p.sessions.get(id) ?? [])];
     for (const folder of p.folders.get(id) ?? []) {
       for (const proj of p.projectDirsOf(folder)) {
@@ -200,6 +214,24 @@ export function memoryResetTargets(p: MemoryResetInput): string[] {
   }
   out.add(join(p.hiveRoot, 'backups'));
   return [...out];
+}
+
+/** Codex members from the app-owned roster, including archived and restorable
+ *  members. The roster, unlike a member-writable registry file, decides which
+ *  engine home the reset is allowed to clear. */
+export function codexAgentIdsFromRoster(snapshot: unknown): string[] {
+  const snap = snapshot as { agents?: unknown; archived?: unknown; restorable?: unknown } | null;
+  const entries = [
+    ...(Array.isArray(snap?.agents) ? snap.agents : []),
+    ...(Array.isArray(snap?.archived) ? snap.archived : []),
+    ...(Array.isArray(snap?.restorable) ? snap.restorable : [])
+  ];
+  const ids = new Set<string>();
+  for (const item of entries) {
+    const agent = item as { id?: unknown; provider?: unknown } | null;
+    if (typeof agent?.id === 'string' && MEMBER_ID.test(agent.id) && agent.provider === 'codex') ids.add(agent.id);
+  }
+  return [...ids];
 }
 
 /** The folders a reset names to the owner: where Claude Code's own notes go

@@ -313,10 +313,10 @@ export function GetMichaelReady({ provider, onReadyChange, fix, manage }: {
 }
 
 /** The step's heading line: the title with its explanation behind an info icon. */
-export function GetMichaelReadyInfo() {
+export function GetMichaelReadyInfo({ provider = 'claude' }: { provider?: AgentProvider }) {
   const { t } = useTranslation();
   const godName = useResolvedGodName();
-  return <InfoTip text={t('engineSetup.info', { godName })} label={t('engineSetup.title', { godName })} />;
+  return <InfoTip text={t(provider === 'codex' ? 'engineSetup.codexInfo' : 'engineSetup.info', { godName })} label={t('engineSetup.title', { godName })} />;
 }
 
 const TONES = {
