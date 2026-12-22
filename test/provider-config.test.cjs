@@ -28,7 +28,7 @@ const {
   onboardingEngineChoices
 } = loadTs('src/renderer/src/store/config.ts');
 
-const autoConfig = { defaultCommand: 'claude', autoMode: true };
+const autoConfig = { defaultCommand: 'claude' };
 
 test('Gemini CLI has hooks, interactive seeding, resume, and current yolo mode', () => {
   assert.equal(isAgentProvider('gemini'), true);
@@ -81,22 +81,21 @@ test('provider commands use matching models and equivalent bypass modes', () => 
     buildSpawnCommand(autoConfig, 'pro', 'gemini'),
     'gemini --model pro --approval-mode=yolo'
   );
-  assert.equal(spawnCommandNeedsRebuild('', 'codex', true), true);
+  assert.equal(spawnCommandNeedsRebuild('', 'codex'), true);
   assert.equal(
-    spawnCommandNeedsRebuild('codex --model gpt-5.6-sol', 'codex', true),
+    spawnCommandNeedsRebuild('codex --model gpt-5.6-sol', 'codex'),
     true,
     'missing auto posture rebuilds'
   );
   assert.equal(
-    spawnCommandNeedsRebuild('codex --model gpt-5.6-sol -a never -s workspace-write', 'codex', true),
+    spawnCommandNeedsRebuild('codex --model gpt-5.6-sol -a never -s workspace-write', 'codex'),
     true,
     'legacy sandbox posture rebuilds'
   );
   assert.equal(
     spawnCommandNeedsRebuild(
       'codex --model gpt-5.6-sol --dangerously-bypass-approvals-and-sandbox',
-      'codex',
-      true
+      'codex'
     ),
     false
   );
@@ -129,7 +128,9 @@ test('Command Center model choices round-trip provider and model', () => {
   );
   assert.equal(decodeProviderModel('unknown:model'), null);
   // A removed engine is no choice any more (owner, 2026-11-11).
-  assert.equal(decodeProviderModel(encodeProviderModel('antigravity', 'Gemini 3.1 Pro (High)')), null);
+  assert.equal(decodeProviderModel('grok:grok-4'), null);
+  // Antigravity came back (#782): its model ids round-trip.
+  assert.deepEqual(decodeProviderModel(encodeProviderModel('antigravity', 'gemini-helium-xhigh')), { provider: 'antigravity', model: 'gemini-helium-xhigh' });
 });
 
 test('onboarding lists every engine — orchestrator-capable first, workers-only after', () => {
@@ -146,19 +147,20 @@ test('onboarding lists every engine — orchestrator-capable first, workers-only
     modelProvidersForAgent(true).map((preset) => preset.id),
     'selectable rows are exactly the god-eligible engines, same order'
   );
-  assert.deepEqual(eligible.map((preset) => preset.id), ['claude', 'codex', 'gemini']);
+  assert.deepEqual(eligible.map((preset) => preset.id), ['claude', 'codex', 'gemini', 'antigravity']);
   assert.deepEqual(workersOnly.map((preset) => preset.id), []);
 });
 
 test('God only sees providers that can drain hive inbox messages', () => {
-  // God-eligible = supportsModel && canReceiveInbox: all three kept engines.
+  // God-eligible = supportsModel && canReceiveInbox: every engine left,
+  // Antigravity included (owner, 2026-12-18, D1).
   assert.deepEqual(
     modelProvidersForAgent(true).map((preset) => preset.id),
-    ['claude', 'codex', 'gemini']
+    ['claude', 'codex', 'gemini', 'antigravity']
   );
   assert.deepEqual(
     modelProvidersForAgent(false).map((preset) => preset.id),
-    ['claude', 'codex', 'gemini']
+    ['claude', 'codex', 'gemini', 'antigravity']
   );
 });
 

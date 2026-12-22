@@ -61,13 +61,23 @@ export function isDebianFamilyOsRelease(text: string): boolean {
 /** The installer for THIS machine in the release tagged v{version}, by the
  *  names electron-builder.yml produces. Used when a status carries no
  *  `downloadUrl` of its own (the native updater path never does). Mac builds
- *  are universal, so the Mac name never carries the machine's arch. */
-export function installerUrl(version: string, platform: string, _arch: string): string {
+ *  are universal, so the Mac name never carries the machine's arch. On Linux
+ *  the AppImage, or the .deb where `debian` says the machine is Debian or
+ *  Ubuntu based: the renderer cannot read /etc/os-release, so it links the
+ *  AppImage and the main process swaps it (`debianInstallerUrl`). */
+export function installerUrl(version: string, platform: string, _arch: string, debian = false): string {
   const v = version.replace(/^v/, '');
   const file = platform === 'darwin' ? `Dont-Be-Michael-${v}-mac-universal.dmg`
     : platform === 'win32' ? `Dont-Be-Michael-${v}-win-x64-setup.exe`
-    : `Dont-Be-Michael-${v}-linux-x86_64.AppImage`;
+    : `Dont-Be-Michael-${v}-linux-x86_64.${debian ? 'deb' : 'AppImage'}`;
   return `https://github.com/${REPO}/releases/download/v${v}/${file}`;
+}
+
+/** A release's Linux AppImage link turned into its .deb, for a Debian or
+ *  Ubuntu based machine, where the AppImage does not start on Ubuntu 23.10 and
+ *  later. Any other link comes back as it is. */
+export function debianInstallerUrl(href: string): string {
+  return href.replace(/^(https:\/\/github\.com\/[^/]+\/[^/]+\/releases\/download\/v[^/]+\/Dont-Be-Michael-[^/]+-linux-x86_64)\.AppImage$/, '$1.deb');
 }
 
 /** The newer release a status knows about, or null. Every state that names a

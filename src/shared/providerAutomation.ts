@@ -39,7 +39,12 @@ const CONTEXT_COMMANDS: Record<AgentProvider, ProviderContextCommands> = {
 
   // Google Gemini CLI's command reference documents `/compress` as replacing
   // the chat context with a summary and `/clear` as starting a clean context.
-  gemini: { compact: '/compress', clear: '/clear' }
+  gemini: { compact: '/compress', clear: '/clear' },
+
+  // Antigravity CLI (`agy`, issue #782): its docs name no TUI command for
+  // either, and it compacts by itself (AGY_CLI_AUTO_COMPACT_OVERRIDE). Not
+  // checked against a shipped binary yet, so nothing is typed.
+  antigravity: { compact: null, clear: null }
 };
 
 /** Every distinct compaction verb this harness can type, across all providers.

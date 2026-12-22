@@ -3,14 +3,15 @@
  * (docs/designs/office-stopped-account.md). Main keeps the state
  * (src/main/officeBreak.ts) and pushes it here. Two notices: a card at the top
  * of Needs you and a chip in the top bar that opens Needs you. The plan limit is
- * quiet (amber, not counted: it ends on its own). Out of credit and a sign in
+ * quiet (amber, not counted: it ends on its own, or on Check now after a bigger
+ * plan or another sign in, issue 847). Out of credit and a sign in
  * that stopped working wait on the owner: a plain card that counts in Needs you
  * (useNeedsYou), a coral chip, and the owner's action. Desktop notifications
  * come from main.
  */
 import { useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { stopNeedsOwner, type OfficeBreakView } from '@shared/officeBreak';
+import { breakTimeLabel, stopNeedsOwner, type OfficeBreakView } from '@shared/officeBreak';
 import { useStore } from '@/store/store';
 import { Dialog } from '@/shell/Dialog';
 import { refreshNeedsYou, useNeedsYou } from '@/shell/useNeedsYou';
@@ -59,7 +60,7 @@ export function useOfficeBreak(): OfficeBreakView | null {
 }
 
 function clock(at: number, lng: string): string {
-  return new Date(at).toLocaleTimeString(lng, { hour: 'numeric', minute: '2-digit' });
+  return breakTimeLabel(at, Date.now(), lng);
 }
 
 /** The card at the top of Needs you. */
@@ -141,10 +142,15 @@ const stopCard: CSSProperties = {
   boxShadow: 'inset 0 0 0 1px var(--cth-line), 0 1px 2px rgba(30, 27, 46, .04), 0 4px 12px rgba(62, 52, 140, .06)'
 };
 
-/** The plan limit: quiet, it ends on its own (issue 124). */
+/** The plan limit: quiet, it ends on its own (issue 124). Check now asks the
+ *  plan at once, for an owner who moved to a bigger plan or signed in to
+ *  another account (issue 847); a check that hits the limit again says so. */
 function LimitBreakCard({ view: b }: { view: OfficeBreakView }) {
   const { t, i18n } = useTranslation();
   const title = t('officeBreak.title');
+  const line = b.until
+    ? t(b.again ? 'officeBreak.bodyAgain' : 'officeBreak.body', { time: clock(b.until, i18n.language) })
+    : t(b.again ? 'officeBreak.bodyAgainUnknown' : 'officeBreak.bodyUnknown');
   return (
     <section data-office-break aria-label={title} style={{
       flexShrink: 0, padding: '13px 14px', borderRadius: 'var(--cth-r-xl)', background: 'var(--cth-amber-soft)',
@@ -155,8 +161,13 @@ function LimitBreakCard({ view: b }: { view: OfficeBreakView }) {
         <span style={{ marginInlineStart: 'auto', display: 'inline-flex' }}><InfoTip text={t('officeBreak.info')} align="end" /></span>
       </div>
       <div role="status" style={{ marginTop: 2, fontSize: 12.5, lineHeight: '18px', color: 'var(--cth-ink-2)' }}>
-        {b.until ? t('officeBreak.body', { time: clock(b.until, i18n.language) }) : t('officeBreak.bodyUnknown')}
+        {b.checking ? <><Spinner /> {t('officeStop.checking')}</> : line}
       </div>
+      {!b.checking && (
+        <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+          <PixelButton variant="secondary" size="sm" onClick={() => { void window.cth.officeRetry?.(); }}>{t('officeBreak.checkNow')}</PixelButton>
+        </div>
+      )}
     </section>
   );
 }

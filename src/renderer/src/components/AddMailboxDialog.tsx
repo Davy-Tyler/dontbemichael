@@ -4,6 +4,7 @@ import { PixelButton } from './PixelButton';
 import { Disclosure, Toggle } from './triggers/ui';
 import { Field, Panel, hint } from './fieldText';
 import { Step } from './SetupStep';
+import { InfoTip } from './InfoTip';
 import {
   appPasswordSteps, GOOGLE_APP_PASSWORDS_URL, GOOGLE_TWO_STEP_URL, IMAPS_PORT, PROVIDER_ORDER, PROVIDER_PRESETS, SMTPS_PORT, SUBMISSION_PORT,
   googleStepUrl, guessServers, isGoogleProvider, providerForAddress, type MailProvider, type MailServer, type MailboxRecord
@@ -19,13 +20,22 @@ import {
  * Accessibility (design 7A): focus starts on the first field and stays in the
  * dialog, Escape closes, the password has a Show/Hide button, and the testing
  * and failure lines are announced politely.
+ *
+ * Gmail through Sign in with Google (docs/designs/gmail-signin.md, D-DR1): in a
+ * build that has it, the Google tile shows the address and one Sign in with
+ * Google button; "Use an app password instead" brings back the password panel.
+ * Fixing or editing a Gmail mailbox opens the same way (D-DR2, D-DR4). While the
+ * browser is open, Cancel and Escape stop the sign in; while the mailbox is
+ * tested they wait, as for a password.
  */
-export function AddMailboxDialog({ fix, suggestedAddress, onClose, onSaved }: {
+export function AddMailboxDialog({ fix, suggestedAddress, gmailSignIn = false, onClose, onSaved }: {
   /** The mailbox being fixed; absent when adding. */
   fix?: MailboxRecord;
   /** Adding: the address to start with, the company's email from setup
    *  (suggestedMailboxAddress); its service is picked when its domain names one. */
   suggestedAddress?: string;
+  /** This build can sign a Gmail mailbox in with Google. */
+  gmailSignIn?: boolean;
   onClose: () => void;
   onSaved: (rec: MailboxRecord) => void;
 }) {
@@ -47,16 +57,32 @@ export function AddMailboxDialog({ fix, suggestedAddress, onClose, onSaved }: {
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Google tile: sign in with Google, or an app password (D-DR1).
+  const [method, setMethod] = useState<'google' | 'password'>(gmailSignIn ? 'google' : 'password');
+  const signInWithGoogle = gmailSignIn && isGoogleProvider(provider) && method === 'google';
+  // The sign in's stage: the browser is open (Cancel stops it), then the test.
+  const [stage, setStage] = useState<'browser' | 'testing' | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
   const firstRef = useRef<HTMLButtonElement>(null);
   const passRef = useRef<HTMLInputElement>(null);
+  const signInRef = useRef<HTMLButtonElement>(null);
 
-  // Adding starts on the service choice; fixing starts on the new password.
-  useEffect(() => { (fix ? passRef.current : firstRef.current)?.focus(); }, [fix]);
+  // Adding starts on the service choice; fixing starts on the new password,
+  // or on Sign in with Google when that is the way.
+  useEffect(() => { (fix ? (signInWithGoogle ? signInRef.current : passRef.current) : firstRef.current)?.focus(); }, [fix]);
+  // A refused sign in puts focus on Sign in again.
+  useEffect(() => { if (error && signInWithGoogle) signInRef.current?.focus(); }, [error]);
+  useEffect(() => window.cth.onMailGoogleSignInTesting?.(() => setStage((s) => (s ? 'testing' : s))), []);
+
+  // Cancel while the browser is open stops the sign in; during the test, waits.
+  const cancel = (): void => {
+    if (stage === 'browser') { void window.cth.googleCancelSignIn().catch(() => undefined); return; }
+    if (!busy) onClose();
+  };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
     // Escape waits for a running login test, like the backdrop and Cancel.
-    if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.stopPropagation(); if (!busy) onClose(); return; }
+    if (e.key === 'Escape' && !e.nativeEvent.isComposing) { e.stopPropagation(); cancel(); return; }
     if (e.key !== 'Tab' || !boxRef.current) return;
     const items = [...boxRef.current.querySelectorAll<HTMLElement>('button:not([disabled]):not([tabindex="-1"]), input:not([disabled])')];
     if (!items.length) return;
@@ -80,6 +106,15 @@ export function AddMailboxDialog({ fix, suggestedAddress, onClose, onSaved }: {
     else setError(res.reason);
   };
 
+  const signIn = async (): Promise<void> => {
+    setBusy(true); setError(null); setStage('browser');
+    const res = await window.cth.mailGoogleSignIn({ id: fix?.id, provider, address: address.trim() })
+      .catch((e: unknown) => ({ ok: false as const, kind: 'unknown', reason: e instanceof Error ? e.message : String(e), cancelled: false }));
+    setBusy(false); setStage(null);
+    if (res.ok) onSaved(res.record);
+    else if (!res.cancelled) setError(res.reason);
+  };
+
   const label = (p: MailProvider): string => (p === 'other' ? t('mailboxes.other') : p === 'gmail' ? t('mailboxes.googleTile') : PROVIDER_PRESETS[p].label);
 
   // Arrow keys move and choose within the service tiles (DESIGN.md 7.10a);
@@ -100,6 +135,7 @@ export function AddMailboxDialog({ fix, suggestedAddress, onClose, onSaved }: {
     <div
       style={{ position: 'fixed', inset: 0, zIndex: 1000, background: 'var(--cth-backdrop)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
       onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}
+      aria-busy={busy}
     >
       <div
         ref={boxRef}
@@ -142,8 +178,20 @@ export function AddMailboxDialog({ fix, suggestedAddress, onClose, onSaved }: {
         {/* The login on one soft panel (app-style-rollout.md AS2). */}
         <Panel style={{ marginTop: 12 }}>
         <Field label={t('mailboxes.address')}>
-          <input type="email" value={address} disabled={!!fix || busy} onChange={(e) => setAddress(e.target.value)} className="cth-input" style={input} autoComplete="off" spellCheck={false} />
+          <input
+            type="email" value={address} disabled={!!fix || busy} onChange={(e) => setAddress(e.target.value)} className="cth-input" style={input} autoComplete="off" spellCheck={false}
+            onKeyDown={(e) => { if (signInWithGoogle && e.key === 'Enter' && !e.nativeEvent.isComposing && address.trim() && !busy) { e.preventDefault(); void signIn(); } }}
+          />
         </Field>
+        {signInWithGoogle ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <PixelButton buttonRef={signInRef} variant="primary" onClick={() => { void signIn(); }} disabled={busy || !address.trim()}>
+              {error ? t('google.signInAgain') : t('google.signIn')}
+            </PixelButton>
+            <InfoTip text={t('mailboxes.signInTip')} label={t('mailboxes.signInTipLabel')} />
+          </div>
+        ) : (
+        <>
         {/* Google: the two steps on Google's side, each one click away, then
             the paste (eng review, 2026-10-26: a business owner could not
             follow the one paragraph). */}
@@ -160,6 +208,8 @@ export function AddMailboxDialog({ fix, suggestedAddress, onClose, onSaved }: {
             <PixelButton variant="secondary" size="md" onClick={() => setShowPass((v) => !v)}>{showPass ? t('mailboxes.hide') : t('mailboxes.show')}</PixelButton>
           </div>
         </Field>
+        </>
+        )}
 
         {provider === 'other' && (
           <>
@@ -191,17 +241,31 @@ export function AddMailboxDialog({ fix, suggestedAddress, onClose, onSaved }: {
         )}
 
         <div aria-live="polite" style={{ minHeight: 0 }}>
-          {busy && <div style={{ ...hint, marginTop: 10 }}>{t('mailboxes.testing', { address: address.trim() })}</div>}
+          {busy && stage === 'browser' && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 10 }}>
+              <span style={hint}>{t('google.signingIn')}</span>
+              <PixelButton variant="secondary" size="sm" onClick={() => { void window.cth.googleReopen().catch(() => undefined); }}>{t('google.reopen')}</PixelButton>
+            </div>
+          )}
+          {busy && stage !== 'browser' && <div style={{ ...hint, marginTop: 10 }}>{t('mailboxes.testing', { address: address.trim() })}</div>}
           {error && !busy && (
             <div role="alert" style={{ background: 'var(--cth-coral-soft)', color: 'var(--cth-coral-text)', borderRadius: 'var(--cth-r-md)', padding: '8px 12px', fontSize: 12.5, lineHeight: '18px', marginTop: 10 }}>{error}</div>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
-          <PixelButton variant="secondary" onClick={onClose} disabled={busy}>{t('mailboxes.cancel')}</PixelButton>
-          <PixelButton variant="primary" onClick={() => { void save(); }} disabled={busy || !address.trim() || !password.trim()}>
-            {error ? t('mailboxes.tryAgain') : t('mailboxes.save')}
-          </PixelButton>
+        <div style={{ display: 'flex', gap: 8, alignItems: 'center', justifyContent: 'flex-end', marginTop: 16 }}>
+          {/* The other way in for a Google mailbox, in the same spot both ways. */}
+          {gmailSignIn && isGoogleProvider(provider) && (
+            <button type="button" disabled={busy} onClick={() => { setMethod(signInWithGoogle ? 'password' : 'google'); setError(null); }} style={{ ...linkButton, marginTop: 0, marginInlineEnd: 'auto' }}>
+              {signInWithGoogle ? t('mailboxes.usePasswordInstead') : t('mailboxes.useGoogleInstead')}
+            </button>
+          )}
+          <PixelButton variant="secondary" onClick={cancel} disabled={busy && stage !== 'browser'}>{t('mailboxes.cancel')}</PixelButton>
+          {!signInWithGoogle && (
+            <PixelButton variant="primary" onClick={() => { void save(); }} disabled={busy || !address.trim() || !password.trim()}>
+              {error ? t('mailboxes.tryAgain') : t('mailboxes.save')}
+            </PixelButton>
+          )}
         </div>
       </div>
     </div>

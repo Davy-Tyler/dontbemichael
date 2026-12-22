@@ -5,7 +5,7 @@
  *
  * An email is written by anyone, so its addresses are untrusted. Each request
  * checks the address it actually connects to (a `lookup` that refuses anything
- * but global unicast), so a name that resolves to this Mac or the local
+ * but the public internet, the same check as the case study logo read), so a name that resolves to this Mac or the local
  * network, a redirect there, or DNS answering differently the second time
  * never reaches it. Redirects are followed by hand, each hop through the same
  * check. No cookies, no Referer. Only real pictures are kept, judged by their
@@ -16,6 +16,7 @@ import https from 'node:https';
 import { lookup as dnsLookup, type LookupAddress } from 'node:dns';
 import { isIP, type LookupFunction } from 'node:net';
 import { PICTURES_MAX } from '../shared/emailFrame';
+import { isPublicAddress } from './siteLogo';
 
 export const PICTURE_MAX_BYTES = 5 * 1024 * 1024;
 export const PICTURES_TOTAL_BYTES = 15 * 1024 * 1024;
@@ -24,34 +25,8 @@ export const PICTURES_TOTAL_MS = 15_000;
 export const PICTURES_AT_ONCE = 4;
 export const PICTURE_REDIRECTS = 3;
 
-/** True for an address on the open internet: not this Mac, the local
- *  network, link local (cloud metadata included), shared, multicast or reserved. */
-export function isGlobalAddress(ip: string): boolean {
-  const v = isIP(ip);
-  if (v === 4) {
-    const [a, b] = ip.split('.').map(Number);
-    if (a === 0 || a === 10 || a === 127 || a >= 224) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false;
-    if (a === 169 && b === 254) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && (b === 168 || ip.startsWith('192.0.0.') || ip.startsWith('192.0.2.'))) return false;
-    if (a === 198 && (b === 18 || b === 19 || ip.startsWith('198.51.100.'))) return false;
-    if (ip.startsWith('203.0.113.')) return false;
-    return true;
-  }
-  if (v === 6) {
-    const s = ip.toLowerCase();
-    const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(s);
-    if (mapped) return isGlobalAddress(mapped[1]);
-    if (s === '::' || s === '::1') return false;
-    if (/^f[cd]/.test(s) || /^fe[89ab]/.test(s) || s.startsWith('ff') || s.startsWith('2001:db8') || s.startsWith('64:ff9b')) return false;
-    return true;
-  }
-  return false;
-}
-
 /** A DNS lookup that answers only when every address is allowed (global). */
-export function guardedLookup(base: typeof dnsLookup = dnsLookup, allowed: (ip: string) => boolean = isGlobalAddress): LookupFunction {
+export function guardedLookup(base: typeof dnsLookup = dnsLookup, allowed: (ip: string) => boolean = isPublicAddress): LookupFunction {
   return ((host: string, options: object, cb: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void) => {
     base(host, { ...options, all: true }, (err, addrs) => {
       if (err) return cb(err, '', 0);
@@ -93,8 +68,11 @@ export async function fetchPicture(url: string, budget: { bytes: number; until: 
     let u: URL;
     try { u = new URL(at); } catch { return null; }
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    // A literal address never goes through the lookup, so this is its only
+    // check. URL writes an IPv4 mapped address in hex (::ffff:7f00:1), which
+    // isPublicAddress reads back to the IPv4 address inside.
     const host = u.hostname.replace(/^\[|\]$/g, '');
-    if (isIP(host) && !(deps.allowed ?? isGlobalAddress)(host)) return null;
+    if (isIP(host) && !(deps.allowed ?? isPublicAddress)(host)) return null;
     const left = Math.min(PICTURE_TIMEOUT_MS, budget.until - Date.now());
     if (left <= 0) return null;
     const res = await getOnce(u, left, Math.min(PICTURE_MAX_BYTES, budget.bytes), deps).catch(() => null);
@@ -113,7 +91,7 @@ function getOnce(u: URL, timeoutMs: number, maxBytes: number, deps: PictureDeps)
     const lib = u.protocol === 'https:' ? https : http;
     const req = lib.get(u, {
       headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'image/*' },
-      lookup: guardedLookup(deps.dnsLookup ?? dnsLookup, deps.allowed ?? isGlobalAddress),
+      lookup: guardedLookup(deps.dnsLookup ?? dnsLookup, deps.allowed ?? isPublicAddress),
       timeout: timeoutMs
     }, (res) => {
       const code = res.statusCode ?? 0;

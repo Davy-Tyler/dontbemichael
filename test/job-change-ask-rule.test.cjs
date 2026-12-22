@@ -50,6 +50,15 @@ test('the job change rule says what to raise, for whom, and what each answer mea
   assert.doesNotMatch(JOB_CHANGE_RULE, /[–—]/, 'no dashes in owner readable agent text');
 });
 
+test('a routing note in Michael\'s memory raises the job change ask, once, with a prospect duty\'s end', () => {
+  // Value: protects=a remembered owner decision counts as a mismatch, raises once per note, and a prospect duty says when it ends; fails_when=any clause is dropped; why_new=the owner's 21 Nov decision lived only in Michael's memory, so the catch up never fired (owner D6, 2026-12-14); seam=none; no_claim=Michael's live behavior (prompt text only)
+  assert.match(JOB_CHANGE_RULE, /A note in your memory that a member handles standing work \(like "<role> handles sales and marketing"\), when that member's job does not cover the work, is such a find/);
+  assert.match(JOB_CHANGE_RULE, /raise the job change ask the next time you route that work, and keep routing it to them while the ask is open/);
+  assert.match(JOB_CHANGE_RULE, /Raise it once per note: after Use it or Not now, the job decides, whatever an older note says\./);
+  assert.match(JOB_CHANGE_RULE, /Word a duty about prospects with its end: until they buy, book, sign or start using what the business offers\./);
+  assert.doesNotMatch(JOB_CHANGE_RULE, /[\u2013\u2014]| - /);
+});
+
 test('the no fit option no longer leaves the job change to Edit agent alone', () => {
   // Value: protects=the member option points at the job change card; fails_when=the option goes back to "the owner does in Edit agent"; why_new=that wording is how the 21 Nov decision leaked; seam=none; no_claim=none beyond protects
   assert.doesNotMatch(NO_FIT_OPTIONS, /which the owner does in Edit agent/);

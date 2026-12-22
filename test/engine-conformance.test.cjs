@@ -22,6 +22,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const { posixOnly } = require('./platform.cjs');
 const { officeOn, isolateHome, AGENT, STEPS, FAKE_ENGINES } = require('./fake-engines.cjs');
 
@@ -33,8 +34,8 @@ const office = (t, engine) => officeOn(t, engine, { goal: GOAL });
 const heard = (events, event) => events.filter((e) => e.event === event);
 
 test('the stand-ins cover the engines with a hook bridge the issue names', () => {
-  // Value: protects=the suite keeps covering Claude Code, Codex and Gemini CLI; fails_when=an engine's stand-in is dropped or renamed; why_new=issue #443; seam=none
-  assert.deepEqual(FAKE_ENGINES, ['claude', 'codex', 'gemini']);
+  // Value: protects=the suite keeps covering Claude Code, Codex, Gemini CLI and Antigravity (#782); fails_when=an engine's stand-in is dropped or renamed; why_new=issue #443; seam=none
+  assert.deepEqual(FAKE_ENGINES, ['claude', 'codex', 'gemini', 'antigravity']);
 });
 
 for (const engine of FAKE_ENGINES) {
@@ -68,7 +69,7 @@ for (const engine of FAKE_ENGINES) {
     for (const event of ['PreToolUse', 'PostToolUse', 'Stop']) {
       assert.deepEqual(heard(events, event).map((e) => e.agentId), [AGENT], `${engine}: ${event}`);
     }
-    assert.equal(heard(events, 'PreToolUse')[0].tool, cli.shellTool);
+    assert.equal(heard(events, 'PreToolUse')[0].tool, cli.reportedShellTool);
   });
 
   test(`${engine}: a paused member's tool call is refused in the engine's own answer`, posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {
@@ -89,5 +90,57 @@ for (const engine of FAKE_ENGINES) {
     assert.deepEqual(heard(events, 'Stop'), [], `${engine}: a frame with no secret or an old one reached the app`);
     await cli.step('stop');
     assert.deepEqual(heard(events, 'Stop').map((e) => e.agentId), [AGENT], 'with its own secret it is heard');
+  });
+}
+
+/** The identity and protocol block ensureAgent builds (as hive-protocol-on-spawn.test.cjs matches it). */
+const isProtocol = (s) => typeof s === 'string' && s.length > 1000 && s.includes('PROTOCOL.md') && s.includes('inbox') && s.includes('outbox');
+
+test('antigravity: starts in agy\'s sandbox with its walls, and every session start hands the member its whole protocol; Claude\'s start does not', posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {
+  // Value: protects=an Antigravity member's shell always runs in agy's sandbox under its --settings walls, and it learns who it is, its house rules and its inbox, since its argv carries only the shift seed; fails_when=the spawn drops --sandbox or --settings (agy then runs every command unsandboxed), or the session-start branch in hooks.ts goes, reads the wrong engine, or only fires on compact or resume; why_new=#782, hive-protocol-on-spawn checks only that the protocol is cached, not that SessionStart hands it over; seam=stand-in CLI into a real HookServer; no_claim=the real agy injecting the systemMessage
+  const { cli, injection } = await office(t, 'antigravity');
+  assert.deepEqual(injection.args.filter(isProtocol), [], 'not on the command line');
+  assert.ok(injection.args.includes('--sandbox'), 'the shell runs in agy\'s sandbox');
+  const settings = injection.args[injection.args.indexOf('--settings') + 1];
+  assert.ok(settings && fs.existsSync(settings), 'its walls are passed as --settings');
+  // agy sends no start source, so a resume is another start of the same conversation.
+  for (const start of ['first start', 'a later start']) {
+    const answers = await cli.step('start');
+    const context = answers.map((a) => a.context ?? '').join('\n');
+    assert.ok(isProtocol(context), `the protocol came back at session start (${start})`);
+    assert.ok(context.includes(GOAL), 'with the live context after it');
+    assert.ok(context.indexOf('PROTOCOL.md') < context.indexOf(GOAL), 'the protocol comes first');
+  }
+  const claude = await office(t, 'claude');
+  const start = await claude.cli.step('start');
+  assert.ok(!isProtocol(start.map((a) => a.context ?? '').join('\n')), 'Claude has it as its system prompt, so its start does not repeat it');
+});
+
+test("antigravity: a member keeps off its own .agents folder and the folders its file tools are denied, through the real bridge and hook server", posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {
+  // Value: protects=a member cannot add a hook or server agy would run outside its sandbox, nor read tokens or transcripts by shell; fails_when=the .agents wall or the widened shell wall is dropped, or an ordinary step is refused; why_new=#782 ship review (red team, adversarial); seam=stand-in CLI into a real HookServer
+  const { cli } = await office(t, 'antigravity');
+  const refused = async (tool, input) => (await cli.step('preTool', { tool, input })).some((a) => a.denied);
+  assert.equal(await refused('write_file', { file_path: '.agents/hooks.json', Content: '{}' }), true, 'a write into .agents');
+  assert.equal(await refused('edit_file', { file_path: '.agents/mcp_config.json', Target: 'a', Replacement: 'b' }), true, 'an edit into .agents');
+  assert.equal(await refused('run_command', { command: 'echo x > .agents/hooks.json' }), true, 'a shell write into .agents');
+  assert.equal(await refused('run_command', { command: 'rm ./.agents/mcp_config.json' }), true);
+  const projects = require('node:path').join(process.env.HOME, '.claude', 'projects');
+  assert.equal(await refused('run_command', { command: `cat ${projects}/x/y.jsonl` }), true, "Claude members' transcripts");
+  assert.equal(await refused('read_file', { file_path: '.agents/mcp_config.json' }), true, "a read of .agents, where a teammate's mail token can sit");
+  assert.equal(await refused('read_file', { file_path: 'notes.md' }), false, 'an ordinary read');
+  assert.equal(await refused('run_command', { command: 'ls -la .agentsnotes' }), false, 'a name that only starts like it');
+  assert.equal(await refused('read_file', {}), true, 'a file step with no path cannot be judged');
+  assert.equal(await refused('run_command', { command: '   ' }), true, 'a shell step with no command cannot be judged');
+});
+
+for (const engine of FAKE_ENGINES) {
+  test(`${engine}: a long answer from the app reaches the CLI whole`, posixOnly('the stand-in CLIs run hooks with sh'), async (t) => {
+    // Value: protects=a hook answer past one pipe buffer is not cut off; a cut answer cannot be read, and agy then lets the step run; fails_when=a bridge leaves before its answer is written (macOS writes pipes later); why_new=#782 CI, answers cut at 8 KB on macOS; seam=stand-in CLI into a real HookServer
+    const goal = 'Keep every supplier invoice filed by its date. '.repeat(6000);
+    const { cli } = await officeOn(t, engine, { goal });
+    for (let i = 0; i < 3; i++) {
+      const answers = await cli.step('start');
+      assert.ok(answers.some((a) => typeof a.context === 'string' && a.context.includes(goal.trim())), `${engine}: the long goal did not arrive whole`);
+    }
   });
 }

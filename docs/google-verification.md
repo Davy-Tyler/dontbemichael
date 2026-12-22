@@ -33,12 +33,15 @@ Paste into "How will the scopes be used?" for this scope:
 > 3. Creates, moves and deletes events, and adds a Google Meet link, when the owner has given that
 >    assistant permission to change the calendar, for example to book a call the owner asked for.
 > 4. Records the owner's answer (yes, no or maybe) to an invitation the owner received.
+> 5. Shows the owner the day's events on the app's own Today card, from the owner's own calendar and
+>    the calendars the owner can add events to, read on the owner's computer about every 15 minutes
+>    and never stored, so the owner sees what is coming next and can join a call.
 >
 > Guests outside the owner's business are only invited or emailed when the owner's own settings allow
-> that assistant to send email; otherwise the app asks the owner first. Calendar data is read and
-> changed only on the owner's request, stays on the owner's computer, and is sent only to the AI model
-> service the owner uses to run the team (Claude by Anthropic) as part of the task the owner asked
-> for. It is never sold, never used for advertising and never used to train AI models. The sign in is
+> that assistant to send email; otherwise the app asks the owner first. An assistant reads or changes
+> calendar data only on the owner's request. Calendar data stays on the owner's computer and is sent
+> only to the AI model service the owner uses to run the team (Claude by Anthropic) as part of a task
+> the owner asked for; what the Today card shows is never sent anywhere. It is never sold, never used for advertising and never used to train AI models. The sign in is
 > stored encrypted on the owner's computer; there is no Don't Be Michael server. The owner can remove
 > access at any time in the app (Settings, Connections, Google, Remove) or in their Google account.
 
@@ -81,6 +84,83 @@ with the demo video https://youtu.be/f_HMUhliE58 and No on all four questionnair
 - **`drive.file`:** "To create files for the owner's business (for example a meeting summary in Google
   Docs) and to read or update only files the app created or that the owner opened with the app. The
   app cannot see the rest of the owner's Drive."
+
+## Gmail: `https://mail.google.com/` (restricted, submitted 2026-12-17, sent back 2026-12-21)
+
+Decided 2026-12-16 (`docs/designs/gmail-signin.md`, GS-2 and GS-3): a Gmail mailbox can be signed in
+with Google instead of an app password, in this same project. The code ships with the build flag
+`GMAIL_SIGNIN` off, so no official build asks for this scope until Google approves it. Restricted
+means a separate review and, when Google's Trust and Safety team asks, a CASA security assessment
+that is renewed each year.
+
+Why the full scope and not `gmail.modify` and `gmail.send`: the app reads and sends mail over IMAP and
+SMTP, the same way it does for every other provider, and Gmail accepts a Google sign in there only
+with `https://mail.google.com/`. If the reviewer asks for the narrower Gmail API scopes instead, that
+is a rewrite of Gmail reading and sending (GS-3 records this).
+
+Pasted into Gmail's "How will the scopes be used?" on 2026-12-17 (850 of 1000 characters; owner
+approved; saved, not submitted). "What features will you use?" is set to Email productivity only
+(the choices are Email backup/takeout, Email client, Email productivity, Email reporting and
+monitoring; owners do not read their mailbox in the app, so not Email client). The demo video
+https://youtu.be/VijuqBS8j3U is in the form's YouTube link on 2026-12-17. Submitted for verification on 2026-12-17 (owner
+approved): No on all four questionnaire answers, both acknowledgments ticked (verification
+requirements met; restricted scopes need a CASA assessment, recertified yearly), Additional info
+left empty. Data access status: under review. The pasted wording:
+
+> The business owner connects a mailbox, such as sales@ or support@, so that one AI assistant the
+> owner picks can read new mail in it, sort it, and draft or send replies. The owner chooses for each
+> mailbox whether replies go out at once, only after the owner approves each one, or stay as drafts.
+> Mail is read and sent over IMAP and SMTP with the owner's Google sign in, and Gmail accepts a sign
+> in there only with this scope; gmail.modify and gmail.send do not work over IMAP and SMTP. Nothing
+> is deleted. Mail stays on the owner's computer and is sent only to the AI model service the owner
+> uses (Claude by Anthropic) to do the job the owner gave. It is never sold, used for ads or used to
+> train AI models. There is no Don't Be Michael server. The owner can remove access in the app
+> (Settings, Connections, Google, Remove) or in their Google account.
+
+Removing only the mailbox does not cancel access at Google: the account stays for Calendar and Drive.
+Removing the Google account revokes it (`removeGoogleAccount`, unless another business uses it).
+
+### Google's reply, 2026-12-21
+
+Not approved yet. Google says the video does not show why `https://mail.google.com/` is needed or why
+a narrower permission would not do, and asks for a new video, then a reply to the same email.
+
+What Google's own pages say about this scope:
+- The verification FAQ (support.google.com/cloud/answer/13463817) and the Gmail scopes page: ask for
+  it only when the app must permanently delete mail, skipping Trash. Everything else has a narrower
+  scope. An IMAP and SMTP app that fails this has to move to the Gmail API.
+- The XOAUTH2 page: IMAP and SMTP accept only this scope, and an app that does not make full use of it
+  should move to the Gmail API.
+
+The app never permanently deletes mail, and our submitted wording says so ("Nothing is deleted"). So
+a better video is not expected to be enough while the scope stays. `gmail.modify` alone covers what
+the app does (list, read, attachments, labels, archive, junk, mark read, drafts, send), going by the
+scopes listed on each Gmail API method page. It is also restricted, so CASA still applies.
+
+Decided 2026-12-21 (owner): move Gmail sign in to the Gmail API with `gmail.modify`, then change the
+scope, the wording and the video together. Plan and new wording: `docs/designs/gmail-api.md`.
+
+### Gmail demo video, second version
+
+Record only when the scopes in the app, in the Cloud console and on the consent screen are the same.
+Use a test business and a test Gmail account: no real business, client or browser tab names. English
+consent screen, captions or voice over. After every step in the app, show the same change in Gmail
+in the browser.
+
+1. The app and what it does, in one line.
+2. Settings, Connections, Mailboxes, Add a mailbox, Gmail, Sign in with Google.
+3. The unverified app screen, then the consent screen with every permission expanded and readable
+   (Show all services), and the client ID readable in the address bar. Allow.
+4. The mailbox connected, then given to one member on the Access tab.
+5. **Read:** a new email in Gmail, then the member saying what it asks, including an attachment.
+6. **Draft:** Sending set to Draft only; the member drafts a reply; the draft in Gmail's Drafts.
+7. **Send:** Sending set to Send on approval; the reply approved in Needs you; the sent email in
+   Gmail's Sent, in the same conversation.
+8. **Label and archive:** the member files the email under a label; in Gmail it has the label, is
+   read and has left the inbox.
+9. **Junk:** the member moves a spam email to junk; it is in Gmail's Spam.
+10. **Removing access:** Settings, Connections, Google, Remove; the app gone from the Google
+    account's list of connected apps.
 
 ## Demo video shot list
 

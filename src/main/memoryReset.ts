@@ -173,6 +173,11 @@ export interface MemoryResetInput {
   /** Research's desk: its project folders are its alone and go whole, as in
    *  Reset & start over (factoryReset.ts). */
   research?: { id: string; desk: string | null };
+  /** Antigravity's own folder (`~/.gemini/antigravity-cli`). It keeps every
+   *  conversation on the computer in one place, by conversation id, so a
+   *  member's go by the ids the app recorded for it (issue #782); the sign in
+   *  and settings stay. */
+  agyHome?: string;
 }
 
 /** Every path the reset removes. Pure: it only builds paths and reads nothing. */
@@ -196,6 +201,13 @@ export function memoryResetTargets(p: MemoryResetInput): string[] {
       }
     }
     const sessions = [...(p.sessions.get(id) ?? [])];
+    if (p.agyHome) {
+      for (const sid of sessions) {
+        if (!SESSION_ID.test(sid)) continue;
+        out.add(join(p.agyHome, 'brain', sid));
+        out.add(join(p.agyHome, 'conversations', sid));
+      }
+    }
     for (const folder of p.folders.get(id) ?? []) {
       for (const proj of p.projectDirsOf(folder)) {
         for (const sid of sessions) {

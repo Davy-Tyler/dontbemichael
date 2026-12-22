@@ -104,3 +104,21 @@ test('the deb is offered on Debian, Ubuntu and Ubuntu based systems, and nowhere
   ];
   for (const [text, want] of rows) assert.equal(isDebianFamilyOsRelease(text), want, JSON.stringify(text));
 });
+
+test('a manual Linux download links the .deb on Debian and Ubuntu, the AppImage elsewhere', () => {
+  // Value: protects=the badge's download on Ubuntu opens the .deb, not the AppImage that does not start there; fails_when=installerUrl ignores the Debian answer, the main process stops swapping the renderer's AppImage link, or the swap touches a Mac, Windows or non release link; why_new=Linux releases ship from 0.6.4, so this link is live; seam=none
+  const { installerUrl, debianInstallerUrl, REPO } = loadTs('src/shared/updateState.ts');
+  const appImage = `https://github.com/${REPO}/releases/download/v0.6.4/Dont-Be-Michael-0.6.4-linux-x86_64.AppImage`;
+  const deb = `https://github.com/${REPO}/releases/download/v0.6.4/Dont-Be-Michael-0.6.4-linux-x86_64.deb`;
+  assert.equal(installerUrl('0.6.4', 'linux', 'x64'), appImage);
+  assert.equal(installerUrl('0.6.4', 'linux', 'x64', true), deb);
+  assert.match(installerUrl('0.6.4', 'darwin', 'arm64', true), /mac-universal\.dmg$/, 'the Debian answer never changes a Mac link');
+  assert.equal(debianInstallerUrl(appImage), deb);
+  assert.equal(debianInstallerUrl(deb), deb);
+  for (const other of [installerUrl('0.6.4', 'win32', 'x64'), installerUrl('0.6.4', 'darwin', 'arm64'), `https://github.com/${REPO}/releases/tag/v0.6.4`, `https://github.com/${REPO}/releases/latest`]) {
+    assert.equal(debianInstallerUrl(other), other);
+  }
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/main/updater.ts'), 'utf8');
+  assert.match(src, /if \(process\.platform === 'linux' && isDebianFamily\(\)\) href = debianInstallerUrl\(href\);/, 'the open handler swaps the renderer\'s link');
+  assert.ok(src.indexOf('href = debianInstallerUrl(href)') > src.indexOf('if (!href.startsWith(`https://github.com/${REPO}/`)) return { ok: false };'), 'after the repository guard');
+});

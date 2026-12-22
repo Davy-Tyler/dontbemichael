@@ -246,7 +246,8 @@ test('an unreadable answer says which check failed, and the report carries it (i
   const logs = [];
   stub({ ok: true, text: okReply({ instructions: 'You answer customers.' }) });
   assert.deepEqual(await W.reviseWorkStyle({ ctx, current: { instructions: 'x', handles: '' }, changes: ['c'] }, { ...deps, log: (e) => logs.push(e) }), { kind: 'error', reason: 'unreadable' });
-  assert.deepEqual(logs, [{ kind: 'work-style-revise-failed', reason: 'unreadable: opening' }]);
+  // With how the reply was laid out, in fixed words (2026-12-17).
+  assert.deepEqual(logs, [{ kind: 'work-style-revise-failed', reason: 'unreadable: opening', context: { reply: 'json' } }]);
   const R = loadTs('src/shared/failureReport.ts');
   assert.deepEqual(R.classifyLogEvent(logs[0]), { kind: 'hidden-call-failed', detail: 'work-style-revise-failed:answer-wrong-opening' });
   // Each missing part is its own report (#792), and the old code still reads.
@@ -269,7 +270,7 @@ test('an answer with its kind in other letters, missing, or wrapped once still r
   // The other checks still run on a leniently read answer.
   assert.deepEqual(T.readRevise(JSON.stringify({ ...noKind, instructions: 'You answer customers.' }), ctx), { fail: 'opening' });
   for (const [reply, fail] of [
-    [JSON.stringify({ summary: ['x'], plain: 'y' }), 'no-kind'],
+    [JSON.stringify({ summary: ['x'], plain: 'y' }), 'missing-instructions'],
     [JSON.stringify({ a: { b: 1 }, c: 2 }), 'no-kind'],
     [okReply({ kind: 'update' }), 'other-kind'],
     [okReply({ kind: 3 }), 'other-kind'],
@@ -279,6 +280,40 @@ test('an answer with its kind in other letters, missing, or wrapped once still r
   for (const [reason, detail] of [['no-kind', 'answer-no-kind'], ['other-kind', 'answer-other-kind'], ['shape', 'answer-wrong-shape']]) {
     assert.deepEqual(R.classifyLogEvent({ kind: 'work-style-revise-failed', reason: `unreadable: ${reason}` }), { kind: 'hidden-call-failed', detail: `work-style-revise-failed:${detail}` }, reason);
   }
+});
+
+test('an answer with no kind is read by its shape, and only one with no asked key at all reports no-kind (issue 830)', () => {
+  // Value: protects=an owner's job change is saved, or its report names the missing part, when the model leaves out the kind line in a shape the 0.5.9 fix did not cover; fails_when=a question, a job whose text comes as a list of lines, or an answer wrapped twice or beside a note is refused as no-kind again; why_new=issue 830 reported answer-no-kind from 0.6.1, after the issue 801 fix, with no way to tell which shape came back; seam=none; no_claim=which of these the reported answer was (its text is never kept)
+  const full = JSON.parse(okReply());
+  const { kind, ...noKind } = full;
+  assert.equal(kind, 'ok');
+  // The job's text as a list of lines reads as the same text.
+  const lines = { ...noKind, instructions: full.instructions.split('\n'), plain: full.plain.split('\n') };
+  const asLines = T.parseRevise(JSON.stringify(lines), ctx);
+  assert.equal(asLines.kind, 'ok', 'instructions and plain as lines');
+  assert.equal(asLines.instructions, T.parseRevise(okReply(), ctx).instructions);
+  assert.equal(asLines.plain, T.parseRevise(okReply(), ctx).plain);
+  assert.equal(T.parseRevise(JSON.stringify({ result: { answer: noKind } }), ctx).kind, 'ok', 'wrapped twice');
+  assert.equal(T.parseRevise(JSON.stringify({ note: 'Here it is.', answer: full }), ctx).kind, 'ok', 'a note beside the answer');
+  assert.equal(T.parseRevise(JSON.stringify({ question: 'Which rule wins?', choices: ['Ask first', 'Refund at once'] }), ctx).kind, 'question', 'a question with no kind');
+  assert.equal(T.parseRevise(JSON.stringify({ question: 'Where should Pam keep the count?' }), ctx, false, { askHome: true }).kind, 'home', 'where numbers live, with no kind');
+  for (const [reply, fail] of [
+    // The new job's shape with a part left out names that part.
+    [JSON.stringify({ ...noKind, instructions: undefined }), 'missing-instructions'],
+    [JSON.stringify({ ...noKind, plain: undefined }), 'missing-plain'],
+    [JSON.stringify({ ...noKind, summary: [] }), 'missing-summary'],
+    [JSON.stringify({ instructions: [1, 2] , plain: 'y', summary: ['x'] }), 'missing-instructions'],
+    // A question that was not asked for, or with no usable choices.
+    [JSON.stringify({ question: 'Where should Pam keep the count?' }), 'home'],
+    [JSON.stringify({ question: 'Which?', choices: ['Only one'] }), 'question'],
+    // No key of any asked shape, wrapped or not, is still no-kind.
+    [JSON.stringify({ a: { b: 1 }, c: 2 }), 'no-kind'],
+    [JSON.stringify({ answer: 'Done, the job is updated.' }), 'no-kind'],
+    [JSON.stringify({ a: { b: { c: { instructions: full.instructions } } } }), 'no-kind'],
+    [JSON.stringify({ one: noKind, two: noKind }), 'no-kind'],
+    // A kind that is there but not one of the asked words stays other-kind.
+    [JSON.stringify({ kind: 3, instructions: full.instructions }), 'other-kind']
+  ]) assert.deepEqual(T.readRevise(reply, ctx), { fail }, reply);
 });
 
 test('a change that can never work on a retry says why, and the app hears of a run that ended or threw', async () => {

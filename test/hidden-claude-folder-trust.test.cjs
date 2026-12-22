@@ -58,7 +58,7 @@ test('a trust question ends a session in a folder nothing trusted, and the resul
   // Value: protects=the next report like issue 712 names the question Claude quit on, and a trusted folder runs; fails_when=an ended session no longer says trust-folder, or trust in ~/.claude.json is not what lets it run; why_new=issue 712, 12 reports from 0.4.0; seam=fake claude in a real PTY; no_claim=that real Claude Code reads hasTrustDialogAccepted under these keys (verified live with 2.1.323: the question defaults to No, exit)
   const { bin, cwd } = fakeClaude();
   fs.rmSync(path.join(home, '.claude.json'), { force: true });
-  assert.deepEqual(await H.runHiddenClaude('Say done.', opts(bin, cwd)), { ok: false, error: 'no assistant response found in transcript', exitCause: 'trust-folder' });
+  assert.deepEqual(await H.runHiddenClaude('Say done.', opts(bin, cwd)), { ok: false, error: 'no assistant response found in transcript', exitCause: 'trust-folder', exitContext: { launch: 'direct' } });
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ projects: { [cwd]: { hasTrustDialogAccepted: true } } }));
   assert.deepEqual(await H.runHiddenClaude('Say done.', opts(bin, cwd)), { ok: true, text: 'DONE' });
 });

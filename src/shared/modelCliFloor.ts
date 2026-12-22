@@ -2,10 +2,11 @@
  * Claude models that need a minimum Claude Code version, and what to run instead
  * on an older one.
  *
- * Opus 5.5 needs Claude Code 2.1.280 or later, Sonnet 5.5 2.1.284, Haiku 5.5
- * 2.1.293 and Fable 5.2 2.1.321 (Anthropic's model-config docs and the Claude
- * Code changelog, checked 2026-12-08 when the last three joined the catalog). An
- * older CLI rejects the id, and for Michael that is an office whose manager never
+ * Opus 5.6 and Sonnet 5.6 need Claude Code 2.1.354 or later (checked
+ * 2026-12-21), Opus 5.5 2.1.280, Sonnet 5.5 2.1.284, Haiku 5.5 2.1.293 and
+ * Fable 5.2 2.1.321 (Anthropic's model-config docs and the Claude Code
+ * changelog, checked 2026-12-08 when those three joined the catalog). An
+ * older CLI rejects the id (or, for the 5.6 models, runs it with a 200k window), and for Michael that is an office whose manager never
  * starts. The app installs the latest Claude Code on a new Mac, but an owner who
  * already had it may be behind, so every spawn checks: a model this CLI is too
  * old for is swapped for its fallback, and the swap is logged.
@@ -17,11 +18,15 @@ import { isNewer } from './updateState';
 export interface CliFloor {
   /** Oldest Claude Code version that can run the model. */
   min: string;
-  /** What runs instead on an older CLI: the newest model that version knows. */
+  /** What runs instead on an older CLI: the model before it. It can have a
+   *  floor of its own, which modelForCli checks next. */
   fallback: string;
 }
 
 export const CLAUDE_MODEL_CLI_FLOOR: Readonly<Record<string, CliFloor>> = {
+  'claude-opus-5-6': { min: '2.1.354', fallback: 'claude-opus-5-5' },
+  'claude-opus-5-6[1m]': { min: '2.1.354', fallback: 'claude-opus-5-5' },
+  'claude-sonnet-5-6': { min: '2.1.354', fallback: 'claude-sonnet-5-5' },
   'claude-opus-5-5': { min: '2.1.280', fallback: 'claude-opus-5' },
   'claude-opus-5-5[1m]': { min: '2.1.280', fallback: 'claude-opus-5' },
   'claude-sonnet-5-5': { min: '2.1.284', fallback: 'claude-sonnet-5' },
@@ -38,14 +43,20 @@ export interface ModelForCli {
 /**
  * The model to actually launch with, given the installed Claude Code version.
  * An unknown version (the probe failed) keeps the requested model: the check is
- * a safety net, and guessing "too old" would quietly take Opus 5.5 away from
- * owners whose CLI is fine. The CLI still reports a bad id itself.
+ * a safety net, and guessing "too old" would quietly take Opus 5.6 away from
+ * owners whose CLI is fine. The swap follows the chain until a model this CLI
+ * runs (Opus 5.6, 5.5, 5): one step could land on another it refuses. The CLI still reports a bad id itself.
  */
 export function modelForCli(model: string, cliVersion: string | null): ModelForCli {
-  const floor = CLAUDE_MODEL_CLI_FLOOR[model];
-  if (!floor || !cliVersion || !/\d+\.\d+\.\d+/.test(cliVersion)) return { model };
-  if (!isNewer(floor.min, cliVersion)) return { model };
-  return { model: floor.fallback, downgraded: { from: model, need: floor.min, have: cliVersion } };
+  const first = CLAUDE_MODEL_CLI_FLOOR[model];
+  if (!first || !cliVersion || !/\d+\.\d+\.\d+/.test(cliVersion)) return { model };
+  let runs = model;
+  const seen = new Set<string>();
+  for (let floor: CliFloor | undefined = first; floor && !seen.has(runs) && isNewer(floor.min, cliVersion); floor = CLAUDE_MODEL_CLI_FLOOR[runs]) {
+    seen.add(runs);
+    runs = floor.fallback;
+  }
+  return runs === model ? { model } : { model: runs, downgraded: { from: model, need: first.min, have: cliVersion } };
 }
 
 /**
@@ -64,7 +75,11 @@ export function modelForCli(model: string, cliVersion: string | null): ModelForC
 export const CLAUDE_HOOK_CLI_FLOOR: Readonly<Record<string, string>> = {
   PostCompact: '2.1.76',
   StopFailure: '2.1.78',
-  PostToolBatch: '2.1.118'
+  PostToolBatch: '2.1.118',
+  // The version the hold and allow answers were checked on, live
+  // (docs/designs/member-asks-to-run.md): an older CLI asks in the terminal
+  // as before.
+  PermissionRequest: '2.1.353'
 };
 
 /** The first Claude Code known to take `permissions.blockWritesOutsideWorkingDirectories`

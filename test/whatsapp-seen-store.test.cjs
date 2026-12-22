@@ -59,6 +59,15 @@ test('record keeps each id once and answers with only the new ones', (t) => {
   assert.deepEqual(store.record([row('a', DANA, 'inbound', 1), row('b', DANA, 'inbound', 2)]).map((r) => r.id), ['b']);
 });
 
+test('lastAt is the newest message either way, for this office only', (t) => {
+  const { store, setOffice } = setup(t);
+  assert.equal(store.lastAt(), null);
+  store.record([row('a', DANA, 'inbound', 10), { ...row('b', DANA, 'outbound', 30), origin: 'business_app_echo' }, row('c', DANA, 'inbound', 20)]);
+  assert.equal(store.lastAt(), 30);
+  setOffice('office-2');
+  assert.equal(store.lastAt(), null);
+});
+
 test('chats sum what waits per contact, newest first, with the latest name', (t) => {
   const { store } = setup(t);
   store.record([

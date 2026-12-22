@@ -48,6 +48,19 @@ export function ProviderLogo({ provider, size = 18, color = 'currentColor' }: Pr
     );
   }
 
+  // Antigravity: a plain upward arrow over a ground line, our own mark (no
+  // brand glyph), drawn in the same stroke weight as the fallback (#782).
+  if (provider === 'antigravity') {
+    return (
+      <svg width={size} height={size} viewBox="0 0 24 24" role="img" aria-hidden="true" fill="none" stroke={color}
+        strokeWidth={2.2} strokeLinecap="square" strokeLinejoin="miter" style={{ display: 'block', flexShrink: 0 }}>
+        <path d="M12 16 V4" />
+        <path d="M7 9 L12 4 L17 9" />
+        <path d="M5 20 H19" />
+      </svg>
+    );
+  }
+
   // Fallback: a terminal prompt glyph (">_").
   return (
     <svg

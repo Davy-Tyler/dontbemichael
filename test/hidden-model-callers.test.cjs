@@ -53,6 +53,39 @@ test('standing approval uses the neutral runner; unavailable remains an owner de
   assert.equal(await check('order status', email), null);
 });
 
+test('reply parts check uses the neutral runner with Michael\'s engine, and a failure goes through as not checked on a card', async () => {
+  // Value: protects=the reply check runs on Michael's engine with Claude restrictions; fails_when=it guesses the engine or a failure blocks a card; why_new=mixed-topic-messages.md; seam=runner stub
+  const { ReplyChecker } = loadTs('src/main/replyCheck.ts');
+  const checker = new ReplyChecker({ cwd: () => os.tmpdir(), command: () => 'codex', modelEngine: () => engine, audit: () => {}, tellMichael: () => {}, michaelName: () => 'Michael', agentName: (id) => id, now: () => 0 });
+  const req = { channel: 'email', path: 'card', writer: 'pam', key: 'k', reply: { text: 'Thanks, Brad.' }, collected: { messages: [{ from: 'Brad', text: 'New wording, and can we talk?' }] } };
+  const calls = stub({ ok: true, text: '{"parts":[{"part":"New wording","wants_reply":true,"state":"answered"}]}' });
+  assert.equal((await checker.check(req)).go, true);
+  assertEngine(calls);
+  assert.equal(calls[0].opts.settingSources, 'user', 'Claude restrictions are preserved');
+  stub({ ok: false, error: 'engine unavailable' });
+  assert.deepEqual(await checker.check(req), { go: true, unchecked: true });
+});
+
+test('an answer the reply check cannot read logs why, in fixed words, and a near miss is read (issue 854)', async () => {
+  // Value: protects=issue 854's report names which shape came back; fails_when=replyCheck.ts drops the reason, changes its words, or an ok answer with no text reports a bare unreadable; why_new=reply-parts tests the parser alone, never the reason ReplyChecker logs; seam=runner stub; no_claim=which shape the real model returns
+  const { ReplyChecker } = loadTs('src/main/replyCheck.ts');
+  const F = loadTs('src/shared/failureReport.ts');
+  const logs = [];
+  const checker = new ReplyChecker({ cwd: () => os.tmpdir(), command: () => 'codex', modelEngine: () => engine, audit: () => {}, tellMichael: () => {}, michaelName: () => 'Michael', agentName: (id) => id, now: () => 0, log: (e) => logs.push(e) });
+  const req = { channel: 'email', path: 'card', writer: 'pam', key: 'k', reply: { text: 'Thanks, Brad.' }, collected: { messages: [{ from: 'Brad', text: 'New wording, and can we talk?' }] } };
+  stub({ ok: true, text: '{"parts":[{"part":"New wording","wants_reply":"yes","state":"answered"}]}' });
+  assert.deepEqual(await checker.check(req), { go: true, unchecked: true });
+  assert.equal(logs.at(-1).reason, 'unreadable: wants');
+  assert.deepEqual(F.classifyLogEvent(logs.at(-1)), { kind: 'hidden-call-failed', detail: 'reply-check-unread:answer-bad-wants' });
+  stub({ ok: true, text: '' });
+  await checker.check(req);
+  assert.equal(logs.at(-1).reason, 'unreadable: empty');
+  const before = logs.length;
+  stub({ ok: true, text: '{"parts":[{"part":"New wording","wants_reply":"True","state":"Answered before"}]}' });
+  assert.equal((await checker.check(req)).go, true);
+  assert.equal(logs.filter((e) => e.kind === 'reply-check-unread').length, logs.slice(0, before).filter((e) => e.kind === 'reply-check-unread').length, 'a near miss is read, not logged');
+});
+
 test('hire overlap check uses the neutral runner and retains the rules fallback', async () => {
   const calls = stub({ ok: true, text: '{"distinct":true,"overlapsWith":[],"why":"Different work."}' });
   assert.equal((await checkDistinct(job, team, deps)).source, 'ai');

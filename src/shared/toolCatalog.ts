@@ -171,11 +171,15 @@ const DEV_TOOL_IDS = new Set(['git', 'node']);
 
 /**
  * The rows Settings → Prerequisites shows. The full catalog stays in `tools:status`
- * because onboarding's engine checks read every engine; the page shows only the
- * engines this build offers, and hides the developer tools unless SHOW_DEV_TOOLS.
+ * because onboarding's engine checks read every engine; the page shows Claude
+ * Code and any other engine this build offers that a team member runs on
+ * (`inUse`), so an owner who never picked Antigravity sees no row for it, and
+ * hides the developer tools unless SHOW_DEV_TOOLS.
  */
-export function prerequisiteRows<T extends Pick<ToolSpec, 'id' | 'kind'>>(tools: T[], showDev = SHOW_DEV_TOOLS): T[] {
+export function prerequisiteRows<T extends Pick<ToolSpec, 'id' | 'kind'>>(tools: T[], showDev = SHOW_DEV_TOOLS, inUse: readonly AgentProvider[] = []): T[] {
   if (showDev) return tools;
-  const offered = new Set(BUILD_ENGINES.map((id: AgentProvider) => `engine:${id}`));
-  return tools.filter((t) => (t.kind === 'engine' ? offered.has(t.id) : !DEV_TOOL_IDS.has(t.id)));
+  const shown = new Set(
+    BUILD_ENGINES.filter((id: AgentProvider) => id === 'claude' || id === 'codex' || inUse.includes(id)).map((id) => `engine:${id}`)
+  );
+  return tools.filter((t) => (t.kind === 'engine' ? shown.has(t.id) : !DEV_TOOL_IDS.has(t.id)));
 }

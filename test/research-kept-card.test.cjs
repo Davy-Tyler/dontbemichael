@@ -95,7 +95,7 @@ test('wiring: the owner\'s click alone adds to the list; the card is on Ask me a
   const main = read('src/main/index.ts');
   assert.match(main, /ipcMain\.handle\('research:allow', \(_evt, term: unknown\) => \{\s*const t = cleanPublicTerm\(term\);/);
   assert.match(main, /writeConfig\(\{ researchPublic: cleanPublicTerms\(\[\.\.\.now, t\]\) \}\);/);
-  assert.match(read('src/renderer/src/shell/useNeedsYou.ts'), /\+ merged\.requests\.length \+ merged\.researchKept\.length \+/);
+  assert.match(read('src/renderer/src/shell/useNeedsYou.ts'), /\+ f\.requests\.length \+ f\.researchKept\.length \+/);
   const ask = read('src/renderer/src/components/AskMeTab.tsx');
   assert.match(ask, /<ResearchKeptCards kept=\{researchKept\} refresh=\{refreshNeedsYou\}/);
   const card = read('src/renderer/src/components/ResearchKeptCards.tsx');

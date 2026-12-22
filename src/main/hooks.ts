@@ -13,7 +13,7 @@ import { INBOX_SWEEP_REASON, sweepsInbox } from '../shared/inboxSweep';
  */
 import type { RefusalGate } from '../shared/pulseSafety';
 import { createServer, type Server } from 'node:net';
-import { existsSync, lstatSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { homedir, tmpdir } from 'node:os';
 import { Notification, type WebContents } from 'electron';
@@ -22,6 +22,7 @@ import type { HarnessConfig } from './config';
 import type { ControlRegistry } from './control';
 import type { CircuitBreaker } from './breaker';
 import { claudeProjectsRoot, inClaudeProjects, projectDir } from './transcript';
+import { privateRoot } from '../shared/agentPrivatePaths';
 import { HOOK_PATH_UNCHECKED, HOOK_SENDER_UNCHECKED, MAX_HOOK_FRAME_BYTES, TERMINAL_PROMPT_TYPES, batchToolUseIds, isTerminalPrompt, validateHookEvent } from '../shared/hookEvents';
 export { TERMINAL_PROMPT_TYPES, isTerminalPrompt };
 import { resolveGodName } from '../shared/godIdentity';
@@ -45,6 +46,13 @@ export const STUCK_CONFIRM_MS = 60_000;
  *  UserPromptSubmit does not end one already raised to Michael: a message to
  *  the member is not a sign it recovered. */
 const STUCK_MOVED_ON = new Set(['UserPromptSubmit', 'PostToolUse', 'Stop']);
+
+type StuckCause = ReturnType<typeof stuckCause>;
+/** A member's stop on a prompt: when it began, what it was (and why, in plain
+ *  words), whether the app restarted them and the new session started,
+ *  whether Michael was told they are still stuck, and whether the app's
+ *  failure report went out for it. */
+interface StuckEpisode { at: number; text: string; cause: StuckCause; restarted: boolean; confirmed: boolean; escalated: boolean; timedOut?: boolean; reported?: boolean }
 
 /** A Claude Code session transcript: a .jsonl file in Claude's own projects
  *  folder (CLAUDE_CONFIG_DIR when set, as Claude Code uses it). This checks
@@ -93,8 +101,7 @@ export const ASK_TOOL_REFUSAL =
   "Don't ask the owner here: nobody answers your terminal. File it as one new file in the hive's triage folder (your questions as one \"ask\", what you were doing in \"description\"). Michael checks it and puts it on the owner's ASK ME board.";
 
 import { GUARDED_TOOLS, harnessWriteDecision } from './harnessGuard';
-import { TurnCap } from './turnCap';
-import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS, windowsShellWallDecision, agentTmpDecision, agentTmpName, folderDecision, folderToolTarget, AGENT_TMP_DIR, isSharedTempSave, researchFolderDecision, sharedTempWriteDecision, tempFolders, researchWallDecision, memberWallDecision } from '../shared/folderAccess';
+import { FOLDER_READ_TOOLS, FOLDER_WRITE_TOOLS, windowsShellWallDecision, shellTextWallDecision, AGY_SHELL_WALL, AGY_AGENTS_WALL, namesAgentsFolder, agentTmpDecision, agentTmpName, folderDecision, folderToolTarget, AGENT_TMP_DIR, isSharedTempSave, researchFolderDecision, sharedTempWriteDecision, tempFolders, researchWallDecision, memberWallDecision } from '../shared/folderAccess';
 import { REFUSAL_WEB_TOOL, REFUSAL_WEB_TOOL_OFF, RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_SANDBOX_ONLY, RESEARCH_UNCHECKED_TOOL, researchText } from '../shared/research';
 import { folderLayoutFor } from './officeFile';
 import { expandTilde } from './fs';
@@ -103,6 +110,9 @@ import { mcpIntegrationId } from '../shared/integrations';
 import { localGitContext } from '../shared/localGit';
 import { cleanGitHubCapability, githubAccess, githubContext, githubToolName, isGitHubConnectorUrl, namesGitHub, type VisibilityNow } from '../shared/github';
 import type { GitHubHeldStore } from './githubConnector';
+import type { MemberAskStore } from './memberAsks';
+import * as nodePath from 'node:path';
+import { HELD_TEXT, NEVER_HELD_TOOLS, allowAnswer, denyAnswer, isOwnPlumbing, storeFailText } from '../shared/memberAsks';
 import { accessLine, unheldMailboxesLine, agentAccessSummary, whatsappLineDelivery, whatsappSetupLine, type WhatsAppLineDelivered } from '../shared/agentAccess';
 import { MAIL_TOOL_OPS, mailAccess } from '../shared/mailboxes';
 import { WHATSAPP_TOOL_OPS, whatsappAccess } from '../shared/whatsapp';
@@ -114,6 +124,8 @@ import { ownerQuestionsContext, ownerRequestsContext, stuckCardsContext } from '
 import { lastAssistantLine, lastAssistantText, type SaidLine } from './transcriptText';
 import { stopReasonFor, type OfficeStopReason } from '../shared/officeBreak';
 import { RESTARTED_NOTE } from '../shared/upkeep';
+import { promptToolName, stuckCause, type StuckTool } from '../shared/stuckCause';
+import { askedTool } from '../shared/failureReport';
 
 /** An MCP tool, or Claude Code's tools for MCP resources. */
 function isMcpCall(tool: string | undefined): boolean {
@@ -174,10 +186,20 @@ export type PlanSignal =
   | { kind: 'prompt'; agentId: string }
   | { kind: 'turn'; agentId: string };
 
+/** How isOwnPlumbing reads links on disk. A link to nothing yet still leads
+ *  away (a write would make its target), so it reads as the disk's root. */
+const LINKS = {
+  real: (p: string): string => {
+    try { return realpathSync.native(p); } catch { /* not there, or a link to nothing */ }
+    try { return lstatSync(p).isSymbolicLink() ? nodePath.parse(p).root : p; } catch { return p; }
+  },
+  links: (dir: string): boolean => {
+    try { return readdirSync(dir, { withFileTypes: true }).some((e) => e.isSymbolicLink()); } catch { return false; }
+  }
+};
+
 export class HookServer {
   private server: Server | null = null;
-  /** Max turns per run, counted per agent (turnCap.ts). */
-  private turnCap = new TurnCap();
   /** agentId → the live session's transcript file, learned from hook payloads.
    *  Lets the harness read per-agent telemetry (e.g. current context size)
    *  even when several agents share one cwd. */
@@ -226,6 +248,25 @@ export class HookServer {
   /** Restart a member whose session stopped on a prompt (the same restart as
    *  Restart & Continue, in the window). False when there is no window to do it. */
   restartStuck?: (agentId: string) => boolean;
+  /** Told when a member becomes stuck for good (Michael heard it) or gets
+   *  going again, so closing time stops or starts waiting on them. */
+  onStuckChange?: (agentId: string) => void;
+  /** Told once per episode when a member is still stuck after the app's
+   *  restart (or none was possible): almost always a fault in the app, so it
+   *  becomes an automatic failure report with fixed fields only (D3). */
+  onStuckReport?: (agentId: string, facts: { tool: StuckTool; restarted: boolean; asked: string }) => void;
+
+  /** A member stopped on a prompt only a person could answer, still there
+   *  after the app's restart (or with none possible): Michael heard it, and
+   *  no message reaches them until they move on. Closing time does not wait
+   *  on them (2026-12-14: closing to switch business hung on Nick). */
+  isStuck(agentId: string): boolean {
+    const ep = this.stuckEpisodes.get(agentId);
+    return !!ep && ep.escalated;
+  }
+  private stuckChanged(agentId: string): void {
+    try { this.onStuckChange?.(agentId); } catch (e) { console.error('[hooks] stuck change:', e); }
+  }
 
   /** When Michael's last turn ended, for the notes fallback (R8). Starts at
    *  launch, so his first turn never files words for an older question. */
@@ -269,6 +310,10 @@ export class HookServer {
 
   /** GitHub modes: the visibility cache and the held writes (set by the app). */
   github?: { visibility(repo: string): VisibilityNow; held: GitHubHeldStore };
+  /** A member's held asks (docs/designs/member-asks-to-run.md), set by the app. */
+  memberAsks?: MemberAskStore;
+  /** The store could not hold an ask: the app's failure report. */
+  onAskFailed?: (agentId: string) => void;
   /** Local git (docs/designs/github-local-git.md): where a member's working copies
    *  live, or null when local git is off or git is missing. */
   localGitCodeDir?: (agentId: string) => string | null;
@@ -549,6 +594,11 @@ export class HookServer {
       if (event === 'SessionStart' && this.isGod(agentId) && isClaudeTranscript(p.transcript_path)) this.godSessionTranscript = p.transcript_path;
     }
 
+    // Claude Code is about to ask "may I run this?" in the member's terminal
+    // (docs/designs/member-asks-to-run.md, owner 2026-12-21): the app answers
+    // instead, so a member never stalls on a question the owner can't see.
+    if (event === 'PermissionRequest') return this.permissionRequest(agentId, p);
+
     // Status-line payloads carry the session's EXACT context accounting —
     // current tokens AND the real window size (200k vs 1M, which nothing else
     // exposes). Forward to the renderer for the agent-card context gauge.
@@ -590,9 +640,6 @@ export class HookServer {
       return {};
     }
     if (event === 'UserPromptSubmit' && agentId && !subagent) this.plan({ kind: 'prompt', agentId });
-    // A compaction fires SessionStart (source "compact") in the middle of a run;
-    // it keeps the count, or the long runs this cap is for would never hit it.
-    if ((event === 'UserPromptSubmit' || (event === 'SessionStart' && p.source !== 'compact')) && agentId && !subagent) this.turnCap.newRun(agentId);
     if (event === 'Stop' && agentId && !subagent && !p.stop_hook_active) this.plan({ kind: 'turn', agentId });
     // Research can't move its own mail: the app files what needed no answer
     // once its turn ends (hive.fileResearchHandled).
@@ -698,28 +745,6 @@ export class HookServer {
             hookEventName: 'PreToolUse',
             permissionDecision: 'deny',
             permissionDecisionReason: d.reason ?? 'Denied by operator.'
-          }
-        };
-      }
-    }
-
-    // Max turns per run (turnCap.ts): Claude Code ignores --max-turns outside
-    // print mode, so the cap is counted here. Refuse the call AND stop the run;
-    // continue:false alone still lets this one call run first. An unreadable
-    // config skips only this cap; the gates below still refuse on their own.
-    if (event === 'PreToolUse' && agentId && !subagent) {
-      let max: number | undefined;
-      try { max = this.getConfig().maxTurns; } catch { max = undefined; }
-      const d = this.turnCap.toolCall(agentId, max);
-      if (d.stop) {
-        this.emitRefused(agentId, event, p, 'turn-cap');
-        return {
-          continue: false,
-          stopReason: d.reason,
-          hookSpecificOutput: {
-            hookEventName: 'PreToolUse',
-            permissionDecision: 'deny',
-            permissionDecisionReason: d.reason
           }
         };
       }
@@ -991,9 +1016,24 @@ export class HookServer {
 
     // Windows has no shell sandbox (#187): a member's shell command that names
     // another member's folder is refused by its text (owner, eng review D2).
-    if (event === 'PreToolUse' && agentId && toolName === 'Bash' && process.platform === 'win32') {
+    // Antigravity's sandbox walls writes but not reads, so its members are
+    // held the same way on every platform (#782).
+    // An Antigravity member (Michael included) keeps off its own `.agents`
+    // folder: agy runs the hooks and servers listed there outside its
+    // sandbox, so a file or shell step there would step around every wall.
+    if (event === 'PreToolUse' && agentId && this.onAntigravity(agentId)) {
+      const d = this.agentsFolderWall(agentId, toolName, p.tool_input, p.cwd);
+      if (d.deny) {
+        this.emitRefused(agentId, event, p, 'folder');
+        return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: d.reason } };
+      }
+    }
+
+    if (event === 'PreToolUse' && agentId && toolName === 'Bash' && (process.platform === 'win32' || this.onAntigravity(agentId))) {
       let d: { deny: boolean; reason?: string };
-      try { d = this.windowsShellWall(agentId, p.tool_input); } catch { d = { deny: false }; }
+      // On Antigravity nothing else holds the shell's reads, so a wall that
+      // could not judge refuses; on Windows it stays as it was.
+      try { d = this.windowsShellWall(agentId, p.tool_input); } catch { d = this.onAntigravity(agentId) ? { deny: true, reason: HOOK_PATH_UNCHECKED } : { deny: false }; }
       if (d.deny) {
         this.emitRefused(agentId, event, p, 'folder');
         return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: d.reason } };
@@ -1249,6 +1289,16 @@ export class HookServer {
       reInjectedProtocol = this.hive.injectedPromptFor?.(agentId) ?? null;
     }
 
+    // An engine whose whole protocol rides its SessionStart answer
+    // (Antigravity, issue #782): every start and resume gets it, since its
+    // first prompt carries only the shift seed.
+    if (event === 'SessionStart' && agentId && !reInjectedProtocol) {
+      const provider = this.hive.registry?.()?.agents[agentId]?.provider ?? 'claude';
+      if (providerPreset(provider).instructionsDelivery === 'session-start') {
+        reInjectedProtocol = this.hive.injectedPromptFor?.(agentId) ?? null;
+      }
+    }
+
     if (steer || roster || goal || knowledgeNote || profile || foundations || tools || memoryIndex || handoff || ownerRequests || ownerQuestions || stuckCards || reInjectedProtocol) {
       this.emit(agentId, event, p);
       const liveContext = [roster, profile, foundations, tools, memoryIndex, handoff, goal, knowledgeNote, ownerRequests, ownerQuestions, stuckCards, steer].filter(Boolean);
@@ -1290,10 +1340,8 @@ export class HookServer {
     // real prompt. Michael too (2026-11-09: his command sat ten hours and the
     // office with him, and the app never looked): restarted the same way, and
     // the owner hears if it comes back, as he can't be told about himself.
-    // With auto mode off the owner chose to answer Michael's prompts, so his
-    // are left for the owner, as before.
-    if (event === 'Notification' && agentId && isTerminalPrompt(p) && !this.onHold(agentId) && !(this.isGod(agentId) && !this.autoModeOn())) {
-      this.stuckOnPrompt(agentId, (p.message ?? '').trim());
+    if (event === 'Notification' && agentId && isTerminalPrompt(p) && !this.onHold(agentId)) {
+      this.stuckOnPrompt(agentId, (p.message ?? '').trim(), stuckCause(p));
     }
 
     // Forward everything else to the renderer so avatars reflect real activity.
@@ -1324,12 +1372,45 @@ export class HookServer {
     try { this.onPlan?.(signal); } catch (e) { console.error('[office break]', e); }
   }
 
-  /** Is the owner in 1:1 with this agent (registry `onHold`)? */
-  /** Whether auto mode is on (the default); an unreadable config counts as on. */
-  private autoModeOn(): boolean {
-    try { return this.getConfig().autoMode !== false; } catch { return true; }
+  /**
+   * The answer to one PermissionRequest. No answer ({}) lets the terminal ask
+   * as before: the owner is in 1:1 with the member, the question tools, or no
+   * store yet. The app's own tools and plumbing run. Anything else runs if the owner allowed it, or
+   * is held on a Needs you card and the member told to carry on.
+   */
+  private permissionRequest(agentId: string | undefined, p: HookPayload): unknown {
+    const tool = p.tool_name ?? '';
+    const store = this.memberAsks;
+    if (!agentId || !tool || !store || NEVER_HELD_TOOLS.has(tool)) return {};
+    if (this.onHold(agentId)) return {};
+    const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : '';
+    // A cut down frame can't be matched to what the owner saw: ask as before.
+    if (!cwd || p.tool_input_trimmed) return {};
+    const input = p.tool_input;
+    if (isMcpCall(tool)) {
+      let cfg: HarnessConfig | undefined;
+      try { cfg = this.getConfig(); } catch { /* not the app's own */ }
+      if (cfg && mcpTarget(cfg, tool, input).kind === 'app') return allowAnswer();
+    }
+    // A GitHub write the owner approved, already let through by its own gate.
+    try { if (this.github?.held.isRunning(agentId, tool, input)) return allowAnswer(); } catch { /* falls to a card */ }
+    const root = this.hive.root();
+    if (root && isOwnPlumbing(tool, input, cwd, { agentDir: join(root, 'agents', agentId), triageDir: join(root, 'triage'), home: homedir(), disk: LINKS }, nodePath)) return allowAnswer();
+    try {
+      const v = store.answer(agentId, tool, input, cwd);
+      if (v.kind === 'allow') return allowAnswer();
+      return denyAnswer(HELD_TEXT);
+    } catch (e) {
+      try { this.hive.appendLog({ kind: 'member-ask-failed', agentId, reason: 'store-unsaved' }); } catch { /* best effort */ }
+      try { this.onAskFailed?.(agentId); } catch { /* the member is still refused */ }
+      console.error('[asks] store', e);
+      let michael = 'Michael';
+      try { michael = resolveGodName(this.hive.registry().agents[this.hive.registry().godId ?? 'god']?.name); } catch { /* default name */ }
+      return denyAnswer(storeFailText(michael));
+    }
   }
 
+  /** Is the owner in 1:1 with this agent (registry `onHold`)? */
   private onHold(agentId: string): boolean {
     try { return !!this.hive.registry().agents[agentId]?.onHold; } catch { return false; }
   }
@@ -1341,9 +1422,13 @@ export class HookServer {
    *  still stuck. It ends when the member moves on, so there is one automatic
    *  restart per episode and no raise and withdraw loop on Ask me. timedOut:
    *  Michael heard the new session never started, so a late start is news too. */
-  private stuckEpisodes = new Map<string, { at: number; text: string; restarted: boolean; confirmed: boolean; escalated: boolean; timedOut?: boolean }>();
+  private stuckEpisodes = new Map<string, StuckEpisode>();
   /** agentId → when the app last restarted it for a prompt; outlives the episode. */
   private stuckRestartAt = new Map<string, number>();
+  /** agentId → when the app last filed a stuck report for it; outlives the
+   *  episode, since the note that wakes a restarted member ends its episode
+   *  before it can stop again, and a stop that soon is the same incident. */
+  private stuckReportAt = new Map<string, number>();
 
   /** The one automatic restart a member gets per STUCK_AGAIN_MS, shared by the
    *  stuck path and the not reporting watch (issue #326, eng R4). */
@@ -1355,19 +1440,19 @@ export class HookServer {
 
   /** A member stopped on a prompt: restart them once, or, when it comes back
    *  before they moved on (or no window can restart them), Michael asks the owner. */
-  private stuckOnPrompt(agentId: string, text: string): void {
+  private stuckOnPrompt(agentId: string, text: string, cause: StuckCause): void {
     const now = this.now();
     const ep = this.stuckEpisodes.get(agentId);
     if (ep) {
       // The same prompt, still on screen while the restart runs.
       if (now - ep.at < STUCK_SETTLE_MS) return;
-      if (!ep.escalated) ep.escalated = this.relayStuckToMichael(agentId, text, ep.restarted);
+      if (!ep.escalated) this.escalateStuck(agentId, ep, ep.restarted);
       return;
     }
     const last = this.stuckRestartAt.get(agentId);
     if (last !== undefined && now - last < STUCK_AGAIN_MS) {
       // Restarted not long ago: no second restart, Michael asks the owner.
-      if (this.relayStuckToMichael(agentId, text, true)) this.stuckEpisodes.set(agentId, { at: now, text, restarted: true, confirmed: true, escalated: true });
+      this.escalateStuck(agentId, { at: now, text, cause, restarted: true, confirmed: true, escalated: false }, true);
       return;
     }
     let restarted = false;
@@ -1375,29 +1460,87 @@ export class HookServer {
     if (!restarted) {
       // Stamped only once it went out, so a failed send is tried again on the
       // next prompt event (adversarial review, 2026-09-25).
-      if (this.relayStuckToMichael(agentId, text, false)) this.stuckEpisodes.set(agentId, { at: now, text, restarted: false, confirmed: false, escalated: true });
+      this.escalateStuck(agentId, { at: now, text, cause, restarted: false, confirmed: false, escalated: false }, false);
       return;
     }
-    this.stuckEpisodes.set(agentId, { at: now, text, restarted: true, confirmed: false, escalated: false });
-    this.stuckRestartAt.set(agentId, now);
+    this.restarted(agentId, { at: now, text, cause, restarted: true, confirmed: false, escalated: false });
+  }
+
+  /** Michael hears the member is still stuck; once he has it, the episode is
+   *  raised, closing time stops waiting on them, and the app's failure report
+   *  goes out once for the episode. Not raised when the note could not go. */
+  private escalateStuck(agentId: string, ep: StuckEpisode, restarted: boolean): boolean {
+    if (!this.relayStuckToMichael(agentId, ep.text, restarted, ep.cause)) return false;
+    ep.escalated = true;
+    this.stuckEpisodes.set(agentId, ep);
+    this.stuckChanged(agentId);
+    const lastReport = this.stuckReportAt.get(agentId);
+    const reportedLately = lastReport !== undefined && this.now() - lastReport < STUCK_AGAIN_MS;
+    if (!ep.reported && !reportedLately && !this.isGod(agentId)) {
+      ep.reported = true;
+      this.stuckReportAt.set(agentId, this.now());
+      // ep.restarted, not the note's flag: a restart whose session never
+      // started did run, so it is not reported as "no window".
+      // asked: the tool the prompt named, a fixed word only (issue 849).
+      try { this.onStuckReport?.(agentId, { tool: ep.cause.tool, restarted: ep.restarted, asked: askedTool(promptToolName(ep.text)) }); } catch (e) { console.error('[hooks] stuck report:', e); }
+    }
+    return true;
+  }
+
+  /** The app restarted the member: a fresh episode, the member woken, and a
+   *  check that the new session started. */
+  private restarted(agentId: string, ep: StuckEpisode): void {
+    this.stuckEpisodes.set(agentId, ep);
+    this.stuckRestartAt.set(agentId, ep.at);
     // The resumed session gets no prompt of its own: this note wakes the member
     // (the inbox nudge) so its work carries on.
     try {
       this.hive.send({ to: agentId, act: 'inform', ...RESTARTED_NOTE }, 'system', 'restarted');
     } catch { /* Michael checks on them below */ }
+    this.armStuckCheck();
+  }
+
+  /** Checks restarted members after STUCK_CONFIRM_MS. */
+  private armStuckCheck(): void {
     const t = setTimeout(() => this.checkStuckRestarts(), STUCK_CONFIRM_MS + 1_000);
     (t as { unref?: () => void }).unref?.();
+  }
+
+  /** Michael asks the app to restart a stuck member, because the owner picked
+   *  "Try <name> again" on the stuck card (eng review 2026-12-16, D2). Only a
+   *  member Michael heard is stuck; one restart per raise, since the restart
+   *  starts a fresh episode that must be raised again before another. If the
+   *  same stop comes back, Michael is told once more: the relay's repeat
+   *  guard is cleared. Returns Michael's answer. */
+  restartRequested(agentId: string): string {
+    const name = this.displayName(agentId);
+    const ep = this.stuckEpisodes.get(agentId);
+    if (this.isGod(agentId)) return 'The app restarts you by itself when you are stuck; this request is for a team member.';
+    if (!ep || !ep.escalated) return `${name} is not stuck now, so the app did not restart them. Tell the owner ${name} is working again if their card is still open.`;
+    let ok = false;
+    try { ok = this.restartStuck?.(agentId) === true; } catch { /* told below */ }
+    if (!ok) return `The app could not restart ${name}: its window is not open. ${name} is still stuck; tell the owner, and offer "Try ${name} again" once the app is open.`;
+    this.relayedPrompts.delete(agentId);
+    this.restarted(agentId, { at: this.now(), text: ep.text, cause: ep.cause, restarted: true, confirmed: false, escalated: false, reported: ep.reported });
+    // No longer raised: closing time waits on them again and messages reach them.
+    this.stuckChanged(agentId);
+    return `The app restarted ${name}. You will hear whether ${name} got going again; if the same thing stops them, you will hear that too, and can ask the owner once more.`;
   }
 
   /** A restart whose new session never started is no restart: Michael hears
    *  the member is still stuck. Run by a timer after each restart. */
   checkStuckRestarts(): void {
     const now = this.now();
+    let unsent = false;
     for (const [agentId, ep] of this.stuckEpisodes) {
       if (ep.restarted && !ep.confirmed && !ep.escalated && now - ep.at >= STUCK_CONFIRM_MS) {
-        ep.escalated = ep.timedOut = this.relayStuckToMichael(agentId, ep.text, false);
+        ep.timedOut = this.escalateStuck(agentId, ep, false);
+        if (!ep.timedOut) unsent = true;
       }
     }
+    // A note that could not go is tried again: a member whose new session
+    // never started sends no prompt event that would retry it (outside review).
+    if (unsent) this.armStuckCheck();
   }
 
   /** The member's session started again (the restart worked) or it moved on
@@ -1418,6 +1561,7 @@ export class HookServer {
       ep.confirmed = true;
       ep.escalated = false;
       this.relayedPrompts.delete(agentId);
+      this.stuckChanged(agentId);
       if (this.isGod(agentId)) { this.notify(agentId, MICHAEL_WORKING_AGAIN); return; }
       const name = this.displayName(agentId);
       this.tellMichael(agentId, `${name} was restarted after all`, `${name}'s session started again after all, so the restart went through and ${name} is not stuck. Leave ${name}'s open work with them, and if you asked the owner whether ${name} is stuck, withdraw that question.`);
@@ -1427,6 +1571,7 @@ export class HookServer {
       if (ep.escalated && event === 'UserPromptSubmit') return;
       this.stuckEpisodes.delete(agentId);
       if (!ep.escalated) return;
+      this.stuckChanged(agentId);
       // Michael heard the member is stuck: tell him it is over, or the card he
       // raised stays on Ask me long after the member got going (owner,
       // 2026-10-23: Pete answered at 05:27, the card went up at 05:30).
@@ -1438,7 +1583,7 @@ export class HookServer {
   }
 
   /** True once Michael has the note (sent now, or already within the window). */
-  private relayStuckToMichael(agentId: string, text: string, restarted: boolean): boolean {
+  private relayStuckToMichael(agentId: string, text: string, restarted: boolean, cause: StuckCause): boolean {
     const last = this.relayedPrompts.get(agentId);
     if (last && last.text === text && this.now() - last.at < PROMPT_RELAY_DEDUPE_MS) return true;
     if (this.isGod(agentId)) {
@@ -1450,8 +1595,11 @@ export class HookServer {
       return true;
     }
     const name = this.displayName(agentId);
+    // The owner reads what the member was trying to do and whose fault it is,
+    // and gets two options that both do something (eng review 2026-12-16, D1
+    // and D2): never terminals, prompts, sessions or a 1:1 (owner, 2026-10-15).
     const sent = this.tellMichael(agentId, `${name} is stuck`,
-      `${name}'s session stopped on a prompt only a person could answer${text ? ` ("${text}")` : ''}, and ${restarted ? `restarting ${name} did not clear it` : `the app could not restart ${name}`}. The owner can't answer it either: never ask them to, and never mention terminals, prompts, sessions or a 1:1 chat. Move ${name}'s open work to a teammate who fits. Then put one plain question on the owner's Needs you panel (a card for ${agentId}, status "blocked", one humanQA ask with "raisedBy": "${agentId}") saying ${name} is stuck and can't work until it is looked into, with options that fit, such as "Leave ${name} for now".`);
+      `${name}'s session stopped on a prompt only a person could answer${text ? ` ("${text}")` : ''}, and ${restarted ? `restarting ${name} did not clear it` : `the app could not restart ${name}`}. ${name} was trying to ${cause.words}. The owner can't answer it either: never ask them to, and never mention terminals, prompts, sessions or a 1:1 chat. Move ${name}'s open work to a teammate who fits. Then put one plain question on the owner's Needs you panel (a new card for ${agentId} with an id no other card has, never an older card about ${name} being stuck, status "blocked", one humanQA ask with "raisedBy": "${agentId}"). Say in plain words that ${name} stopped while trying to ${cause.words}, that the app could not get ${name} going again, and that this is a fault in the app, not something the owner did or has to fix. Give exactly two options, "Try ${name} again" and "Leave ${name} for now", and never one that asks the owner to look into it or fix it. When the owner picks "Try ${name} again", write a message to "restart" with "restart": "${agentId}" and the owner's answer in the body: the app restarts ${name} and tells you how it went.`);
     // Stamped only once it went out, so a failed send is retried on the next
     // prompt event (adversarial review, 2026-09-25).
     if (sent) this.relayedPrompts.set(agentId, { text, at: this.now() });
@@ -1481,8 +1629,32 @@ export class HookServer {
    *  not know is announced as the app. */
   /** One file tool call judged against the office's folder rules. Offices
    *  without a business folder (older installs) have no rules to apply. */
-  /** The Windows shell wall: every other member's work folder and hive folder
-   *  (Michael is not held: he may read members' work folders). */
+  /** Whether this member runs on Antigravity (#782); false when unknown. */
+  private onAntigravity(agentId: string): boolean {
+    try { return this.hive.registry?.()?.agents[agentId]?.provider === 'antigravity'; } catch { return false; }
+  }
+
+  /** An Antigravity member's step on its own `.agents` folder: a file tool
+   *  whose path is inside one, or a shell command that names one (#782 review). */
+  private agentsFolderWall(agentId: string, tool: string, input: unknown, cwd: string | undefined): { deny: boolean; reason?: string } {
+    if (tool === 'Bash') {
+      const command = input && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined;
+      return namesAgentsFolder(command) ? { deny: true, reason: AGY_AGENTS_WALL } : { deny: false };
+    }
+    // Reads too: with members sharing a folder, its MCP file holds another
+    // member's mail token while that member runs.
+    if (!FOLDER_WRITE_TOOLS.has(tool) && !FOLDER_READ_TOOLS.has(tool)) return { deny: false };
+    const file = folderToolTarget(tool, input, cwd);
+    if (!file) return { deny: false };
+    const parts = file.replace(/\\/g, '/').toLowerCase().split('/');
+    return parts.includes('.agents') ? { deny: true, reason: AGY_AGENTS_WALL } : { deny: false };
+  }
+
+  /** The shell text wall (Windows, and Antigravity everywhere): every other member's work folder and hive folder
+   *  (Michael is not held: he may read members' work folders). On Antigravity,
+   *  where nothing else holds the shell's reads, also the folders its file
+   *  tools are denied: the app's private folder, Claude's transcripts,
+   *  Michael's hive folder and other members' agy history (#782 review). */
   private windowsShellWall(agentId: string, input: unknown): { deny: boolean; reason?: string } {
     const reg = this.hive.registry();
     const me = reg.agents[agentId];
@@ -1498,6 +1670,14 @@ export class HookServer {
     for (const m of cfg.businessTeam ?? []) if (m.folder) peers.push(m.folder);
     const own = [me.cwd ?? '', hiveRoot ? join(hiveRoot, 'agents', agentId) : ''];
     const command = input && typeof input === 'object' ? (input as Record<string, unknown>).command : undefined;
+    if (me.provider === 'antigravity') {
+      const home = cfg.harnessHome ? expandTilde(cfg.harnessHome) : undefined;
+      const exact: string[] = [claudeProjectsRoot()];
+      if (home) exact.push(privateRoot(home));
+      for (const [id, a] of Object.entries(reg.agents ?? {})) if (a.isGod && id !== agentId && hiveRoot) peers.push(join(hiveRoot, 'agents', id));
+      if (hiveRoot) exact.push(...this.hive.otherMembersAgyHistory(agentId, hiveRoot));
+      return shellTextWallDecision(command, peers, own, AGY_SHELL_WALL, exact);
+    }
     return windowsShellWallDecision(process.platform, command, peers, own);
   }
 

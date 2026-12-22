@@ -70,7 +70,7 @@ export interface JobChangeReviewProps {
   onResult?: (ok: ReviseOk, from: string) => void;
   /** The pack card: the exact line changes in place of the summary, and
    *  whether nothing changes (then Apply is hidden, eng review E7, E10). */
-  changesOf?: (ok: ReviseOk) => { node: React.ReactNode; none: boolean };
+  changesOf?: (ok: ReviseOk) => { node: React.ReactNode; none: boolean; fold?: ChangesFold };
   onCancel?: () => void;
   /** The line under the box after Apply or Undo (role=status). */
   status?: string | null;
@@ -128,6 +128,12 @@ function failureNote(reason: Failure, card: boolean): string {
 }
 
 const SUMMARY_SHOWN = 6;
+
+/** The pack update card (owner, D2, 2026-12-17): only the summary shows;
+ *  the exact lines wait behind "See exactly what changes", whose count says
+ *  when current lines change or go (owner, 2026-12-17: "keep only summary
+ *  part visible"). */
+export interface ChangesFold { label: string }
 
 /**
  * "What should change?" and its preview (docs/designs/work-style-change-request.md,
@@ -290,7 +296,7 @@ export function JobChangeReview(p: JobChangeReviewProps) {
     const count = overlap?.names.length ?? 0;
     const lineView = p.changesOf?.(state.ok);
     panel = <Preview ok={state.ok} who={p.who} lead={p.lead} sendsTask={p.sendsTask ?? true} title={p.previewTitle ?? t('jobChange.previewTitle')} heading={heading}
-      changes={lineView?.node} hideApply={lineView?.none} done={lineView?.none ? p.done : undefined} why={p.why}
+      changes={lineView?.node} changesFold={lineView?.none ? undefined : lineView?.fold} hideApply={lineView?.none} done={lineView?.none ? p.done : undefined} why={p.why}
       applyLabel={p.applyLabel} applying={applying} failed={failed} onCancel={cancel} onApply={() => { void doApply(state.ok, state.from); }}
       nameOf={(id) => p.nameOf?.(id) ?? named.current.get(id)?.name}
       noSplit={noSplit ? t('jobChange.noSplit', { names: splitNames, count: named.current.size }) : undefined}
@@ -454,12 +460,14 @@ function Working({ who, progress, heading, onStop }: { who: string; progress?: P
 }
 
 /** The new job: what changes, the new "What X handles", the whole job folded. */
-function Preview({ ok, who, lead, sendsTask, title, heading, applyLabel, applying, failed, onCancel, onApply, nameOf, noSplit, noAccess, onOpenAccess, overlap, changes, hideApply, done, why }: {
+function Preview({ ok, who, lead, sendsTask, title, heading, applyLabel, applying, failed, onCancel, onApply, nameOf, noSplit, noAccess, onOpenAccess, overlap, changes, changesFold, hideApply, done, why }: {
   ok: ReviseOk; who: string; lead?: boolean; sendsTask: boolean; title: string; heading: React.RefObject<HTMLDivElement>;
   /** Why the change is offered, folded: its link and its words. */
   why?: { label: string; text: string };
   /** The exact line changes, shown in place of the summary (pack card). */
   changes?: React.ReactNode; hideApply?: boolean;
+  /** The pack card: `changes` folded under the summary. */
+  changesFold?: ChangesFold;
   /** Nothing changes: this one button closes it, and the job is not "new". */
   done?: React.ReactNode;
   applyLabel: string; applying: boolean; failed: boolean; onCancel: () => void; onApply: () => void;
@@ -473,6 +481,9 @@ function Preview({ ok, who, lead, sendsTask, title, heading, applyLabel, applyin
   const [all, setAll] = useState(false);
   const [whole, setWhole] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
+  // Folded at first, so the card reads as its summary (owner, 2026-12-17);
+  // with no summary to read, the exact lines show instead.
+  const [exact, setExact] = useState(() => !!changesFold && ok.summary.length === 0);
   const keep = useContext(KeepSlot);
   const lines = all ? ok.summary : ok.summary.slice(0, SUMMARY_SHOWN);
   // The pack card's coloured change list reads on the card itself, with no
@@ -481,15 +492,21 @@ function Preview({ ok, who, lead, sendsTask, title, heading, applyLabel, applyin
   return (
     <div style={bare ? { ...panelStyle, background: 'transparent', padding: '2px 0' } : panelStyle}>
       <div ref={heading} tabIndex={-1} style={headStyle}>{title}</div>
-      {changes ?? (
+      {changes && !changesFold ? changes : (
       <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 4 }}>
         {lines.map((l, i) => <li key={i} style={dotLine}><span aria-hidden="true" style={dot} /><span>{l}</span></li>)}
         {sendsTask && ok.oneTimeTask && <li style={dotLine}><span aria-hidden="true" style={dot} /><span>{t('jobChange.oneTimeTask', { task: ok.oneTimeTask, manager })}</span></li>}
       </ul>
       )}
-      {!changes && ok.summary.length > SUMMARY_SHOWN && (
+      {(!changes || changesFold) && ok.summary.length > SUMMARY_SHOWN && (
         <button type="button" aria-expanded={all} onClick={() => setAll((v) => !v)} style={linkStyle}>{all ? t('jobChange.showLess') : t('jobChange.showAll')}</button>
       )}
+      {changesFold && (
+        <button type="button" aria-expanded={exact} onClick={() => setExact((v) => !v)} style={{ ...linkStyle, display: 'inline-flex', alignItems: 'center', gap: 4, textDecoration: 'none', color: 'var(--cth-ink)', fontWeight: 600 }}>
+          <Disclosure open={exact} />{changesFold.label}
+        </button>
+      )}
+      {changesFold && exact && changes}
       {/* The pack card lists the role line with its own changes, and only
           when it changes, so it is never shown here unmarked. */}
       {!lead && !changes && (

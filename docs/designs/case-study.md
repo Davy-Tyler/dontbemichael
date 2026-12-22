@@ -205,7 +205,8 @@ subject to members' send approvals. It still needs the mailbox's own sending to 
 office log records "You sent a case study to Don't Be Michael". It is not a work outcome: it never
 counts in Pulse's emails sent. The PDF is attached, which needs a new local file attachment in
 `mail.ts` (P13). Before Send, the owner ticks "Don't Be Michael may publish this on its website,
-and will take it down if I ask" (D10), and the email's body says the same and that a reply asking
+and will take it down if I ask" (D10; since 2026-12-21 there is no tick, pressing Send is the
+consent and a line under the buttons states the take down promise, get-featured-panel.md A1), and the email's body says the same and that a reply asking
 for removal is enough, so the permission travels with the page. The screen hands main only the
 edited text, the toggles and the chosen mailbox; main builds the page and the PDF itself and fixes
 the recipient to the D9 address, so the owner send path can't be pointed anywhere else or made to

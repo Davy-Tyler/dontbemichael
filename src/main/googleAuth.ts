@@ -159,6 +159,9 @@ export interface SignInDeps extends AuthDeps {
   loginHint?: string;
   timeoutMs?: number;
   authBase?: string;
+  /** Aborted when the owner cancels in the app: the listener closes and the
+   *  sign in ends as cancelled (docs/designs/gmail-signin.md, design D3). */
+  signal?: AbortSignal;
 }
 
 const DONE_PAGE = (ok: boolean): string => `<!doctype html><meta charset="utf-8"><title>Don't Be Michael</title>
@@ -212,9 +215,12 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
         deps.onUrl?.(url);
         deps.openExternal(url).catch(() => resolve({ error: 'open' }));
       });
+      if (deps.signal?.aborted) resolve({ error: 'cancelled' });
+      deps.signal?.addEventListener('abort', () => resolve({ error: 'cancelled' }), { once: true });
     });
     close();
     if ('error' in got) {
+      if (got.error === 'cancelled') return { ok: false, reason: 'Sign in was cancelled.', cancelled: true };
       if (got.error === 'timeout') return { ok: false, reason: 'Sign in took too long. Try again.', cancelled: true };
       if (got.error === 'state') return { ok: false, reason: 'Sign in did not finish. Try again.' };
       if (got.error === 'open') return { ok: false, reason: 'The browser could not be opened.' };
@@ -240,7 +246,9 @@ export async function signIn(deps: SignInDeps): Promise<SignInResult> {
  * parallel member calls never race; a refused refresh marks the account.
  */
 export class GoogleTokens {
-  private cache = new Map<string, { token: string; until: number }>();
+  /** `until` is when `get` stops handing the token out (a minute early);
+   *  `expiresAt` is when Google stops taking it. */
+  private cache = new Map<string, { token: string; until: number; expiresAt: number }>();
   private inFlight = new Map<string, Promise<string>>();
 
   constructor(private deps: {
@@ -264,6 +272,41 @@ export class GoogleTokens {
     return p;
   }
 
+  /**
+   * A token with at least `minValidMs` left, and when Google stops taking it
+   * (docs/designs/gmail-signin.md, eng A1). Gmail ends an IMAP session signed
+   * in with a token when the token expires, so a mail connection opens with
+   * one that lasts and retires itself before the end. Shares the cache and the
+   * one refresh in flight with `get`.
+   */
+  async getFresh(accountId: string, minValidMs: number): Promise<{ token: string; expiresAt: number }> {
+    const lasts = (): { token: string; expiresAt: number } | null => {
+      const hit = this.cache.get(accountId);
+      return hit && hit.expiresAt - this.now() >= minValidMs ? { token: hit.token, expiresAt: hit.expiresAt } : null;
+    };
+    const ok = lasts();
+    if (ok) return ok;
+    const running = this.inFlight.get(accountId);
+    if (running) {
+      await running;
+      const after = lasts();
+      if (after) return after;
+    }
+    // Too short or none: a new one, whatever the cache still holds.
+    const p = this.refresh(accountId).finally(() => this.inFlight.delete(accountId));
+    this.inFlight.set(accountId, p);
+    const token = await p;
+    const hit = this.cache.get(accountId);
+    return { token, expiresAt: hit?.token === token ? hit.expiresAt : this.now() };
+  }
+
+  /** Keeps the access token a sign in just gave, so the first mail login after
+   *  it does not refresh at once. */
+  prime(accountId: string, token: string, expiresInSec: number): void {
+    const now = this.now();
+    this.cache.set(accountId, { token, until: now + Math.max(0, expiresInSec - 60) * 1000, expiresAt: now + Math.max(0, expiresInSec) * 1000 });
+  }
+
   /** Drops a cached token (Google answered 401 with it, or the account went). */
   forget(accountId: string): void {
     this.cache.delete(accountId);
@@ -277,7 +320,8 @@ export class GoogleTokens {
     try {
       const t = await refreshAccess(auth, rt);
       // A minute early, so a token never expires mid call.
-      this.cache.set(accountId, { token: t.access_token, until: this.now() + Math.max(0, t.expires_in - 60) * 1000 });
+      const now = this.now();
+      this.cache.set(accountId, { token: t.access_token, until: now + Math.max(0, t.expires_in - 60) * 1000, expiresAt: now + Math.max(0, t.expires_in) * 1000 });
       return t.access_token;
     } catch (e) {
       if (e instanceof GoogleAuthError && (e.kind === 'invalid_grant' || e.kind === 'invalid_client')) this.deps.refused(accountId, e.kind);

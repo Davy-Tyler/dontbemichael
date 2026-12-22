@@ -166,7 +166,7 @@ test('hidden list cards stay mounted and draw nothing, whatever their own layout
   // Value: protects=eng W1: inline display flex beats the hidden attribute; fails_when=a card kind goes back to the hidden attribute or drops the none branch; why_new=new; seam=source pin; no_claim=real rendering
   for (const f of ['ScheduleRequestCards', 'WorkStyleUpdateCards', 'MailProposalCards']) {
     const src = read(`src/renderer/src/components/${f}.tsx`);
-    assert.match(src, /style=\{foldCardStyle\(f\.open, hide\)\}/, f);
+    assert.match(src, /style=\{foldCardStyle\(f\.open, hide(, wide)?\)\}/, f);
     assert.doesNotMatch(src, /lk\?\.fill|lk\?\.ring/, `${f}: stays white`);
     assert.match(src, /lk\.dept\}/, `${f}: department in words`);
   }
@@ -197,12 +197,13 @@ test('mail, schedule and Work style cards fold under the board\'s one open card 
   for (const f of ['ScheduleRequestCards', 'WorkStyleUpdateCards', 'MailProposalCards']) {
     const src = read(`src/renderer/src/components/${f}.tsx`);
     assert.match(src, /<FoldHeader open=\{f\.open\} toggle=\{f\.toggle\}/, f);
-    assert.match(src, /<FoldBody open=\{f\.open\} pin=\{f\.pin\}>/, f);
-    assert.match(src, /className=\{foldCardClass\(f\.open\)\}/, f);
+    assert.match(src, /<FoldBody open=\{f\.open\} pin=\{f\.pin\}( wide=\{wide\})?>/, f);
+    assert.match(src, /className=\{foldCardClass\(f\.open(, wide)?\)\}/, f);
   }
   assert.match(read('src/renderer/src/components/MailProposalCards.tsx'), /summary=\{<>\{toWords\}<br \/>\{subject\}\{kept\.length > 0 && <><br \/>\{t\('askMe\.mailFilesCount', \{ count: kept\.length \}\)\}<\/>\}<\/>\}/, 'folded mail shows the recipient and subject, and the file count when files go with it (agent-attach-files.md)');
   assert.match(read('src/renderer/src/components/MailProposalCards.tsx'), /const toWords = group \? t\('askMe\.mailGroupTo', \{ count: keptPeople\.length \}\) : t\('askMe\.mailTo', \{ to: isolate\(p\.to\) \}\);/, 'a single email folds to its address, a group to its count');
   const ask = read('src/renderer/src/components/AskMeTab.tsx');
   for (const k of ['schedule:', 'offer:', 'mail:']) assert.ok(ask.includes(`fold={foldFor('${k}')}`), k);
-  assert.match(ask, /toggle: \(\) => setOpenId\(openKey === key \? null : key\), pin: \(\) => setOpenId\(key\)/);
+  // Wide (needs-you-card-wide.md), the header does not fold the card.
+  assert.match(ask, /toggle: \(\) => \{ if \(!on\) setOpenId\(openKey === key \? null : key\); \},\s*pin: \(\) => setOpenId\(key\)/);
 });

@@ -50,6 +50,14 @@ nothing and is not rendered.
 
 ### 3A. An agent stuck on a question routes to Michael, then ASK ME (owner, 2026-09-25)
 
+**Changed (owner, 2026-12-21, docs/designs/member-asks-to-run.md):** a permission question
+Claude Code is about to ask in a member's terminal is answered by the app through the
+`PermissionRequest` hook. The app's own tools and the member's own messages and notes run; a
+call the owner allowed runs once; anything else is held on a Needs you card with plain words
+and the exact command, and the member is told to carry on. The stuck path below stays the
+fallback for what the hook cannot answer (an older Claude Code, a sign in, a 1:1, the app not
+reachable).
+
 Owner's direction: "explore if this can be routed to Michael and to ASK ME if Michael can't
 help either."
 
@@ -72,6 +80,17 @@ help either."
   session. The app restarts them to clear it.", with no coral and the usual button order
   (owner kept Talk 1:1 as the everyday main button). The inbox nudge never types into an open
   prompt, however long it waits (`workerWake.ts`).
+  **Changed (eng review 2026-12-16, owner D1 to D3):** the plain ask now says what the member
+  was trying to do, in words from a fixed list (`shared/stuckCause.ts`: run a command on this
+  computer, save a file, read a file, look something up on the web, use a connected service,
+  answer a question from a connected service, or something the app does not let it do on its
+  own), and that it is a fault in the app, not the owner's to fix. It offers exactly "Try
+  {name} again" and "Leave {name} for now". On Try again Michael writes to `restart` with
+  `"restart": "<member id>"`; the app restarts a member it marked stuck (one restart per raise,
+  `hooks.ts` `restartRequested`), clears the relay's repeat guard so the same stop is raised
+  again, and answers him. A member still stuck after the app's restart is an `agent-stuck`
+  failure report (tool, and restarted or no-window, only), once per episode and at most once
+  per member in 30 minutes.
 
 ### 4A. "Message {{godName}} about {{name}}" jumps to Michael (owner choice 2026-09-25)
 

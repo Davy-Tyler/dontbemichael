@@ -156,7 +156,8 @@ test('the Tasks view reads open owner requests from the shared feed and badges t
   // Value: protects=the badge comes from the same cached read as everything else and never lands on Ask me; fails_when=the feed stops reading owner requests, counts them as needing the owner, or the card loses its badge; why_new=new UI wiring (T5); seam=source pin, the renderer has no DOM test harness
   const feed = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/shell/useNeedsYou.ts'), 'utf8');
   assert.match(feed, /window\.cth\.hiveOwnerRequests\?\.\(\)/);
-  assert.match(feed, /count: merged\.tasks\.reduce\(\(n, t\) => n \+ shownQuestions\(t, merged\.foundations\)\.length, 0\) \+ merged\.requests\.length \+ merged\.researchKept\.length \+ merged\.offers\.length \+ merged\.proposals\.length \+ merged\.githubHeld\.length \+ merged\.calendarHeld\.length,/, 'they wait on Michael, not the owner');
+  assert.match(feed, /count: ownerItems\(merged\),/);
+  assert.match(feed, /return f\.tasks\.reduce\(\(n, t\) => n \+ shownQuestions\(t, f\.foundations, now\)\.length, 0\) \+ f\.requests\.length \+ f\.researchKept\.length \+ f\.offers\.length \+ f\.proposals\.length \+ f\.githubHeld\.length \+ \(f\.memberAsks\?\.length \?\? 0\) \+ f\.calendarHeld\.length;/, 'they wait on Michael, not the owner');
   const kanban = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/components/TasksKanban.tsx'), 'utf8');
   assert.match(kanban, /michaelCardState\(r\.createdAt, now, office\.days, office\.work\)/);
   assert.match(kanban, /pack\?\.officeHours\?\.days/);
@@ -203,7 +204,7 @@ test('Michael sees the nothing asked list every turn, the owner sees it on the T
   assert.doesNotMatch(await ctx(), /BLOCKED CARDS|CARDS TO TIDY/);
   const hiveSrc = fs.readFileSync(path.resolve(__dirname, '../src/main/hive.ts'), 'utf8');
   assert.match(hiveSrc, /A card is "blocked" only while its question for the owner is open on Needs you/);
-  assert.match(hiveSrc, /this\.stuckCardsCache = \[\.\.\.blockedWithNothingAsked\(/);
+  assert.match(hiveSrc, /this\.stuckCardsCache = \[\.\.\.this\.quietMembers, \.\.\.blockedWithNothingAsked\(/);
   const kanban = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/components/TasksKanban.tsx'), 'utf8');
   assert.match(kanban, /blockedWithNothingAsked\(tasks, ownerRequests\)/);
   assert.match(kanban, /t\('kanban\.nothingAsked'\)/);

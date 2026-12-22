@@ -33,7 +33,7 @@ test('the one writer is saveAll, and it sends a single merged patch', () => {
   const body = MODAL.slice(i, MODAL.indexOf('\n  };', i));
   assert.match(body, /window\.cth\.updateConfig\(patch\)/,
     'saveAll must write one patch, not several calls');
-  for (const part of ['maxTurnsPatch()', 'budgetPatch()', '...pending']) {
+  for (const part of ['planPricePatch()', '...pending']) {
     assert.ok(body.includes(part), `saveAll does not include ${part}`);
   }
 });
@@ -42,8 +42,9 @@ test('toggles stage their change instead of writing it', () => {
   // The specific toggles that used to persist the instant you clicked them.
   // semanticMemory left with its switch: search by meaning runs whenever
   // MemPalace is installed (owner, 2026-10-19).
-  for (const key of ['strongKeepalive', 'autoMode']) {
+  for (const key of ['strongKeepalive']) {
     // autoUpdate left with its switch: every installed build checks (owner, 2026-10-02).
+    // autoMode too: every member acts without asking (owner, 2026-12-21).
     const re = new RegExp(`stage\\(\\{ ${key}:`);
     assert.match(MODAL, re, `${key} is not staged`);
   }
@@ -62,8 +63,6 @@ test('closing with staged changes asks first, instead of dropping them', () => {
 test('the footer offers Save, and it is the only Save left in the modal', () => {
   assert.match(MODAL, /onClick=\{\(\) => void saveAll\(\)\}/, 'no footer Save');
   // The per-section Save buttons this replaced are gone.
-  assert.doesNotMatch(MODAL, /onClick=\{saveBudget\}/, 'the budget Save button is back');
-  assert.doesNotMatch(MODAL, /onBlur=\{\(\) => void saveMaxTurns\(\)\}/, 'maxTurns saves on blur again');
   assert.doesNotMatch(PROFILE, /companyProfile\.save|window\.cth\.updateConfig/, 'the profile has a separate save again');
 });
 
@@ -104,7 +103,7 @@ function profileSettings(write = async () => {}, readConfig) {
       setPending: (next) => { state.pending = next; },
       setSaveBusy: (next) => { state.busy = next; },
       setSaveNote: (next) => { state.note = next; },
-      maxTurnsPatch: () => ({}), planPricePatch: () => ({}), budgetPatch: () => ({}),
+      planPricePatch: () => ({}),
       t: (key) => key, setTimeout: () => 0,
       onClose: () => { state.closed++; },
       window: {
@@ -211,7 +210,7 @@ test('every Settings section is a named group on the soft panel, with no small c
   assert.doesNotMatch(MODAL, /sectionHead|sectionRule/, 'the old head and rule are retired');
   assert.doesNotMatch(MODAL, /fontSize: 10, fontWeight: 600|textTransform: 'uppercase'/, 'no small caps');
   assert.doesNotMatch(MODAL, /\{\{ height: (1|2), background: 'var\(--cth-(line|ink-300)\)'/, 'no hairlines between sections');
-  assert.ok((MODAL.match(/<h3 style=\{groupName\}>/g) ?? []).length >= 7, 'each section names itself');
+  assert.ok((MODAL.match(/<h3 style=\{groupName\}>/g) ?? []).length >= 6, 'each section names itself');
   for (const f of ['AppConnections', 'ClaudeConnectorsSettings', 'ResearchPrivacySettings', 'SetupPanel', 'SettingsHeroCard']) {
     const src = fs.readFileSync(path.join(__dirname, '..', `src/renderer/src/components/${f}.tsx`), 'utf8');
     assert.match(src, /panelStyle/, `${f} sits on the soft panel`);

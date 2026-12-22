@@ -46,7 +46,7 @@ const mailbox = (id, address) => ({ id, address, label: address });
 test('every config field has one home: the business or the install', () => {
   const business = new Set(settings.BUSINESS_KEYS);
   const install = new Set(settings.INSTALL_KEYS);
-  assert.equal(settings.BUSINESS_KEYS.length, 50, 'the 44 business fields of the plan (T3), plus setupNoticePending (E2), claudeLogin (E6), researchPublic (always allowed, 2026-11-20), whatsapp (whatsapp-channel.md), firstDay (first-launch-setup.md, E1) and google (google-workspace.md)');
+  assert.equal(settings.BUSINESS_KEYS.length, 48, 'the 44 business fields of the plan (T3) less the three token and dollar budgets (removed 2026-12-21), plus setupNoticePending (E2), claudeLogin (E6), researchPublic (always allowed, 2026-11-20), whatsapp (whatsapp-channel.md), firstDay (first-launch-setup.md, E1), google (google-workspace.md) and newModelsNotNow (opus-5-6.md)');
   for (const k of business) assert.ok(!install.has(k), `${k} has two homes`);
   for (const k of Object.keys(config.configDefaults())) {
     assert.ok(business.has(k) || install.has(k), `${k} has no home`);
@@ -54,7 +54,7 @@ test('every config field has one home: the business or the install', () => {
   // The build itself refuses an unplaced field (everyFieldPlacedOnce); this
   // checks the lists the runtime uses are the ones the type was built from.
   for (const k of ['businessName', 'mailboxes', 'missions', 'agentCapabilities', 'connectorsOn', 'integrations']) assert.ok(business.has(k), k);
-  for (const k of ['harnessHome', 'recentHives', 'offices', 'notifications', 'autoMode']) assert.ok(install.has(k), k);
+  for (const k of ['harnessHome', 'recentHives', 'offices', 'notifications', 'strongKeepalive']) assert.ok(install.has(k), k);
 });
 
 test('an office gets a lasting id, saved once and kept by every later save', () => {

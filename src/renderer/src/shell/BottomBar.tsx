@@ -16,6 +16,8 @@ import { NO_FOLD, type DockFold } from './dockFold';
 import { DOCK_CENTER_ID, dockEscAction } from './wideCenter';
 import { PANEL_MOVE_MS } from './Dialog';
 import { useDockCentered } from '@/hooks/useCenter';
+import { NextEventChip } from '@/components/TodayCard';
+import { DictateButton } from '@/components/DictateButton';
 
 /**
  * The v2 bottom bar (branding/DESIGN.md 7.19), floating over the stage: brief
@@ -34,6 +36,7 @@ export function BottomBar() {
           long message grows the composer upward. */}
       <div style={{ height: 50, display: 'flex', alignItems: 'center', gap: 14 }}>
         <NextJobChip />
+        <NextEventChip />
         <HireButton />
       </div>
     </div>
@@ -232,6 +235,7 @@ function TalkToMichael() {
           }}
         />
       </div>
+      <DictateButton box={() => composerRef.current?.querySelector('textarea')} style={{ height: 36, width: 32 }} />
       <button onClick={() => void send()} disabled={!canSend} style={{
         height: 36, padding: '0 14px', flexShrink: 0, border: 'none', borderRadius: 11,
         display: 'inline-flex', alignItems: 'center', gap: 7, cursor: canSend ? 'pointer' : 'default',

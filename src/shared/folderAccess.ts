@@ -580,15 +580,43 @@ export const WINDOWS_SHELL_WALL = 'On Windows the app cannot keep your shell com
  *  holding the path), so this narrows the gap, it does not close it. Other
  *  platforms answer "allow": their sandbox holds the shell. */
 export function windowsShellWallDecision(platform: string, command: unknown, peers: string[], ownFolders: string[]): { deny: boolean; reason?: string } {
-  if (platform !== 'win32' || typeof command !== 'string' || !command.trim()) return { deny: false };
+  if (platform !== 'win32') return { deny: false };
+  return shellTextWallDecision(command, peers, ownFolders, WINDOWS_SHELL_WALL);
+}
+
+/** The refusal an Antigravity member's shell command gets when it names
+ *  another member's folder: agy's sandbox limits what the shell writes, not
+ *  what it reads (issue #782). */
+export const AGY_SHELL_WALL = 'On Antigravity the app cannot keep your shell commands from reading other folders, so a command that names another team member\'s folder is not run. Ask that teammate for what you need, or tell Michael.';
+
+/** The refusal an Antigravity member gets for touching its own `.agents`
+ *  folder: it names the commands agy runs outside its sandbox (#782 review). */
+export const AGY_AGENTS_WALL = 'The .agents folder holds the office\'s settings for Antigravity, so team members do not change it. Tell Michael if something there needs to change.';
+
+/** Whether a shell command names an `.agents` folder (`.agents`, `./.agents/x`,
+ *  `/a/b/.agents`), by its text: agy runs the hooks and servers listed there
+ *  outside its sandbox, so an Antigravity member's shell keeps off it. */
+export function namesAgentsFolder(command: unknown): boolean {
+  if (typeof command !== 'string') return false;
+  const text = command.replace(/["'`]/g, '').replace(/\\+/g, '/').toLowerCase();
+  return /(^|[\s/=:;&|(<>])\.agents($|[\s/;&|)<>])/.test(text);
+}
+
+/** A shell command judged by its text, on any platform: one naming another
+ *  member's folder, by full path or as a sibling ("../Sales"), or one of the
+ *  `exact` folders by full path, is refused with `reason`. Narrows the gap where no sandbox walls the shell's reads. */
+export function shellTextWallDecision(command: unknown, peers: string[], ownFolders: string[], reason: string, exact: string[] = []): { deny: boolean; reason?: string } {
+  if (typeof command !== 'string' || !command.trim()) return { deny: false };
   const norm = (s: string): string => s.replace(/["'`]/g, '').replace(/\\+/g, '/').replace(/\/+/g, '/').toLowerCase();
   const text = norm(command);
   const own = ownFolders.filter(Boolean).map((f) => norm(f).replace(/\/$/, ''));
-  for (const peer of peers) {
+  // `exact` folders (the app's own, not a teammate's) match by full path only:
+  // their last name ("projects", "private") is common in a member's own work.
+  for (const peer of [...peers, ...exact]) {
     if (!peer) continue;
     const p = norm(peer).replace(/\/$/, '');
     if (!p || own.some((o) => o === p || o.startsWith(`${p}/`))) continue;
-    const base = p.slice(p.lastIndexOf('/') + 1);
+    const base = exact.includes(peer) ? '' : p.slice(p.lastIndexOf('/') + 1);
     const at = (needle: string): boolean => {
       for (let i = text.indexOf(needle); i !== -1; i = text.indexOf(needle, i + 1)) {
         const next = text[i + needle.length];
@@ -596,7 +624,7 @@ export function windowsShellWallDecision(platform: string, command: unknown, pee
       }
       return false;
     };
-    if (at(p) || (base && at(`../${base}`))) return { deny: true, reason: WINDOWS_SHELL_WALL };
+    if (at(p) || (base && at(`../${base}`))) return { deny: true, reason };
   }
   return { deny: false };
 }

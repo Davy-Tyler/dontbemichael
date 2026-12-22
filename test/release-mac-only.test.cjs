@@ -13,14 +13,14 @@ const path = require('node:path');
 const root = path.join(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
-test('the release workflow builds Mac, and Windows as a beta that never blocks it', () => {
+test('the release workflow builds Mac, and Windows and Linux as legs that never block it', () => {
   // Owner, 2026-10-04 (docs/designs/windows-11-installer.md): Windows returns as a
-  // beta; it replaces the Mac only rule of 2026-09-24. Linux stays off.
+  // beta; it replaces the Mac only rule of 2026-09-24. Linux ships too (owner, 2026-12-16).
   const yml = read('.github/workflows/release.yml');
   const live = yml.split('\n').filter((l) => !l.trim().startsWith('#'));
   const oses = live.map((l) => /^\s*- os:\s*(\S+)/.exec(l)).filter(Boolean).map((m) => m[1]);
-  assert.deepEqual(oses, ['macos-latest', 'windows-2022']);
-  assert.match(yml, /continue-on-error: \$\{\{ matrix\.os == 'windows-2022' \}\}/);
+  assert.deepEqual(oses, ['macos-latest', 'windows-2022', 'ubuntu-24.04']);
+  assert.match(yml, /continue-on-error: \$\{\{ matrix\.os != 'macos-latest' \}\}/);
 });
 
 test('the release workflow signs from its own keychain, never CSC_LINK', () => {
@@ -43,9 +43,9 @@ test('the release workflow signs from its own keychain, never CSC_LINK', () => {
   assert.match(pack, /REQUIRE_DEVELOPER_ID: \$\{\{ matrix\.os == 'macos-latest' && github\.ref_type == 'tag' && '1' \|\| '' \}\}/);
 });
 
-test('RELEASE.md advertises the Mac DMG, and Windows only inside its strippable section', () => {
+test('RELEASE.md advertises the Mac DMG, and Windows and Linux only inside their strippable sections', () => {
   const md = read('RELEASE.md');
-  const outside = md.replace(/<!-- windows -->[\s\S]*?<!-- \/windows -->/g, '');
+  const outside = md.replace(/<!-- (windows|linux) -->[\s\S]*?<!-- \/\1 -->/g, '');
   const assets = [...outside.matchAll(/`(Dont-Be-Michael-[^`]+)`/g)].map((m) => m[1]);
   assert.ok(assets.length > 0);
   for (const a of assets) assert.match(a, /-mac-universal\.dmg$/);
@@ -60,8 +60,14 @@ test('RELEASE.md advertises the Mac DMG, and Windows only inside its strippable 
   }
   const win = (md.match(/<!-- windows -->([\s\S]*?)<!-- \/windows -->/) ?? [])[1] ?? '';
   assert.match(win, /`Dont-Be-Michael-[^`]+-win-x64-setup\.exe`\]\(https:\/\/github\.com\/agentvivekkumar\/dontbemichael\/releases\/download\/v/, 'tag pinned');
-  assert.match(win, /More info\*\*, then \*\*Run anyway/);
+  assert.match(win, /More info\*\*, check the publisher reads Vivek Kumar, then click \*\*Run anyway/, 'signed: check the publisher, and the reputation prompt still has its way past');
+  assert.doesNotMatch(win, /not yet signed/, 'signing is on: never say unsigned again');
   assert.match(win, /ARM PCs aren't supported/);
+  const linux = [...md.matchAll(/<!-- linux -->([\s\S]*?)<!-- \/linux -->/g)].map((m) => m[1]).join('\n');
+  for (const ext of ['deb', 'AppImage']) {
+    assert.match(linux, new RegExp(`\`Dont-Be-Michael-[^\`]+-linux-x86_64\\.${ext}\`\\]\\(https://github\\.com/agentvivekkumar/dontbemichael/releases/download/v`), `the ${ext} link is tag pinned`);
+  }
+  assert.match(linux, /does not start; use the `\.deb` there/, 'Ubuntu users are steered off the AppImage');
 });
 
 test('the afterSign hook seals an unsigned Mac app ad hoc, and only then', () => {

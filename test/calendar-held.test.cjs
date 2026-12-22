@@ -10,6 +10,7 @@ const loadTs = require('./load-ts.cjs');
 
 const google = loadTs('src/main/google.ts');
 const { CalendarHeldStore, CALENDAR_HELD_EXPIRE_MS } = loadTs('src/main/calendarHeld.ts');
+const { asksNewTime } = loadTs('src/shared/google.ts');
 
 const acct = (id, email) => ({ id, email, services: ['calendar', 'drive'], keyFingerprint: 'fp', status: 'connected', createdAt: 1, updatedAt: 1 });
 const tokens = { get: async () => 'tok', forget: () => {} };
@@ -86,6 +87,38 @@ test('Don\'t change tells the member and changes nothing; a second press finds n
     assert.equal(o.calls.filter((c) => c.method === 'PATCH').length, 0);
     assert.match(o.told[0].body, /did not approve your change to "Intro call".*Nothing was changed\. Do not make it another way\./);
     assert.deepEqual(await o.store.decide(h.id, 'approve'), { ok: false });
+  } finally { o.done(); }
+});
+
+test('Find another time: nothing changes and the member is told to check the calendar and ask with a free time', async () => {
+  const o = office();
+  try {
+    await google.handleGoogleRequest(o.deps, 'pam', 'calendar_update_event', move);
+    const [h] = o.store.waiting();
+    assert.deepEqual(await o.store.decide(h.id, 'retime'), { ok: true });
+    assert.equal(o.calls.filter((c) => c.method === 'PATCH').length, 0, 'nothing changed at Google');
+    assert.equal(o.store.waiting().length, 0);
+    assert.equal(o.told.length, 1);
+    assert.equal(o.told[0].subject, 'Calendar change needs another time');
+    assert.match(o.told[0].body, /did not approve your change to "Intro call" on hello@acme\.example: that time no longer works for them\. Nothing was changed\. Check the calendar again for a time that is free now and ask for the change with that time\./);
+    assert.doesNotMatch(o.told[0].body, /Do not make it another way/);
+  } finally { o.done(); }
+});
+
+test('Find another time is refused on a card that asks no new time', async () => {
+  const o = office();
+  try {
+    await google.handleGoogleRequest(o.deps, 'pam', 'calendar_delete_event', { event_id: 'ev1', notify_attendees: true });
+    await google.handleGoogleRequest(o.deps, 'pam', 'calendar_update_event', { account: 'hello@acme.example', event_id: 'ev1', description: 'New notes', notify_attendees: true });
+    await google.handleGoogleRequest(o.deps, 'pam', 'calendar_create_event', { title: 'Demo', start: '2026-12-14T10:00:00-06:00', end: '2026-12-14T10:30:00-06:00', attendees: ['lee@other.example'], notify_attendees: true });
+    const held = o.store.waiting();
+    assert.deepEqual(held.map((h) => h.kind), ['cancel', 'change', 'invite']);
+    for (const h of held) {
+      assert.equal(asksNewTime(h), false);
+      assert.deepEqual(await o.store.decide(h.id, 'retime'), { ok: false });
+    }
+    assert.equal(o.store.waiting().length, 3, 'every card stays');
+    assert.equal(o.told.length, 0);
   } finally { o.done(); }
 });
 
@@ -176,6 +209,8 @@ test('the card is on Needs you with Approve and Don\'t change, and its words hav
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).calendarHeld;
   assert.equal(en.approve, 'Approve');
   assert.equal(en.decline, 'Don\'t change');
+  assert.equal(en.retime, 'Find another time');
+  assert.match(card, /\{asksNewTime\(h\) && <PixelButton [^>]*onClick=\{\(\) => void decide\('retime'\)\}>\{t\('calendarHeld\.retime'\)\}/, 'shown only on a card that asks a new time');
   for (const v of Object.values(en)) assert.doesNotMatch(v, /[–—]| - /);
   const main = read('src/main/index.ts');
   assert.match(main, /ipcMain\.handle\('calendarHeld:decide', async \(evt, id: unknown, decision: unknown\) => \{\n  if \(!fromAppPage\(evt\)/);

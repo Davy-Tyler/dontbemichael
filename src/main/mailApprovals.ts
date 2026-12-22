@@ -4,6 +4,7 @@
  * data folder (never tasks.json, which agents write), so what goes out is what
  * the owner approved. The rules are in shared/mailProposals.ts.
  */
+import type { ReplyPart } from '../shared/replyParts';
 import { readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import {
@@ -529,7 +530,7 @@ export class MailApprovals implements ProposalStore {
 
   /** A member's suggested WhatsApp reply, on Needs you. One waiting per chat:
    *  a new one replaces it. */
-  fileWhatsApp(input: { agentId: string; contact: string; name: string | null; text: string; why?: string; lastInboundAt: number | null }): MailProposal {
+  fileWhatsApp(input: { agentId: string; contact: string; name: string | null; text: string; why?: string; lastInboundAt: number | null; parts?: ReplyPart[]; partsUnchecked?: boolean }): MailProposal {
     const contact: ProposalContact = { key: input.contact, ...(input.contact.startsWith('bsuid:') ? {} : { phone: input.contact }), ...(input.name ? { name: input.name } : {}) };
     const list = this.read();
     const draft: MailProposal = {
@@ -537,7 +538,9 @@ export class MailApprovals implements ProposalStore {
       agentId: input.agentId, mailbox: 'whatsapp', to: input.contact, subject: '', body: input.text.slice(0, WHATSAPP_TEXT_MAX),
       createdAt: this.now(), state: 'waiting', channel: 'whatsapp', contact,
       ...(input.why ? { why: input.why } : {}),
-      ...(input.lastInboundAt !== null ? { lastInboundAt: input.lastInboundAt } : {})
+      ...(input.lastInboundAt !== null ? { lastInboundAt: input.lastInboundAt } : {}),
+      ...(input.parts?.length ? { parts: input.parts } : {}),
+      ...(input.partsUnchecked ? { partsUnchecked: true } : {})
     };
     const next = fileProposal(list, draft);
     const replaced = list.find((x) => x.state === 'waiting' && !next.some((y) => y.id === x.id));

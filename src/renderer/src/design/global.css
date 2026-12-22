@@ -229,6 +229,15 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
   * { animation-duration: 0s !important; transition-duration: 0s !important; }
 }
 
+/* Today card Refresh: the arrow turns while a read the owner asked for runs.
+   With reduced motion it stays still and fades instead. */
+.cth-today-refresh-spin { animation: cth-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .cth-today-refresh-spin { animation: none; opacity: 0.45; } }
+/* The street field's ring while an address is looked up, the same way
+   (docs/designs/address-lookup-feedback.md). */
+.cth-busy-spin { animation: cth-spin 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .cth-busy-spin { animation: none; opacity: 0.45; } }
+
 /* Pulse (docs/designs/pulse-smart-view.md): a quiet tile's chip (5A), and a
    tile or chip that just moved between the grid and the chip row (3A). */
 .cth-quiet-chip {
@@ -422,6 +431,8 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* The wide 1:1 (design review 2026-10-17): text at t-read 14 / 22 (5A);
    tables as wide as their columns need, up to the bubble, 24 px apart (4A). */
 .cth-dock-wide .cth-dock-reply { font-size: 14px; line-height: 22px; }
+/* A long Needs you card open wide reads at t-read too (needs-you-card-wide.md, M2). */
+.cth-askme-wide input.cth-input, .cth-askme-wide textarea.cth-input { font-size: 14px !important; line-height: 22px !important; }
 .cth-dock-wide .cth-dock-reply .cth-md-card table { width: auto; }
 .cth-dock-wide .cth-dock-reply .cth-md-card th, .cth-dock-wide .cth-dock-reply .cth-md-card td {
   font-size: 14px; padding-block: 6px; padding-inline: 24px 0;
@@ -583,6 +594,8 @@ canvas { image-rendering: pixelated; image-rendering: crisp-edges; }
 .cth-closing-list:focus-visible { outline-offset: -2px; }
 .cth-askme-card:not(.is-open):hover { box-shadow: inset 0 0 0 1px var(--cth-line-2), var(--cth-shadow-md) !important; }
 .cth-askme-card:hover .cth-askme-chevron, .cth-askme-chevron:hover { background: var(--cth-neutral-soft); color: var(--cth-ink) !important; }
+/* Open wide beside it, the chevron's twin, lit by its own hover only (card-wide-icon.md). */
+.cth-askme-wideicon:hover { background: var(--cth-neutral-soft) !important; color: var(--cth-ink) !important; }
 /* The paperclip beside Reply (docs/designs/ask-me-answer-box.md). */
 .cth-askme-attach:hover:not(:disabled) { background: var(--cth-neutral-soft); color: var(--cth-ink-2); }
 .cth-askme-attach:disabled { opacity: .5; cursor: default; }

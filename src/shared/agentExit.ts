@@ -15,6 +15,13 @@ import { clipUnits } from './cutText';
 export const EXIT_CAUSES = ['unknown-option', 'signed-out', 'command-not-found', 'file-not-found', 'not-found', 'engine-crash', 'stopped', 'other'] as const;
 export type ExitCause = (typeof EXIT_CAUSES)[number];
 
+/** How a terminal's program was started (issue 836): its own `.exe` on Windows,
+ *  an npm shim decoded to its interpreter, the cmd.exe fallback, a direct start
+ *  elsewhere, a command that could not be found at all (so the bare name went
+ *  to the shell), or an install script. Fixed words only, never a path. */
+export const PTY_LAUNCHES = ['exe', 'shim', 'cmd', 'direct', 'unresolved', 'script'] as const;
+export type PtyLaunch = (typeof PTY_LAUNCHES)[number];
+
 /** A member whose terminal ended by itself, until it starts again. */
 export interface StoppedMember {
   agentId: string;
@@ -69,7 +76,9 @@ const GOODBYE = new RegExp([...'resumethissessionwith'].join('\\s*'), 'g');
 /** The cause the words themselves name, else null. */
 function namedCause(text: string): Exclude<ExitCause, 'stopped' | 'other' | 'not-found'> | null {
   if (/unknown option|unknown argument|unrecognized option|unexpected argument/.test(text)) return 'unknown-option';
-  if (/not logged in|please run \/login|invalid api key|authentication_error|oauth token has expired/.test(text)) return 'signed-out';
+  // Claude's full screen draws these words with cursor moves, not spaces, so
+  // the gaps are optional, as in its goodbye (#869).
+  if (/not\s*logged\s*in|please\s*run\s*\/login|invalid\s*api\s*key|authentication_error|oauth\s*token\s*has\s*expired/.test(text)) return 'signed-out';
   // A missing command and a missing file need different fixes (#815: one
   // "not found" from Windows could not tell them apart). A shell or cmd.exe
   // naming a command it cannot find is the command: Claude itself, or the
@@ -99,4 +108,49 @@ export function exitCause(tail: string | undefined): ExitCause {
   const last = goodbyes[goodbyes.length - 1];
   if (last?.index !== undefined) return namedCause(text.slice(last.index + last[0].length)) ?? 'stopped';
   return namedCause(text) ?? 'other';
+}
+
+/** Whether Claude itself said it is signed out as it ended (#869): the exit's
+ *  cause, and Claude's own sentence with its /login or key hint. A member's
+ *  last lines may speak of some other program that is "not logged in", which
+ *  is no reason to ask the owner to sign in to Claude. */
+export function claudeSaidSignedOut(tail: string | undefined): boolean {
+  if (exitCause(tail) !== 'signed-out') return false;
+  const text = plainLines(tail).slice(-LAST_LINES).join('\n').toLowerCase();
+  return /not\s*logged\s*in\W{0,6}(please\s*)?run\s*\/login|please\s*run\s*\/login|invalid\s*api\s*key\W{0,6}(please|fix)/.test(text);
+}
+
+/** Whether Claude had its full screen open when it ended, or only printed a
+ *  line and quit (#869): the first was ended by something, the second never
+ *  ran as a session. Fixed words only. */
+export const EXIT_SCREENS = ['full', 'line'] as const;
+export type ExitScreen = (typeof EXIT_SCREENS)[number];
+export function exitScreen(tail: string | undefined): ExitScreen {
+  return /─{10}|❯|shift\+tab/.test(plainLines(tail).join('\n')) ? 'full' : 'line';
+}
+
+/** Which command a shell or cmd.exe could not find (issue 836): Claude
+ *  itself, the `node` npm's `claude.cmd` calls, or something else. Fixed
+ *  words only: the name is read here and never leaves this function. */
+export const MISSING_COMMANDS = ['claude', 'node', 'other'] as const;
+export type MissingCommand = (typeof MISSING_COMMANDS)[number];
+
+/** The command named in a "command not found" line, as a fixed word; null
+ *  when the output names none (or the cause is something else). */
+export function missingCommand(tail: string | undefined): MissingCommand | null {
+  const lines = plainLines(tail).slice(-LAST_LINES);
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const l = lines[i];
+    // cmd.exe: 'node' is not recognized as an internal or external command
+    // (the name quoted, or bare when it has no spaces). cmd echoes the name as
+    // it was typed, so npm's launcher, which runs "%_prog%", gives '"node"'.
+    const cmd = l.match(/(?:'([^']+)'|"([^"]+)"|(\S+)) is not recognized as an internal or external command/i);
+    // sh and bash: "claude: command not found" (after any "bash: " or "line 1: "); zsh: "command not found: claude".
+    const sh = l.match(/command not found:\s*(\S+)/i) ?? l.match(/(?:^|:\s)([^\s:]+): command not found/i);
+    const name = cmd ? (cmd[1] ?? cmd[2] ?? cmd[3]) : sh?.[1];
+    if (!name) continue;
+    const base = name.replace(/^["']+|["']+$/g, '').split(/[\\/]/).pop()!.toLowerCase().replace(/\.(exe|cmd|bat|com|ps1)$/, '');
+    return base === 'claude' ? 'claude' : base === 'node' ? 'node' : 'other';
+  }
+  return null;
 }

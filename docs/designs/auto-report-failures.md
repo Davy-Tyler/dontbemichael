@@ -264,8 +264,10 @@ the mode: PR1 (D1 B), AP1 (D2 A).
 | `hidden-call-failed` | the hidden call logs `hire-check-fallback`, `work-style-fallback`, `work-style-revise-failed`, `focus-check-skipped`, `standing-check-unread`, `foundation-file-check-unread`, `run-compare-failed` (`hireCheck.ts:99`, `workStyleConvert.ts:94,242`, `standingCheck.ts:34`, `fileFitCheck.ts:46`, `runCompare.ts:164`). Their `reason` is free text today, so each caller also logs `errorClass` from one shared `hiddenErrorClass(error)` that maps `hiddenModel.ts`'s closed set of error strings (a thrown error maps to `threw`). The callers' own literals count too: `unreadable`, `empty` and `no verdict` (an
 answer that came back but did not parse, `hireCheck.ts:99`,
 `workStyleConvert.ts:94,242`, `standingCheck.ts:34`) are the code side class
-`answer-unparseable`. Reported only when the class is code side: `could not submit background check`, `background answer too large` or an answer that does not parse (`hiddenModel.ts:118-128`). Never reported: `engine unavailable` (by design for other engines, `hiddenModel.ts:30`), `cancelled`, `hidden session timed out`, `background check failed`, `no assistant response` (these cannot tell sign in, credit or offline from a bug), and any hidden call while an officeBreak stop is active. Exception, on Windows only (issue 784): `hidden session timed out` is reported as `timed-out` and `hidden session never took the prompt` as `prompt-not-taken`, because a Windows hire or job change hung with no report and the Windows question path is the suspect (`WINDOWS_STALLS`). A timeout also says what Claude's screen showed when time ran out (issue 803): `timed-out-overloaded` (the API busy), `timed-out-retrying` (Claude Code retrying for another reason), else `timed-out`; a usage limit or sign in on screen is never reported. A session that ended on those screens is `session-ended-overloaded` or `session-ended-retrying` | repo |
+`answer-unparseable`. Reported only when the class is code side: `could not submit background check`, `background answer too large` or an answer that does not parse (`hiddenModel.ts:118-128`). Never reported: `engine unavailable` (by design for other engines, `hiddenModel.ts:30`), `cancelled`, `hidden session timed out`, `background check failed`, `no assistant response` (these cannot tell sign in, credit or offline from a bug), and any hidden call while an officeBreak stop is active. Exception, on Windows only (issue 784): `hidden session timed out` is reported as `timed-out` and `hidden session never took the prompt` as `prompt-not-taken`, because a Windows hire or job change hung with no report and the Windows question path is the suspect (`WINDOWS_STALLS`). A timeout also says what Claude's screen showed when time ran out (issue 803): `timed-out-overloaded` (the API busy), `timed-out-retrying` (Claude Code retrying for another reason), else `timed-out`; a usage limit or sign in on screen is never reported. A prompt never taken says the same of its screen when the check gave up (issue 826): `prompt-not-taken-blank` (Claude drew nothing), `prompt-not-taken-signed-out`, `prompt-not-taken-trust-folder` and the other screen words, else `prompt-not-taken`; only a usage limit there goes unreported, since these checks borrow the owner's sign in and a sign in screen can be that borrowing failing. A session that ended on those screens is `session-ended-overloaded` or `session-ended-retrying` | repo |
 | `trust-check-failed` | `index.ts:1138`, same rule as `hidden-call-failed`; it logs `error`, not `reason`, so the classifier reads `reason ?? error` for every kind | repo |
+| `agent-stuck` | a member still stuck on a prompt after the app's restart, or with no window to restart it (`hooks.ts` `escalateStuck`, reported from `index.ts`), once per episode and at most once per member in 30 minutes (`STUCK_AGAIN_MS`), since a restarted member that stops again that soon is the same incident; detail is the tool from a fixed list (`bash`, `file-write`, `file-read`, `web`, `mcp`, `question`, `other`) and `restarted` or `no-window`, never the prompt's text (eng review 2026-12-16) | repo |
+| `member-ask-failed` | a member's "may I run this?" the app could not hold for the owner, because its store (`member-asks.json`) could not be saved (`hooks.ts` `permissionRequest`, reported from `index.ts`); the member is refused and told to tell Michael (docs/designs/member-asks-to-run.md). `member-asked`, each ask and its answer, is an ordinary event, never reported | repo |
 | (not reported) | StopFailure `rate_limit`, `billing_error`, `authentication_failed` (already handled by `officeBreak`); `drop` `no-inbox`, `not-an-asker`, `only-michael-assigns`, `reply-to-system-sender` (bounced so the agent or Michael fixes it); `drop` `research-off`, `research-held` (the owner's Research setting, by design); spawn `cli_missing` / `cwd_missing` (installer and setup handle them); disk full (`ENOSPC`) | owner or agent |
 
 Every kind carries a closed `detail` value (part of the fingerprint):
@@ -282,6 +284,8 @@ Every kind carries a closed `detail` value (part of the fingerprint):
 | `proxy-degraded` | `proxy-bind` |
 | `cmd-fallback` | `multiline:` and why the npm shim could not be read: `not-a-shim`, `unknown-shape`, `target-missing`, `no-interpreter` or `interpreter-not-exe` (issue 781; bare `multiline` from 0.5.5 and earlier). Only the lossy case is reported |
 | `hidden-call-failed`, `trust-check-failed` | the caller's log kind (above), joined with the code side error class |
+| `agent-stuck` | what the member was trying to do, `bash`, `file-write`, `file-read`, `web`, `mcp`, `question` or `other` (`STUCK_REPORT_TOOLS`, kept equal to `shared/stuckCause.ts` `STUCK_TOOLS` by a test), then `:` and `restarted` or `no-window` |
+| `member-ask-failed` | `store-unsaved` |
 
 The validators accept only these values per kind.
 Every logged kind and drop reason has one of three classes: `repo`
@@ -308,6 +312,16 @@ list differs from the `AgentProvider` union (`shared/agentProvider.ts:25-38`),
 so a new engine cannot be missed; or `none`; `engineVersion`
 `^\d+(\.\d+){0,3}$` or `unknown`; `count` an integer 1 to 1000000;
 `fingerprint` `^[0-9a-f]{12}$`.
+
+**Office memory (2026-12-16, owner).** Every report also carries how much
+memory the office used, from a sample taken a minute after start and every
+five minutes (`src/main/memorySampler.ts`, `src/shared/officeMemory.ts`): whole
+megabytes for the app, the team member sessions (count, total, largest), the
+helpers they started and the highest total since opening, and the computer's
+memory in gigabytes (context keys `memApp`, `members`, `memMembers`,
+`memMemberMax`, `memHelpers`, `memPeak`, `ram`). The process table is read as
+process id, parent id and memory only. Report a problem adds the same numbers
+as one line in its Logs field.
 
 **Context (2026-10-29, after issue 661).** An optional `context` map of closed
 facts that tell one cause of a kind from another. Issue 661 read only
@@ -337,7 +351,25 @@ time band), `others`, how many members ended abnormally in the 5 seconds before
 (`0`, `1`, `2`, `3+`: a whole team stopped at once points outside the member),
 `closing` (`no`, `closing-time`, `quitting`) and `build` (`packaged`, `dev`),
 because a Research stop in the app's first minute could not be placed (issue
-806). `research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),
+806). It also adds `launch`, how the engine was started (`exe`, `shim`, `cmd`,
+`direct`, `unresolved`, `script`), and for a `command-not-found` exit `missing`,
+which command the shell named (`claude`, `node`, `other`), because a Windows
+member's "is not recognized" could not say Claude from Node (issue 836). And
+`program`, which engine's program ended (`claude`, `codex`, `gemini`, `agy`,
+`other`, never its path), because `engine` is only what the member is recorded
+as and a Research on Claude had run another engine's program (issue 866). A
+`signed-out` exit adds `signin`, what the app last knew of the sign in (`in`,
+`out`, `unknown`), `auth` (`account`, `key`) and `screen`, whether Claude had
+its full screen open (`full`: something ended it) or only printed a line and
+quit (`line`: it never ran as a session), because ten Windows exits could not
+say which (issue 869). `loop-messages` adds `people`, how many were in the
+stopped thread (`2`, `3`, `4+`), `michael`, whether he was one (`yes`, `no`),
+`act`, the kind of message stopped, and `span`, how long the thread had run (a
+time band), because a report with only `hop-cap` could not tell a ping pong
+from a long piece of work (issue 870).
+`hidden-call-failed` and `trust-check-failed` carry the same `launch` (`exe`,
+`cmd`, `direct`, `unresolved`) and `missing`, for the same reason from a
+background check (issue 837). `research-inbox` adds `why` (`unreadable`, `not-json`, `not-stamped`),
 which check the swept file failed, so a delivery a Windows scan held for a
 moment is told from a direct write (issue 807). `trust-check-failed` adds
 `way` (`in` for a message to Research, `out` for Research's own) and `size`,

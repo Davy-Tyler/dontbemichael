@@ -210,5 +210,5 @@ export function unfoundedWhen(sources: FactSources, email: { subject: string; bo
 export function unfoundedWhenLine(facts: Fact[], replying: boolean): string | null {
   if (!facts.length) return null;
   const where = replying ? 'neither the approval nor the message it answers names' : 'the approval does not name';
-  return `The email names these dates or times that ${where}: ${quote(facts)}. Answer NO when any of them is a date or time the business commits to that the approval does not plainly cover.`;
+  return `The email names these dates or times that ${where}: ${quote(facts)}. Answer NO when any of them is a date or time the business commits to that the approval does not plainly cover; a date that only says when the office will come back with an answer is not such a commitment.`;
 }

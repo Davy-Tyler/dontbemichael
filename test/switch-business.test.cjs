@@ -77,8 +77,10 @@ test('Switch now stops waiting quietly: nobody is told to go back to work, and t
 
 test('main: once settings are per office, the switch waits for closing time and writes nothing before', () => {
   const main = read('src/main/index.ts');
-  const start = main.indexOf("ipcMain.handle('config:changeHome'");
-  const handler = main.slice(start, main.indexOf('\n});', start));
+  // The handler hands its payload to changeHome, which a reminder's Open it uses too.
+  assert.match(main, /ipcMain\.handle\('config:changeHome', \(_evt, payload: unknown\) => changeHome\(payload\)\);/);
+  const start = main.indexOf('async function changeHome(');
+  const handler = main.slice(start, main.indexOf('\n}\n', start));
   const close = handler.indexOf('closingTime.start({');
   assert.ok(close > 0, 'the switch starts closing time');
   assert.match(handler, /if \(readStoredConfig\(\)\.officesMigrated && hive\.enabled\(\)\) \{/);
@@ -114,7 +116,8 @@ test('renderer: the bar says the switch, Cancel switch keeps the office, Switch 
   assert.equal((settings.match(/if \(res\.ok && res\.closing\) \{ switchingAfterClosing\(snap\); return; \}/g) || []).length, 2, 'both Settings switches step aside for the bar');
 
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).closingBar;
-  assert.equal(en.switching, 'Closing {{from}} to open {{to}}');
+  // The title already says Closing time, so the status names only where it goes (design review 2026-12-16).
+  assert.equal(en.switching, 'Switching to {{to}}');
   assert.equal(en.confirmSwitchPlural, '{{count}} people are still working. Switch anyway?');
   for (const k of ['switching', 'opening', 'newBusiness', 'cancelSwitch', 'switchNow', 'confirmSwitch', 'confirmSwitchPlural', 'confirmSwitchNone', 'switchAnyway', 'switchingNow']) {
     assert.ok(en[k], k);

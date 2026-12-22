@@ -393,7 +393,7 @@ test('the office says the real cause to the owner, Michael and the team, and res
   // key, or a Claude account in place of a key) restarts (B1).
   const check = index.slice(index.indexOf('function sendOfficeCheck('), index.indexOf('function ownerRetryOffice('));
   assert.doesNotMatch(check, /respawn|restart|kill/i);
-  assert.match(index, /function claudeAuthChanged\(\): void \{\s*try \{ liveWebContents\(\)\?\.send\('office:restartClaude', runningClaudePtys\(\)\); \}[^\n]*\n\s*if \(stopNeedsOwner\(officeBreak\.view\(\)\)\) ownerRetryOffice\(\);/);
+  assert.match(index, /function claudeAuthChanged\(\): void \{\s*try \{ liveWebContents\(\)\?\.send\('office:restartClaude', runningClaudePtys\(\)\); \}[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*ownerRetryOffice\(\);\n\}/);
   assert.match(index, /const retry = !\(signal\.reason === 'signin' && readConfig\(\)\.claudeAuth === 'apiKey'\);/);
   // One sign in card while a sign in stop is on (eng R3).
   const needs = read('src/renderer/src/shell/useNeedsYou.ts');
@@ -469,4 +469,60 @@ test('a stop only the owner can fix shows alone on Needs you, with the rest behi
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
   assert.equal(en.askMe.restWait_other, '{{count}} more cards wait until this is fixed.');
   assert.equal(en.askMe.restShow_other, 'Show them');
+});
+
+// ── A plan that answers before its reset (issue 847) ───────────────────────────
+
+test('the owner can check a plan limit break now: a plan that answers ends it, one still at its limit waits again', () => {
+  // Value: protects=an owner who moved to a bigger plan is not held until the old reset; fails_when=ownerRetry refuses a limit break or a refused check ends it; why_new=issue 847 (no Check now on the limit card); seam=injected clock
+  const c = clock();
+  const b = new OfficeBreak(memoryStore().store, c.now);
+  b.noteRateLimits({ seven_day: { used_percentage: 100, resets_at: (T0 + 3 * 24 * 3600_000) / 1000 } });
+  assert.equal(b.limitReached('god'), 'started');
+  assert.equal(b.view().until, T0 + 3 * 24 * 3600_000, 'the weekly reset is days away');
+  c.t = T0 + 3600_000;
+  assert.equal(b.ownerRetry(), true, 'Check now works on the plan limit');
+  assert.equal(b.view().checking, true);
+  assert.equal(b.turnFinished('god').reason, 'limit', 'the plan answered: the break is over');
+  assert.equal(b.view(), null);
+  // Still at its limit: back to waiting, shown as "still".
+  assert.equal(b.limitReached('god'), 'started');
+  b.ownerRetry();
+  assert.equal(b.limitReached('god'), 'again');
+  assert.deepEqual([b.view().checking, b.view().again], [false, true]);
+  assert.equal(b.view().until, T0 + 3 * 24 * 3600_000, 'the reset time stays');
+});
+
+test('the break time names the day when it is not today', () => {
+  // Value: protects=a weekly reset days away never reads as later today; fails_when=the label drops the weekday or date; why_new=issue 847; seam=fixed local dates
+  const { breakTimeLabel } = loadTs('src/shared/officeBreak.ts');
+  const now = new Date(2026, 11, 18, 9, 0).getTime();
+  const today = breakTimeLabel(new Date(2026, 11, 18, 14, 0).getTime(), now, 'en-US');
+  assert.match(today, /^2:00\s?PM$/);
+  const sat = breakTimeLabel(new Date(2026, 11, 19, 14, 0).getTime(), now, 'en-US');
+  assert.match(sat, /^Sat,? 2:00\s?PM$/);
+  const far = breakTimeLabel(new Date(2026, 11, 24, 14, 0).getTime(), now, 'en-US');
+  assert.match(far, /Thu/);
+  assert.match(far, /Dec 24/, 'six days or more ahead names the date too');
+  assert.match(read('src/main/index.ts'), /function breakClock\(at: number\): string \{\s*return breakTimeLabel\(at, Date\.now\(\), \[\]\);/);
+  assert.match(read('src/renderer/src/components/OfficeBreakNotice.tsx'), /function clock\(at: number, lng: string\): string \{\s*return breakTimeLabel\(at, Date\.now\(\), lng\);/);
+});
+
+test('the plan limit card offers Check now, and a sign in during the break checks', () => {
+  // Value: protects=the owner's way out of a limit their new plan lifted; fails_when=the button, its words or the sign in recheck go; why_new=issue 847; seam=source pins (no DOM in tests)
+  const card = read('src/renderer/src/components/OfficeBreakNotice.tsx');
+  const limit = card.slice(card.indexOf('function LimitBreakCard('), card.indexOf('export function OfficeBreakChip('));
+  assert.match(limit, /\{b\.checking \? <><Spinner \/> \{t\('officeStop\.checking'\)\}<\/> : line\}/);
+  assert.match(limit, /\{!b\.checking && \([\s\S]*onClick=\{\(\) => \{ void window\.cth\.officeRetry\?\.\(\); \}\}>\{t\('officeBreak\.checkNow'\)\}/);
+  assert.match(limit, /t\(b\.again \? 'officeBreak\.bodyAgain' : 'officeBreak\.body'/);
+  const index = read('src/main/index.ts');
+  assert.match(index, /const path = id === ENGINE_SIGNIN_PTY && \(accountSignInFromKey \|\| limitWaiting\(\)\) \? claudePathFast\(\) : null;/);
+  assert.match(index, /\} else if \(s\?\.signedIn && limitWaiting\(\)\) \{\s*claudeAuthChanged\(\);\s*\}/);
+  assert.doesNotMatch(index, /should have reset/, 'a check may follow Check now, not only the reset');
+  const j = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+  assert.equal(j.officeBreak.checkNow, 'Check now');
+  assert.match(j.officeBreak.bodyAgain, /\{\{time\}\}/);
+  assert.equal(typeof j.officeBreak.bodyAgainUnknown, 'string');
+  assert.match(j.officeBreak.info, /Check now/);
+  assert.doesNotMatch(JSON.stringify(j.officeBreak), /[–—]| - /, 'no dashes');
 });

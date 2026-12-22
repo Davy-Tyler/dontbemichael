@@ -70,13 +70,20 @@ src/
                              at launch (migrateToOfficeSettings, config.before-offices.json kept for a downgrade),
                              adoptOpenOffice, and the business list, Add a business and Find it behind the top bar's
                              business menu and Settings, Your businesses (listBusinesses, addBusiness, relocateBusiness)
+    closedBusinessReminder.ts   the closed business reminder (docs/designs/idle-business-reminder.md): while a business
+                             is open it saves what waits in it (the Needs you number the window reports, follow up and
+                             catch up due times) to closed-waits.json in that business's place in the app's data folder
+                             (businessDataPath); at launch, every 15 minutes and on waking it reads that file for each
+                             closed business, marks the business menu rows and sends a notice every 4 hours unless
+                             Remind me again paused it; it never reads a closed business's folder or tells any agent
+                             about another business (the rules are in shared/closedBusiness.ts)
     engineSetup.ts           Get Michael ready: finds Claude without a shell, Claude's standalone install script,
                              sign in state (`claude auth status`), the Anthropic API key check
                              (docs/designs/get-michael-ready.md; status types in shared/engineSetup.ts)
     transcript.ts            reads ~/.claude/projects/ JSONL transcripts for real token/cost telemetry
     telemetry.ts             live OTel collector + usage/cost feed for observability
     usage.ts / pricing.ts    UsageProvider seam + per-model cost attribution
-    breaker.ts / control.ts  cost/runaway circuit breaker (steer/constrain/stop) + HITL gate / steer / stop
+    breaker.ts / control.ts  always on runaway guard (steer/constrain, no settings) + HITL gate / steer / stop
     memoryTidy.ts            the background tidy up of each agent's memory index: a cheap Haiku call turns the notes in
                              memory/inbox.md into itemised changes, applied by shared/memoryIndex.ts (HIVE.md section 7)
     ownerNotes.ts            the owner's own notes for members' memory (Ask me answers, email decisions, words to Michael
@@ -191,10 +198,12 @@ src/
                              and tables, escaped only for a file tab); macOcr.ts reads scans and photos with
                              macOS Vision, winOcr.ts with the OCR built into Windows (both through PowerShell or the
                              system's own engine, no bundled Tesseract)
-    claudeCliVersion.ts      installed Claude Code version, for the Opus 5.5 / Opus 5 model floor, the hook floor
+    claudeCliVersion.ts      installed Claude Code version, for the model floors (Opus 5.6, 5.5, 5), the hook floor
                              (shared/modelCliFloor.ts: an agent's settings carry only the hooks that version takes,
                              and none with a floor when the version can't be read) and the Claude Code update
                              notice (index.ts records each agent's started version)
+    modelTest.ts             one short hidden Claude call that says whether this account can use a model, before the
+                             new model card moves anyone (models:test); reads who answered from the transcript
     hireCheck.ts             the distinct job check (hidden Claude call, rules as fallback): the hire wizard's, and in
                              change mode Edit agent's, where handoffs between two members are not an overlap
     workStyleConvert.ts      turns a plain work style into an agent's instructions and back, and writes the
@@ -280,6 +289,9 @@ src/
                              books roles like Oscar default to Read only)
     officeOpen.ts            the Office open message each agent gets after closing time
     officeHome.ts            where an added business's office folder goes (~/HarnessAgents_<business name>)
+    closedBusiness.ts        the closed business reminder's rules: what waits in a closed business from its saved
+                             closed-waits.json, when one is due (closed 4 hours, again every 4 hours, not snoozed),
+                             the business button's number and the notice's words
     businessHours.ts / currencies.ts / languages.ts / socialSite.ts / photon.ts   the company profile's pickers:
                              hours by day, written as one line agents read; the currency and language lists; a social
                              link's site; address suggestions from Photon (OpenStreetMap), called from main
@@ -298,6 +310,8 @@ src/
     scheduleTimes.ts         a schedule's "when" lines (every N or at a time, per day) and the next due slot
     officeTime.ts            the office's own time in words, in every inbox nudge, owner work order and promise note
                              (message ids are UTC), filled in again as a queued message is typed
+    clockParts.ts            a clock time split into its digits and its day period (AM or PM) in the locale's own
+                             order, for the closing bar's Tomorrow line
     hireTemplates.ts         the jobs the hire wizard offers, a hire's own folder, the instant distinct job rules
     workStyleText.ts         work style as plain words and as instructions: the prompts and plain fallbacks
     handoffRule.ts           only Michael assigns: the router sends a teammate's request to another teammate to him
@@ -360,6 +374,10 @@ src/
                              and the Work style helpers use it
     silentEngine.ts          the rules for a team member whose engine stops reporting to the app, and the card's
                              shape (branding/DESIGN.md 7.6b; the watch is main/silentWatch.ts)
+    stuckCause.ts            what a team member stuck on a prompt was trying to do, in plain words from a fixed list,
+                             for Michael's stuck card and the `agent-stuck` failure report; when the owner picks Try
+                             again, Michael writes to the `restart` route and main/hooks.ts (restartRequested) restarts
+                             the member (docs/designs/owner-talks-via-michael.md)
     claudePlan.ts            the owner's Claude plan and its monthly price, for Pulse's costs on a plan
     costFold.ts              the cost running total rule the lifetime ledger and Pulse share
     runCompare.ts            comparing a run that went wrong with one that went well: the pick, the transcript slices,
@@ -434,9 +452,14 @@ src/
     OwnerViaMichaelBar,      replaces a team member's message box outside 1:1 (Message Michael / Talk 1:1)
     OfficeFolderMissing,     launch screen shown only when the office folder is missing
     YourBusinesses,          Settings, General, Your businesses: the same rows as the top bar's business menu
-                             (shell/BusinessMenu.tsx, shell/businessMenuRows.ts), with Open, Find it and Remove
+                             (shell/BusinessMenu.tsx, shell/businessMenuRows.ts), with Open, Find it and Remove, and
+                             Remind me again on a closed business
     BackupRestore,           Settings, General, Backup: back up with a backup password, or restore (also on the first
                              setup screen of a new computer)
+    NewModelCard,            Michael's "A newer model is here" on Needs you: who could move (shared/newModels.ts reads the
+                             list's `replaces` and `minCli`), Upgrade and Not now (shell/newModels.ts, config
+                             newModelsNotNow), the change itself (store/memberModel.ts: model and start command, shared
+                             with Pulse) and the restart when free (hooks/modelMoves.ts, run by useHive's tick)
     CliUpdateNotice,         "team upgrade ready" title-bar chip and corner note; its click runs closing time
                              with relaunch, "later" waits for a newer version (localStorage cth.cliUpdateLaterFor)
     TasksKanban,             dependency-aware kanban board (the Tasks view); the owner closes a card as Done,

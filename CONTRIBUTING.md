@@ -17,9 +17,9 @@ much cheaper than finding out in review.
 - **Keep the change scoped to one clear improvement, fix, or refactor.** A fix
   plus a rename plus a refactor is three pull requests, and all three merge
   faster than the one.
-- **Releases ship for Mac and Windows 11, and the code runs on macOS,
-  Windows and Linux.** Every change has to keep working on all three unless it sits
-  behind an explicit runtime platform check, so Linux can ship later. Most
+- **Releases ship for Mac, Windows 11 and Linux, and the code runs on all
+  three.** Every change has to keep working on all three unless it sits
+  behind an explicit runtime platform check. Most
   of our cross-platform bugs are paths: use `path.join` and the Node path
   helpers, never a hand-built `"a/b"` string.
 - **Paths with spaces are real.** Several shipped bugs came from a hive folder
@@ -57,8 +57,9 @@ much cheaper than finding out in review.
 
 - **macOS, Windows, or Linux** to build and run from source. Releases on the
   [releases page](https://github.com/agentvivekkumar/dontbemichael/releases/latest)
-  are for Mac and Windows 11 (x64). Mac releases are signed and notarized;
-  Windows releases are not signed yet.
+  are for Mac, Windows 11 (x64) and Linux (x86_64: a `.deb` for Ubuntu and
+  Debian, an AppImage for other distributions). Mac releases are signed and
+  notarized; Windows releases are signed.
   Cross-platform smoke-testing and fixes are very welcome (see
   [Good first areas](#good-first-areas)).
 - **Node.js 20+** and npm. CI runs on Node 20; the mail libraries (`imapflow`,
@@ -94,8 +95,8 @@ AppArmor profile. For development only, start it with
 stock Ubuntu 24.04 (#35); the `.deb` does, because its install script loads an
 AppArmor profile for the app. CI builds one on every run (the "Tests and .deb
 (Linux)" job keeps it as a download for this repository's own branches, never
-for a pull request from a fork), and `npm run dist:linux` builds one on an
-Ubuntu machine. Build Linux packages on Linux: the native modules are compiled
+for a pull request from a fork), every release publishes it with the AppImage,
+and `npm run dist:linux` builds both on an Ubuntu machine. Build Linux packages on Linux: the native modules are compiled
 for the machine that builds them.
 
 Google sign in (Settings, Connections, Google) needs a Google key that release
@@ -190,7 +191,7 @@ Issues labelled [good first issue](https://github.com/agentvivekkumar/dontbemich
   `src/renderer/src/store/mockEvents.ts` runs only in demo mode or when no agent
   is live. More events could show on the floor.
 - The add-agent flow and config drawer.
-- Cross-platform smoke-testing. Windows ships with every release and Linux doesn't ship yet, and
+- Cross-platform smoke-testing. Windows and Linux ship with every release, and
   real-world coverage (WSL2, various distros, uncommon shells) is thin.
 
 ## Commit & PR conventions

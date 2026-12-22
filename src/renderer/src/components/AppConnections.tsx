@@ -10,6 +10,7 @@ import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import type { IntegrationRecordView } from '@/integrations/registryClient';
 import type { PlaceGroup } from '@shared/settingsPlaces';
 import { SHOW_GOOGLE, SHOW_MAILBOXES, SHOW_WHATSAPP } from '@shared/buildFeatures';
+import { mailboxNeedsAttention } from '@shared/mailboxes';
 import { groupName, hint, panelStyle } from './fieldText';
 import { APP_NAME } from '@shared/appName';
 
@@ -39,7 +40,7 @@ export function AppConnections({ focus }: { focus?: { group: PlaceGroup; add?: b
   const google = SHOW_GOOGLE ? config.google ?? [] : [];
   const wa = SHOW_MAILBOXES && SHOW_WHATSAPP ? config.whatsapp : undefined;
   const lines = [
-    { on: mail.length > 0, needs: mail.some((m) => m.status === 'needs-attention') },
+    { on: mail.length > 0, needs: mail.some((m) => mailboxNeedsAttention(config, m).needs) },
     { on: googleOn && google.some((a) => a.status === 'connected'), needs: googleOn && google.some((a) => a.status === 'needs-attention') },
     { on: github.some(integrationUsable), needs: github.some(integrationNeedsYou) },
     { on: !!wa && wa.status !== 'needs-attention', needs: wa?.status === 'needs-attention' },

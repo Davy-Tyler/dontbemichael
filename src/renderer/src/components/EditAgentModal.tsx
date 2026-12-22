@@ -90,6 +90,14 @@ export function EditAgentModal({ agent, onClose, engineOpen: openEngine = false,
   const researchLocked = isResearch && isClaudeProvider(inferAgentProvider(agent.command, agent.provider))
     && AGENT_PROVIDER_PRESETS.filter((p) => BUILD_ENGINES.includes(p.id) && isClaudeProvider(p.id)).length <= 1;
   const [model, setModel] = useState<string | undefined>(agent.model);
+  // Antigravity is offered only where its shell sandbox runs (D4): elsewhere
+  // its row stays in the list, greyed, with the reason behind the info icon.
+  const [agyBlocked, setAgyBlocked] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.cth.agySandbox?.().then((r) => { if (live) setAgyBlocked(r.ok ? null : r.reason ?? ''); }).catch(() => { /* unknown: the start says why */ });
+    return () => { live = false; };
+  }, []);
   // Folded by default: the engine rarely changes after hiring.
   const [engineOpen, setEngineOpen] = useState(openEngine);
   // The stored role is one string ("Finance: Keeps track of..."): the title is
@@ -433,7 +441,7 @@ export function EditAgentModal({ agent, onClose, engineOpen: openEngine = false,
       <Fields id="engine">
         {/* Research's walls are Claude Code's, so its engine is locked
             (ship review D6.2). */}
-        <Row label={t('editAgent.provider')} info={isResearch ? t('editAgent.researchEngine', { name: researchName }) : undefined}>
+        <Row label={t('editAgent.provider')} info={isResearch ? t('editAgent.researchEngine', { name: researchName }) : agyBlocked !== null && BUILD_ENGINES.includes('antigravity') ? (agyBlocked || t('editAgent.agyNoSandbox')) : provider === 'antigravity' ? t('editAgent.agyNote') : undefined}>
           {/* A list, not a grid of buttons. Only the engines this build
               offers (BUILD_ENGINES, like setup), plus the agent's own if it
               runs on another, so a list never hides what it is on. */}
@@ -451,7 +459,7 @@ export function EditAgentModal({ agent, onClose, engineOpen: openEngine = false,
           >
             {AGENT_PROVIDER_PRESETS
               .filter((p) => (BUILD_ENGINES.includes(p.id) && (!isResearch || isClaudeProvider(p.id))) || p.id === provider)
-              .map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              .map((p) => <option key={p.id} value={p.id} disabled={p.id === 'antigravity' && agyBlocked !== null && p.id !== provider}>{p.label}</option>)}
           </select>
           )}
         </Row>

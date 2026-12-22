@@ -59,7 +59,7 @@ test('a quick judgment skips extended thinking and takes its answer the moment i
   // Value: protects=the hire overlap check answers in seconds, not 20 to 60 (owner 2026-10-03: "very slow and frustrating"); fails_when=the checks stop passing thinking: false, the env stops setting MAX_THINKING_TOKENS=0, or a no tools call waits for a quiet screen again; why_new=measured 41.4s before, 9.4s after, same verdict; seam=source pin
   const src = read('src/main/hiddenClaude.ts');
   assert.match(src, /\.\.\.\(opts\.thinking === false \? \{ MAX_THINKING_TOKENS: '0' \} : \{\}\),/);
-  assert.match(src, /if \(opts\.noTools\) \{\s*answerPoll = setInterval\(\(\) => \{\s*const text = ownAnswer\(\);\s*if \(text\) finish\(\{ ok: true, text \}\);\s*\}, ANSWER_POLL_MS\);/);
+  assert.match(src, /if \(opts\.noTools\) \{\s*answerPoll = setInterval\(\(\) => \{\s*const text = ownAnswer\(\);\s*if \(text && \(opts\.answerReady\?\.\(text\) \?\? true\)\) finish\(\{ ok: true, text \}\);\s*\}, ANSWER_POLL_MS\);/);
   assert.match(src, /if \(answerPoll\) \{ clearInterval\(answerPoll\); answerPoll = null; \}/, 'the poll stops with the call');
   assert.match(read('src/main/hireCheck.ts'), /noTools: true,\s*\/\/[^\n]*\n\s*thinking: false,/);
   const convert = read('src/main/workStyleConvert.ts');

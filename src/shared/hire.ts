@@ -2,7 +2,7 @@
  * Shareable "hires" — portable agent role templates (manifest spec v1).
  *
  * A hire manifest is a small JSON document that describes a role-configured
- * agent (name, provider, model, flags, goal, budget) so it can be shared as a
+ * agent (name, provider, model, flags, goal) so it can be shared as a
  * file or hosted in a community gallery and imported with one click via the
  * `dontbemichael://hire?src=<https-url>` deep link or an in-app file picker.
  *
@@ -23,7 +23,6 @@
 
 import { mcpCatalogEntry } from './mcpCatalog';
 import { APP_URL_SCHEME } from './appName';
-import { MAX_AGENT_TOKEN_CAP } from './tokenCaps';
 
 export const HIRE_SPEC_V1 = 'munder-difflin/hire@1';
 
@@ -38,7 +37,7 @@ export const BUNDLED_SKILL_IDS: ReadonlySet<string> = new Set([
 
 /** Providers a manifest may request. An arbitrary command is deliberately NOT
  *  allowed: it would let a manifest choose an arbitrary local binary. */
-export type HireProvider = 'claude' | 'codex';
+export type HireProvider = 'claude' | 'codex' | 'antigravity';
 
 export interface HireManifest {
   /** Spec tag; exactly `munder-difflin/hire@1` for this version. */
@@ -65,8 +64,6 @@ export interface HireManifest {
   capabilities?: string[];
   /** Spawn in an isolated git worktree. */
   isolate?: boolean;
-  /** Per-agent total-token ceiling, applied to agentTokenCaps after spawn. */
-  tokenCap?: number;
   /** Attribution shown in the import preview. */
   author?: string;
   /** Manifest home (gallery page). https only. */
@@ -89,7 +86,8 @@ export interface HireValidation {
   consentRequired?: string[];
 }
 
-const PROVIDERS: readonly string[] = ['claude', 'codex'];
+// Antigravity came back as an engine for issue #782; the agy alias is not a provider name.
+const PROVIDERS: readonly string[] = ['claude', 'codex', 'antigravity'];
 const MAX_BYTES = 64 * 1024;
 
 /** A flag ("-x", "--flag", "--flag=value") or a bare value token that may follow
@@ -271,11 +269,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
     else errors.push('"isolate" must be a boolean');
   }
 
-  let tokenCap: number | undefined;
-  if (o.tokenCap !== undefined) {
-    if (typeof o.tokenCap === 'number' && Number.isInteger(o.tokenCap) && o.tokenCap > 0 && o.tokenCap <= MAX_AGENT_TOKEN_CAP) tokenCap = o.tokenCap;
-    else errors.push('"tokenCap" must be a positive integer (max 1e10)');
-  }
+  // "tokenCap" in an older hire is ignored: token budgets are gone (2026-12-21).
 
   // skills — allowlist: references into BUNDLED_SKILL_IDS only; max 8
   let skills: string[] | undefined;
@@ -327,7 +321,7 @@ export function validateHireManifest(raw: unknown): HireValidation {
     ok: true,
     errors: [],
     consentRequired: consentRequired.length > 0 ? consentRequired : undefined,
-    manifest: { spec: HIRE_SPEC_V1, name, description, goal, character, accent, provider, model, commandFlags, capabilities, isolate, tokenCap, author, homepage, skills, mcpServers }
+    manifest: { spec: HIRE_SPEC_V1, name, description, goal, character, accent, provider, model, commandFlags, capabilities, isolate, author, homepage, skills, mcpServers }
   };
 }
 

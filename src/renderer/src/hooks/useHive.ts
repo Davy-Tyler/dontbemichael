@@ -31,7 +31,8 @@ import { pasteSafe } from '../../../shared/pasteSafe';
 import { ACTION_AT_PROMPT, ACTION_CLOCKING_IN } from '@/store/store';
 import { engineStarted } from '@/shell/clockingIn';
 import { teamWillStart } from '@/shell/firstDay';
-import { ENGINE_READY_EVENT } from '@/shell/useNeedsYou';
+import { ENGINE_READY_EVENT, refreshNewModels } from '@/shell/useNeedsYou';
+import { MOVE_GAP_MS, MOVE_RETRY_MS, modelMoveTick } from './modelMoves';
 import { seedStarterJobs } from '@/shell/seedStarterJobs';
 import { PromptSubmits, confirmSubmit } from '../../../shared/submitConfirm';
 import { isTerminalPrompt } from '../../../shared/hookEvents';
@@ -520,7 +521,7 @@ async function respawnResumed(a: Agent, ptyId: string): Promise<{ ok: boolean; e
   // Prefer the agent's exact recorded command (same model/flags); fall back to
   // a rebuilt one only if it predates the persisted `command` field.
   const recorded = (a.command ?? '').trim();
-  const command = spawnCommandNeedsRebuild(recorded, provider, cfg.autoMode)
+  const command = spawnCommandNeedsRebuild(recorded, provider)
     ? buildSpawnCommand(cfg, model, provider)
     : recorded;
   const [exe, ...args] = tokenizeCommand(command);
@@ -534,7 +535,7 @@ async function respawnResumed(a: Agent, ptyId: string): Promise<{ ok: boolean; e
   const entry = acquireTerminal(ptyId);
   let cols = 100, rows = 30;
   try { entry.fit.fit(); cols = entry.term.cols; rows = entry.term.rows; } catch { /* host not sized yet */ }
-  return window.cth.spawnPty({
+  const res = await window.cth.spawnPty({
     id: ptyId,
     cwd,
     command: exe,
@@ -549,6 +550,11 @@ async function respawnResumed(a: Agent, ptyId: string): Promise<{ ok: boolean; e
     resume: true,
     hive
   });
+  // Whatever it restarted for, it now runs the saved model: a waiting move is
+  // done. Not when the move was asked for after this restart read its command.
+  const st = useStore.getState();
+  if (res.ok && st.modelMoves[a.id]?.to === a.model) st.setModelMove(a.id, undefined);
+  return res;
 }
 
 export function useHive(config: HarnessConfig | null): void {
@@ -605,8 +611,8 @@ export function useHive(config: HarnessConfig | null): void {
     const last = ptyLastOutput.current[ptyId];
     return typeof last === 'number' && last > 0 ? now - last : null;
   };
-  // #5C/#7C.4 — latest circuit-breaker level per agent. When 'constrained'/
-  // 'stopped' the avatar is pinned to 'looping' and hook events must NOT flip it
+  // #5C/#7C.4 — latest circuit-breaker level per agent. When 'constrained'
+  // the avatar is pinned to 'looping' and hook events must NOT flip it
   // back to 'working' (the flicker the spec calls out); only a genuine Stop clears it.
   const breakerLevel = useRef<Record<string, string>>({});
   // Whether each agent was idle when its compaction began. Claude compacts an
@@ -784,10 +790,10 @@ export function useHive(config: HarnessConfig | null): void {
       // A member is in once their engine has started, not after their first
       // work: one with nothing to do would read as still coming (owner, 2026-10-30).
       if (engineStarted(e.event, e.source) && self.action === ACTION_CLOCKING_IN) updateAgent(e.agentId, { action: '' });
-      // Breaker precedence (#5C): a constrained/stopped agent stays 'looping'
+      // Breaker precedence (#5C): a constrained agent stays 'looping'
       // regardless of in-flight tool/prompt/compact events.
       const blevel = breakerLevel.current[e.agentId];
-      const breakerArmed = blevel === 'constrained' || blevel === 'stopped';
+      const breakerArmed = blevel === 'constrained';
       // Hook events are the authoritative status source for real agents (the
       // pty-stream parser only refines the on-floor action/station).
       if (e.event === 'PreCompact') {
@@ -869,7 +875,7 @@ export function useHive(config: HarnessConfig | null): void {
       breakerLevel.current[s.agentId] = s.level;
       const { updateAgent, agents } = useStore.getState();
       if (!agents.some((a) => a.id === s.agentId)) return;
-      if (s.level === 'constrained' || s.level === 'stopped') {
+      if (s.level === 'constrained') {
         updateAgent(s.agentId, { status: 'looping', action: s.reason || 'breaker armed', carrying: undefined });
       }
       // 'healthy'/'steering' clear the pin; the next hook event refreshes status.
@@ -983,9 +989,9 @@ export function useHive(config: HarnessConfig | null): void {
       const { agents, updateAgent } = useStore.getState();
       for (const a of agents) {
         if (!a.ptyId || a.status !== 'working') continue;
-        // Never fight the breaker pin (a constrained/stopped agent stays 'looping').
+        // Never fight the breaker pin (a constrained agent stays 'looping').
         const bl = breakerLevel.current[a.id];
-        if (bl === 'constrained' || bl === 'stopped') continue;
+        if (bl === 'constrained') continue;
         const last = lastOut[a.ptyId];
         if (typeof last === 'number' && last > 0 && now - last > QUIESCE_IDLE_MS) {
           updateAgent(a.id, { status: 'idle', action: 'idle', carrying: undefined });
@@ -1353,6 +1359,49 @@ export function useHive(config: HarnessConfig | null): void {
     const BUSY = new Set(['thinking', 'working', 'compacting', 'looping']);
     const WHY = { email: 'turn on email', whatsapp: 'turn on WhatsApp', google: 'turn on Google', connectors: 'apply its connectors', integrations: 'apply its integrations', engine: 'switch to the selected engine', stuck: 'clear a stuck prompt', silent: 'report to the app again' } as const;
     const inFlight = new Set<string>();
+    let freeBefore: ReadonlySet<string> = new Set();
+    let nextMoveAt = 0;
+    const JUST_TYPED_MS = 10_000;
+    // Members moved to a newer model restart after the queue above has had its
+    // turn, one at a time and never while busy (modelMoves.ts).
+    const move = (): void => {
+      const st = useStore.getState();
+      if (Object.keys(st.modelMoves).length === 0) return;
+      const now = Date.now();
+      const { drop, go, free } = modelMoveTick({
+        moves: st.modelMoves,
+        members: st.agents,
+        otherRestart: (id) => !!st.pendingRestart[id],
+        untouched: (m) => isTerminalAutomationSafe(m.ptyId!, now) && !hasTerminalDraft(m.ptyId!) && now - (lastFlush.current[m.id] ?? 0) >= JUST_TYPED_MS,
+        hold: inFlight.size > 0 || now < nextMoveAt || st.officeClosing || st.opening.kind === 'opening',
+        freeBefore,
+        now
+      });
+      freeBefore = free;
+      for (const id of drop) st.setModelMove(id, undefined);
+      const a = go ? st.agents.find((x) => x.id === go) : undefined;
+      if (!a?.ptyId) return;
+      const ptyId = a.ptyId;
+      const entry = st.modelMoves[a.id];
+      inFlight.add(a.id);
+      void (async () => {
+        // Stopped, not idle: it starts on the new model whenever it next starts.
+        if (!entry.failed && !(await window.cth.listPtys()).some((p) => p.id === ptyId)) {
+          useStore.getState().setModelMove(a.id, undefined);
+          return;
+        }
+        const res = await respawnResumed(a, ptyId);
+        if (!res.ok) throw new Error(res.error ?? 'the restart failed');
+        useStore.getState().updateAgent(a.id, { status: 'idle', action: `restarted to use ${entry.label}` });
+      })().catch((e) => {
+        console.error('[new models] restart failed for', a.id, e);
+        useStore.getState().setModelMove(a.id, { ...entry, failed: true, retryAt: Date.now() + MOVE_RETRY_MS });
+      }).finally(() => {
+        inFlight.delete(a.id);
+        nextMoveAt = Date.now() + MOVE_GAP_MS;
+        refreshNewModels();
+      });
+    };
     const tick = (): void => {
       const { pendingRestart, agents, setPendingRestart, updateAgent } = useStore.getState();
       for (const [agentId, entry] of Object.entries(pendingRestart)) {
@@ -1375,6 +1424,7 @@ export function useHive(config: HarnessConfig | null): void {
         }).catch((e) => console.error('[restart] restart threw for', agentId, e))
           .finally(() => inFlight.delete(agentId));
       }
+      move();
     };
     const iv = setInterval(tick, POLL_MS);
     return () => clearInterval(iv);

@@ -30,8 +30,8 @@ test('a stale answer in the list never lands on a question asked again since', (
 });
 
 test('the slot goes from the answer box to main, and main refuses a patch without one', () => {
-  assert.match(read('src/renderer/src/components/AskMeTab.tsx'), /await window\.cth\.hivePatchTask\(task\.id, \{ humanQA: updated\.humanQA \}, index\)/);
-  assert.match(read('src/preload/index.ts'), /ipcRenderer\.invoke\('hive:patchTask', id, patch, index\)/);
+  assert.match(read('src/renderer/src/components/AskMeTab.tsx'), /await window\.cth\.hivePatchTask\(task\.id, \{ humanQA: updated\.humanQA \}, index, task\.nth \?\? 0\)/);
+  assert.match(read('src/preload/index.ts'), /ipcRenderer\.invoke\('hive:patchTask', id, patch, index, nth\)/);
   const main = read('src/main/index.ts');
   const h = main.slice(main.indexOf("ipcMain.handle('hive:patchTask'"), main.indexOf("ipcMain.handle('hive:moveTask'"));
   assert.match(h, /if \(typeof index !== 'number' \|\| !Number\.isInteger\(index\) \|\| index < 0\) return \{ ok: false, landed: false,/);

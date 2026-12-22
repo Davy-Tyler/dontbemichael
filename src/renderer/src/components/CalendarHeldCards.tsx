@@ -1,6 +1,6 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { HeldCalendarChange } from '@shared/google';
+import { asksNewTime, type HeldCalendarChange } from '@shared/google';
 import { useStore } from '@/store/store';
 import { AgentAvatar } from './AgentAvatar';
 import type { MemberLook } from './askMeFilter';
@@ -66,7 +66,7 @@ function HeldCard({ h, refresh, look: lk, hide, fold: f }: { h: HeldCalendarChan
   const title = t(h.kind === 'cancel' ? 'calendarHeld.cancelTitle' : h.kind === 'invite' ? 'calendarHeld.inviteTitle' : 'calendarHeld.cardTitle', { name });
   const w = h.what;
 
-  const decide = async (decision: 'approve' | 'decline'): Promise<void> => {
+  const decide = async (decision: 'approve' | 'decline' | 'retime'): Promise<void> => {
     setBusy(true);
     setFailed(null);
     try {
@@ -136,6 +136,7 @@ function HeldCard({ h, refresh, look: lk, hide, fold: f }: { h: HeldCalendarChan
             </button>
           )}
           <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => void decide('decline')}>{t('calendarHeld.decline')}</PixelButton>
+          {asksNewTime(h) && <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => void decide('retime')}>{t('calendarHeld.retime')}</PixelButton>}
           <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => void decide('approve')}>{t('calendarHeld.approve')}</PixelButton>
         </div>
       </FoldBody>

@@ -98,6 +98,9 @@ export const APP_DATA_ENTRIES = [
   'mail-proposals.json',
   // GitHub writes held for the owner (github-connector-modes.md).
   'github-held.json',
+  // A member's held asks and the owner's Always allow rules (member-asks-to-run.md).
+  'member-asks.json',
+  'mail-holds.json',
   // Calendar changes held for the owner (calendarHeld.ts).
   'calendar-held.json',
   // Attachments the owner opened from an email tab (source-attachments.md).
@@ -108,6 +111,12 @@ export const APP_DATA_ENTRIES = [
   'slack-reply.json',  'slack-done-notified.json',
   'slack-files',
   'pastes',
+  // What waits in a business, saved for the closed business reminder
+  // (idle-business-reminder.md), in its office's place.
+  'closed-waits.json',
+  // When this office last told the developer it is running
+  // (which-businesses-run-the-office.md); a reset sends it again.
+  'office-count.json',
   // A business's own Claude login (separate-businesses.md, E6). Only ever in
   // its office's place (offices/<id>/claude), which a reset erases whole.
   'claude',

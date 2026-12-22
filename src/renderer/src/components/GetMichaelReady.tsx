@@ -132,7 +132,7 @@ export function GetMichaelReady({ provider, onReadyChange, fix, manage }: {
       // finish either: main moves the team only once it is signed in.
       if (e.id === ENGINE_SIGNIN_PTY) {
         setBrowser(false);
-        const stuck = s.signedIn === false || (switching && s.method === 'apiKey');
+        const stuck = s.signedIn === false || !!s.signInAgain || (switching && s.method === 'apiKey');
         setSignInStuck(stuck);
         if (!stuck) { setSignedInAgain(true); setSwitching(false); }
       }

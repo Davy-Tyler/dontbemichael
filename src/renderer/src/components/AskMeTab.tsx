@@ -19,8 +19,10 @@ import { ResearchKeptCards } from './ResearchKeptCards';
 import { WorkStyleUpdateCards } from './WorkStyleUpdateCards';
 import { MailProposalCards } from './MailProposalCards';
 import { GitHubHeldCards } from './GitHubHeldCards';
+import { MemberAskCards } from './MemberAskCards';
 import { CalendarHeldCards } from './CalendarHeldCards';
 import { EngineSetupCard } from './EngineSetupCard';
+import { NEEDS_YOU_COLUMN_ID, TodayCard, TodayPressStatus } from './TodayCard';
 import { OfficeBreakCard, useOfficeBreak } from './OfficeBreakNotice';
 import { SilentEngineCards } from './SilentEngine';
 import { silentCards } from '@shared/silentEngine';
@@ -38,6 +40,8 @@ import { updateCardShown } from '@shared/updateState';
 import { UpdateCard } from './UpdateCard';
 import { CliUpdateCard } from './CliUpdateNotice';
 import { cliUpdateToastVisible } from '@shared/cliUpdate';
+import { NewModelCard } from './NewModelCard';
+import { newModelsShown } from '@shared/newModels';
 import { CaseStudyCard } from './pulse/CaseStudyCard';
 import { decisionId } from '@shared/workStyleUpdates';
 import type { OfficeDepartment } from '@shared/officeRoles';
@@ -45,7 +49,10 @@ import { foundationDepartment, hiddenKeys, departmentsOnBoard, memberDepartment,
 import { AskMeDepartmentRow } from './AskMeDepartmentRow';
 import { attachmentsFromPaste, type PastedFile } from './pasteAttachments';
 import { withAttachments } from '@shared/ownerRequests';
-import type { FoldControl } from './AskCardFold';
+import { CardWideButton, WideMeta, foldActionsStyle, foldCardStyle, type FoldControl, type FoldWide } from './AskCardFold';
+import { WideButton } from '@/shell/PanelChrome';
+import { WideGone, WideSlot } from '@/shell/wideCard';
+import { cardCentered, longCard } from '@/shell/wideCenter';
 
 /**
  * ASK ME — first-class human feedback through the task system.
@@ -96,7 +103,7 @@ export function AskMeTab() {
   const agents = useStore((s) => s.agents);
   const restorable = useStore((s) => s.restorableAgents);
   // One shared read with the pill, the strip and the chips (D3, eng R4).
-  const { tasks, requests: scheduleRequests, researchKept, offers, proposals, githubHeld, calendarHeld, engineSetup, stop, researchNotice, knowledgeNotice, setupNotice, degraded, silent, foundations, ontology, update, updateLater, cliUpdate, cliUpdateLater, caseStudyWaiting, count: needsCount, reports: noticeCount } = useNeedsYou();
+  const { tasks, requests: scheduleRequests, researchKept, offers, proposals, githubHeld, memberAsks, calendarHeld, engineSetup, stop, researchNotice, knowledgeNotice, setupNotice, degraded, silent, foundations, ontology, update, updateLater, cliUpdate, cliUpdateLater, newModels, caseStudyWaiting, count: needsCount, reports: noticeCount } = useNeedsYou();
   // Michael's team upgrade card (docs/designs/team-upgrade-card.md) keeps All clear away too.
   const cliShown = cliUpdateToastVisible(cliUpdate, cliUpdateLater);
   // Michael's card for a new version (UpdateCard) keeps All clear away too.
@@ -177,6 +184,19 @@ export function AskMeTab() {
   useEffect(() => {
     if (!focusReq || focusReq.seq <= handledFocusSeq) return;
     handledFocusSeq = focusReq.seq;
+    // The next event chip: show the Today card (behind a blocker too) and go to it.
+    if (focusReq.focus === 'today') {
+      // Unfold only past a blocker that is up: an unfold left set would let a
+      // blocker that comes later show beside the other cards, not alone.
+      if (blockers > 0) setShowRest(true);
+      let f1 = requestAnimationFrame(() => {
+        f1 = requestAnimationFrame(() => {
+          const el = rootRef.current?.querySelector<HTMLElement>('[data-today-card]');
+          if (el) { el.scrollIntoView({ block: 'nearest' }); el.focus({ preventScroll: true }); }
+        });
+      });
+      return () => cancelAnimationFrame(f1);
+    }
     if (focusReq.taskId) {
       const first = rowsRef.current.find((r) => r.task.id === focusReq.taskId);
       if (first) {
@@ -211,7 +231,7 @@ export function AskMeTab() {
   // Reports (michael-replies.md, 14A) follow the questions: something to read,
   // never something blocking.
   const rowsOf = (pick: typeof openAskIndexes): AskRow[] => tasks
-    .flatMap((t) => pick(t.humanQA).map((index) => ({ key: `${t.id}#${index}`, task: t, index, ask: t.humanQA![index] })))
+    .flatMap((t) => pick(t.humanQA).map((index) => ({ key: `${t.key ?? t.id}#${index}`, task: t, index, ask: t.humanQA![index] })))
     .sort((a, b) => compareByNewestAsk(a.ask, b.ask));
   // Company foundations cards come after the decisions (design D10); one the
   // owner put off with Not now stays out for its week.
@@ -259,6 +279,7 @@ export function AskMeTab() {
     ...offers.map((o) => ({ key: `offer:${decisionId(o.key, o.agentId)}`, dept: deptOf(o.agentId) })),
     ...proposals.map((p) => ({ key: `mail:${p.id}`, dept: deptOf(p.agentId) })),
     ...githubHeld.map((h) => ({ key: `github:${h.id}`, dept: deptOf(h.agentId) })),
+    ...memberAsks.map((a) => ({ key: `ask:${a.id}`, dept: deptOf(a.agentId) })),
     ...calendarHeld.map((h) => ({ key: `calendar:${h.id}`, dept: deptOf(h.agentId) })),
     ...waiting.map((r) => ({ key: r.key, dept: rowDept(r), keep: isReport(r.ask) }))
   ];
@@ -267,10 +288,42 @@ export function AskMeTab() {
   const cardsSig = cards.map((c) => `${c.key}=${c.dept ?? ''}`).join('|');
   const [filter, setFilter] = useState<FilterState | null>(null);
   const picked = filter?.picked ?? null;
+  // A card open wide (needs-you-card-wide.md): the department filter never hides it.
+  const wideKey = useStore((s) => s.wideCard?.key ?? null);
+  const wideOnKey = useStore((s) => (cardCentered(s) ? s.wideCard?.key ?? null : null));
   const hidden = hiddenKeys(cards, picked);
+  if (wideKey) hidden.delete(wideKey);
   const hiddenRef = useRef(hidden);
   hiddenRef.current = hidden;
   const hiddenOf = (prefix: string): Set<string> => new Set([...hidden].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length)));
+  // A Report card open wide that left the board (2A): kept from its last copy
+  // while the owner's reply is in it, with a line saying why; closed, with the
+  // line read out, when nothing was typed. Email cards keep their own copy
+  // (MailProposalCards); a Work style update leaves only by the owner's choice.
+  const keptRows = useRef(new Map<string, AskRow>());
+  for (const r of waiting) if (isReport(r.ask)) keptRows.current.set(r.key, r);
+  for (const k of [...keptRows.current.keys()]) if (k !== wideKey && !waiting.some((r) => r.key === k)) keptRows.current.delete(k);
+  const goneRow = wideKey && !waiting.some((r) => r.key === wideKey) ? keptRows.current.get(wideKey) : undefined;
+  const goneEdited = !!goneRow && (!!(drafts[goneRow.key] ?? '').trim() || (answerFiles[goneRow.key]?.length ?? 0) > 0);
+  const goneWords = goneRow
+    ? (isAnswered(tasks.find((x) => x.id === goneRow.task.id)?.humanQA?.[goneRow.index])
+      ? translate('askMe.wideGoneAnswered', { godName })
+      : translate('askMe.wideGoneTook', { name: nameFor(assigneeOf(goneRow.task)) ?? godName }))
+    : '';
+  const shownRows = goneRow && goneEdited ? [...waiting, goneRow] : waiting;
+  useEffect(() => {
+    if (!wideKey || wideKey.startsWith('mail:')) return;
+    const st = useStore.getState();
+    if (goneRow) { if (!goneEdited) { st.setWideCard(null); st.setWideCardNote(goneWords); } return; }
+    if (!cards.some((c) => c.key === wideKey)) st.setWideCard(null);
+    // The board's own lists decide; the words are read for the note only.
+  }, [wideKey, !!goneRow, goneEdited, cardsSig]);
+  /** Open wide, or back to the side by the owner's hand (M7). Going wide opens
+   *  the card on the board too, so it comes back open. */
+  const wideFor = (key: string): FoldWide => {
+    const on = wideOnKey === key;
+    return { key, on, toggle: () => { if (on) useStore.getState().setWideCard(null, { back: true }); else { setOpenId(key); useStore.getState().setWideCard(key); } } };
+  };
   const shownCount = Math.max(0, needsCount - hidden.size);
   const deptCounts: Partial<Record<OfficeDepartment, number>> = {};
   for (const c of cards) if (c.dept) deptCounts[c.dept] = (deptCounts[c.dept] ?? 0) + 1;
@@ -311,12 +364,30 @@ export function AskMeTab() {
   // the filter hides is never the open one.
   const pinned = openId !== undefined && (openId === null || cards.some((c) => c.key === openId && !hidden.has(c.key)));
   const openKey = pinned ? openId : cards.find((c) => !hidden.has(c.key))?.key;
+  // "N waiting on you" on a Today event (E4b): every card shown, the first one opened and in view.
+  const openWaiting = (keys: string[]): void => {
+    const key = keys[0];
+    if (!key) return;
+    setFilter(null);
+    if (blockers > 0) setShowRest(true);
+    setOpenId(key);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      rootRef.current?.querySelector<HTMLElement>('.cth-askme-card.is-open:not([data-askme-hidden])')?.scrollIntoView({ block: 'nearest' });
+    }));
+  };
   const foldFor = (prefix: string) => (id: string): FoldControl => {
     const key = `${prefix}${id}`;
-    return { open: openKey === key, toggle: () => setOpenId(openKey === key ? null : key), pin: () => setOpenId(key) };
+    const on = wideOnKey === key;
+    return {
+      open: openKey === key || on,
+      // Wide, the header does not fold the card.
+      toggle: () => { if (!on) setOpenId(openKey === key ? null : key); },
+      pin: () => setOpenId(key),
+      ...(longCard(prefix) ? { wide: wideFor(key) } : {})
+    };
   };
   // The whole board, whatever is picked: All clear and the answered list read it.
-  const boardEmpty = !engineCard && !updateWaiting && !caseShown && !silentShown && !cliShown && waiting.length === 0 && scheduleRequests.length === 0 && researchKept.length === 0 && offers.length === 0 && proposals.length === 0 && githubHeld.length === 0 && calendarHeld.length === 0;
+  const boardEmpty = !engineCard && !updateWaiting && !caseShown && !silentShown && !cliShown && !newModelsShown(newModels) && waiting.length === 0 && scheduleRequests.length === 0 && researchKept.length === 0 && offers.length === 0 && proposals.length === 0 && githubHeld.length === 0 && memberAsks.length === 0 && calendarHeld.length === 0;
   // All clear shows, and with it Michael's one tip (owner, 2026-11-10).
   const showAllClear = boardEmpty && !onBreak && !researchNotice && !knowledgeNotice && !setupNotice && degraded.length === 0;
 
@@ -386,7 +457,8 @@ export function AskMeTab() {
       // 1) Document the answer ON the card, on this question only.
       const answeredAt = new Date().toISOString();
       const next = tasks.map((t) => {
-        if (t.id !== task.id) return t;
+        // The card by its key: two cards can share an id until Michael splits them.
+        if ((t.key ?? t.id) !== (task.key ?? task.id)) return t;
         const qa = (t.humanQA ?? []).map((e, i) =>
           i === index && e.q === open.q && !isAnswered(e) && !isWithdrawn(e)
             // Only this Reply's own pick and lines go with the answer, never ones
@@ -396,9 +468,9 @@ export function AskMeTab() {
         );
         return { ...t, humanQA: qa };
       });
-      const updated = next.find((candidate) => candidate.id === task.id);
+      const updated = next.find((candidate) => (candidate.key ?? candidate.id) === (task.key ?? task.id));
       const result = updated
-        ? await window.cth.hivePatchTask(task.id, { humanQA: updated.humanQA }, index)
+        ? await window.cth.hivePatchTask(task.id, { humanQA: updated.humanQA }, index, task.nth ?? 0)
         : { ok: false, landed: false };
       if (!result.ok || result.landed === false) throw new Error('task changed before answer could be saved');
       onCard = true;
@@ -418,6 +490,8 @@ export function AskMeTab() {
           ...(m.requires_reply !== undefined ? { requires_reply: m.requires_reply } : {})
         }, 'human');
       }
+      // Answered: a wide card goes back with no fuss (M6).
+      if (useStore.getState().wideCard?.key === row.key) useStore.getState().setWideCard(null);
       setAnswerDraft(row.key, '');
       setAnswerPick(row.key, {});
       setAnswerFiles(row.key, []);
@@ -437,7 +511,7 @@ export function AskMeTab() {
     // Design v2 (branding/DESIGN.md 7.8): plain white cards. Michael's question,
     // a one row answer, and what is stuck behind it. Scrolls on its own so the
     // board heading stays put.
-    <div ref={rootRef} style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12, padding: '2px 2px 10px', margin: '-2px -2px 0', scrollPaddingTop: rowHeight ? rowHeight + 12 : undefined }}>
+    <div ref={rootRef} id={NEEDS_YOU_COLUMN_ID} role="region" aria-label={translate('today.column')} tabIndex={-1} style={{ flex: 1, minHeight: 0, overflowY: 'auto', outline: 'none', display: 'flex', flexDirection: 'column', gap: 12, padding: '2px 2px 10px', margin: '-2px -2px 0', scrollPaddingTop: rowHeight ? rowHeight + 12 : undefined }}>
       {!restFolded && showDepartmentRow(cards, picked) && (
         <AskMeDepartmentRow
           departments={departmentsOnBoard(cards)} counts={deptCounts} picked={picked} fresh={filter?.fresh ?? new Set()}
@@ -446,6 +520,7 @@ export function AskMeTab() {
         />
       )}
       <div role="status" className="cth-sr-only">{filterStatus}</div>
+      <TodayPressStatus />
       <OfficeBreakCard />
       <EngineSetupCard status={engineCard ? engineSetup : null} />
       {restFolded ? (
@@ -459,6 +534,8 @@ export function AskMeTab() {
           </div>
         )
       ) : (<>
+      {/* The owner's day (docs/designs/today-calendar.md): never counted, first above the feed, outside the lock. */}
+      <TodayCard hidden={boardHidden} mail={proposals} holds={calendarHeld} locked={!!askLock} onWaiting={openWaiting} />
       <SilentEngineCards />
       <UpdateCard update={update} later={updateLater} />
       <CaseStudyCard waiting={caseStudyWaiting} />
@@ -479,12 +556,15 @@ export function AskMeTab() {
         {...(askLock ? ({ inert: '' } as Record<string, string>) : {})}
         style={{ display: 'flex', flexDirection: 'column', gap: 12, flexShrink: 0, opacity: askLock ? 0.55 : 1, transition: 'opacity 200ms var(--cth-ease)' }}
       >
+      {newModels && <NewModelCard view={newModels} />}
       <ScheduleRequestCards requests={scheduleRequests} refresh={refreshScheduleRequests} look={memberLook} hiddenIds={hiddenOf('schedule:')} fold={foldFor('schedule:')} />
       {/* What the privacy check kept back from a question to Research (owner, 2026-11-20). */}
       <ResearchKeptCards kept={researchKept} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('kept:')} fold={foldFor('kept:')} />
       <WorkStyleUpdateCards offers={offers} look={memberLook} hiddenIds={hiddenOf('offer:')} fold={foldFor('offer:')} />
       <MailProposalCards proposals={proposals} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('mail:')} fold={foldFor('mail:')} />
       <GitHubHeldCards held={githubHeld} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('github:')} fold={foldFor('github:')} />
+      {/* A member's "may I run this?" (docs/designs/member-asks-to-run.md). */}
+      <MemberAskCards asks={memberAsks} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('ask:')} fold={foldFor('ask:')} />
       <CalendarHeldCards held={calendarHeld} refresh={refreshNeedsYou} look={memberLook} hiddenIds={hiddenOf('calendar:')} fold={foldFor('calendar:')} />
       {/* Always mounted, so screen readers announce the line when it fills. */}
       <div key={foundationSaved?.at} role={foundationSaved?.how === 'failed' ? 'alert' : 'status'} className={foundationSaved ? undefined : 'cth-sr-only'}
@@ -506,7 +586,7 @@ export function AskMeTab() {
           still waiting). Then one tip from Michael from this office. */}
       {boardEmpty && <AnswersSent answers={answeredHere} godName={godName} />}
       {showAllClear && <AllClearTipCard godName={godName} />}
-      {waiting.map((row) => {
+      {shownRows.map((row) => {
         const { task: t, ask: open } = row;
         const foundationId = foundationAsk(open);
         const isHidden = hidden.has(row.key);
@@ -597,16 +677,22 @@ export function AskMeTab() {
         // The newest is open by default, and after the open card is answered
         // (it leaves the list) the newest opens again.
         // One open card for the whole board (openKey above).
-        const expanded = openKey === row.key;
-        const toggle = () => setOpenId(expanded ? null : row.key);
+        // A Report card opens wide (needs-you-card-wide.md, 1A); one that
+        // left the board while wide shows why, its reply kept (2A).
+        const rowWide = isReport(open) && longCard('', true) ? wideFor(row.key) : undefined;
+        const wideOn = !!rowWide?.on;
+        const rowGone = goneRow?.key === row.key;
+        const expanded = openKey === row.key || wideOn;
+        const toggle = () => { if (!wideOn) setOpenId(expanded ? null : row.key); };
         const ago = askedAgo(open.askedAt, Date.now(), i18n.language, translate('askMe.justNow'));
         return (
           // Design v2 (DESIGN.md 7.8; owner, 2026-09-30): folded cards read as a
           // list (title, who, when, the ask in a line or two); one opens to the
           // full question, a one row reply and what it holds up.
-          <section key={row.key} data-askme-id={t.id} data-askme-hidden={isHidden || undefined} aria-label={dept ? `${rowLabel(row)}, ${deptName(dept)}` : rowLabel(row)}
-            style={{ ...(expanded ? cardOpen : card), ...(isHidden ? { display: 'none' } : {}) }}
-            className={expanded ? 'cth-askme-card is-open' : 'cth-askme-card'}
+          <WideSlot key={row.key} wide={rowWide} title={askTitle(t.title)} pin={() => setOpenId(row.key)}>
+          <section data-askme-id={t.id} data-askme-hidden={isHidden || undefined} aria-label={dept ? `${rowLabel(row)}, ${deptName(dept)}` : rowLabel(row)}
+            style={wideOn ? foldCardStyle(true, false, true) : { ...(expanded ? cardOpen : card), ...(isHidden ? { display: 'none' } : {}) }}
+            className={wideOn ? 'cth-askme-card is-open cth-askme-wide' : expanded ? 'cth-askme-card is-open' : 'cth-askme-card'}
             // Files dropped on the card go with the answer (ask-me-answer-box.md).
             onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
             onDrop={(e) => {
@@ -616,8 +702,10 @@ export function AskMeTab() {
               addFiles(row.key, dropped);
               setOpenId(row.key);
             }}>
-            {/* The header folds and unfolds the card. */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+            {/* The header folds and unfolds the card; wide, it is pinned at the top. */}
+            <div style={wideOn
+              ? { position: 'sticky', top: 0, zIndex: 1, display: 'flex', alignItems: 'center', gap: 8, padding: '14px 0 12px', background: 'var(--cth-card)', boxShadow: '0 1px 0 var(--cth-line)' }
+              : { display: 'flex', alignItems: 'flex-start', gap: 8 }}>
               <div
                 role="button"
                 tabIndex={0}
@@ -627,10 +715,11 @@ export function AskMeTab() {
                 className="cth-askme-head"
                 style={{ flex: 1, minWidth: 0, cursor: 'pointer' }}
               >
-                <div className="cth-askme-title" style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 13, fontWeight: 600, lineHeight: '18px', letterSpacing: '-0.01em', color: 'var(--cth-ink)' }}>
+                <div className="cth-askme-title" style={{ fontFamily: 'var(--cth-font-ui)', fontSize: wideOn ? 14 : 13, fontWeight: 600, lineHeight: wideOn ? '20px' : '18px', letterSpacing: '-0.01em', color: 'var(--cth-ink)' }}>
                   {askTitle(t.title)}
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 6, flexWrap: 'wrap' }}>
+                  {wideOn && !who && <WideMeta who={godName} at={typeof open.askedAt === 'string' ? open.askedAt : undefined} />}
                   {who && (
                     <span style={chipLook(fam)} title={dept ? translate('askMe.personDept', { name: who, dept: deptName(dept) }) : undefined}>
                       <AgentAvatar id={assigneeOf(t)} name={who} size={16} />
@@ -652,7 +741,8 @@ export function AskMeTab() {
               </div>
               {/* An ask is cleared by answering it, never dismissed (owner,
                   2026-10-01). The chevron shows the card folds and opens. */}
-              <div style={{ flexShrink: 0, marginTop: -3, marginInlineEnd: -5 }}>
+              {wideOn && rowWide ? <WideButton size={28} on onToggle={rowWide.toggle} /> : (
+              <div style={{ flexShrink: 0, marginTop: -3, marginInlineEnd: -5, display: 'flex', alignItems: 'center' }}>
                 {/* Folded or open, at a glance: a chevron that turns as the card opens. */}
                 <span
                   aria-hidden="true"
@@ -665,11 +755,13 @@ export function AskMeTab() {
                     <path d="M6 9l6 6 6-6" />
                   </svg>
                 </span>
+                {rowWide && <CardWideButton onToggle={rowWide.toggle} />}
               </div>
+              )}
             </div>
-            {expanded && <>
+            {expanded && <div style={wideOn ? { width: '100%', maxWidth: 720, alignSelf: 'center', flex: '1 0 auto', display: 'flex', flexDirection: 'column', paddingTop: 6 } : { display: 'contents' }}>
             {/* The question, as markdown: Michael writes lists, emphasis and code. */}
-            <div className="cth-askme-q" style={{ margin: '10px 0 12px', fontSize: 12.5, lineHeight: '18px', color: 'var(--cth-ink)' }}>
+            <div className="cth-askme-q" style={{ margin: '10px 0 12px', fontSize: wideOn ? 14 : 12.5, lineHeight: wideOn ? '22px' : '18px', color: 'var(--cth-ink)' }}>
               {/* Files the question names are chips that open them (docs/designs/open-file-tab.md). */}
               <FileText source={open.q} who={{ raisedBy: open.raisedBy, assignee: typeof t.assignee === 'string' ? t.assignee : undefined }} />
             </div>
@@ -693,6 +785,8 @@ export function AskMeTab() {
                 who={{ raisedBy: open.raisedBy, assignee: typeof t.assignee === 'string' ? t.assignee : undefined }}
               />
             )}
+            {/* A row that left the board keeps its reply; its buttons go off (2A). */}
+            <fieldset disabled={rowGone} style={{ display: 'contents', border: 0, margin: 0, padding: 0, minWidth: 0 }}>
             {shape.kind !== 'plain' ? <>
             {/* With options or questions (A1): the box full width, then Reply on
                 its own row, so picking never reads as sending. A picked option's
@@ -730,8 +824,8 @@ export function AskMeTab() {
               </PixelButton>
             </div>
             </> : (
-            /* One row: the answer, and Reply. */
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6 }}>
+            /* One row: the answer, and Reply; wide, pinned to the bottom (M3). */
+            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 6, ...(wideOn ? { ...foldActionsStyle(true), order: 99 } : {}) }}>
               <GrowingTextarea
                 className="cth-input"
                 value={draft}
@@ -752,7 +846,7 @@ export function AskMeTab() {
               {/* A report is cleared with Got it; nothing goes to Michael (14A). */}
               {isReport(open) && (
                 <PixelButton variant="secondary" size="sm" disabled={sending === row.key} style={{ height: 34, flexShrink: 0 }}
-                  onClick={() => { void window.cth.ackReport(t.id, row.index).then(() => refreshNeedsYou()); }}>
+                  onClick={() => { if (useStore.getState().wideCard?.key === row.key) useStore.getState().setWideCard(null); void window.cth.ackReport(t.id, row.index).then(() => refreshNeedsYou()); }}>
                   {translate('askMe.gotIt')}
                 </PixelButton>
               )}
@@ -766,6 +860,7 @@ export function AskMeTab() {
               </PixelButton>
             </div>
             )}
+            </fieldset>
             {shape.kind === 'plain' && <AttachedFiles files={files} onRemove={(path) => setAnswerFiles(row.key, files.filter((f) => f.path !== path))} />}
             {/* A notice (a report with a kind) can teach its member to stop
                 filing that kind (owner-items-reach-ask-me.md D2). */}
@@ -780,6 +875,7 @@ export function AskMeTab() {
             {failed === row.key && (
               <div role="alert" style={{ marginTop: 6, fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>{translate('askMe.mailFailed')}</div>
             )}
+            {rowGone && <div style={{ marginTop: 6 }}><WideGone line={goneWords} copy={() => draft} /></div>}
             {filesFailed?.key === row.key && (
               <div role="alert" style={{ marginTop: 6, fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>
                 {translate('askMe.filesNotCopied', { files: filesFailed.names.join(', ') })}
@@ -830,8 +926,9 @@ export function AskMeTab() {
               )}
             </div>
             )}
-            </>}
+            </div>}
           </section>
+          </WideSlot>
         );
       })}
       {/* A report, after the questions like every Report card (DESIGN.md 7.8). */}

@@ -68,7 +68,7 @@ test('no clock-driven context upkeep is left in Settings or the Triggers tab', (
 
 /**
  * The header's "auto mode on / off" text is hidden (owner, 2026-09-24). The
- * setting itself still works and stays in Settings → Agents.
+ * setting is gone too (owner, 2026-12-21): members always act without asking.
  */
 test('the header hides the auto mode text', () => {
   assert.equal(loadTs('src/shared/buildFeatures.ts').SHOW_AUTO_MODE_LABEL, undefined, 'the flag is gone with the text');

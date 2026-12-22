@@ -96,29 +96,13 @@ test('review UI exposes progress and an explicit skip without auto-spawn', () =>
   assert.doesNotMatch(importFlow, /spawnPty/);
 });
 
-test('batch token caps persist atomically before review advances', () => {
-  const modal = readFileSync('src/renderer/src/components/AddAgentModal.tsx', 'utf8');
-  const start = modal.indexOf('const submit = async');
-  const end = modal.indexOf('\n  return (', start);
-  const submitFlow = modal.slice(start, end);
-  const persistCap = submitFlow.indexOf('await window.cth.setAgentTokenCap');
-  const advance = submitFlow.indexOf('advanceHireReview()');
-
-  assert.ok(persistCap >= 0, 'submit must use the atomic single-agent config IPC');
-  assert.ok(advance > persistCap, 'the current cap must persist before the batch advances');
-  assert.match(submitFlow.slice(persistCap, advance), /onConfigChange\?\.\(updated\)/,
-    'the latest config must be returned to App before the next review');
-  assert.doesNotMatch(submitFlow, /agentTokenCaps:\s*\{\s*\.\.\.\(config\.agentTokenCaps/,
-    'renderer must never replace the cap map from a stale config snapshot');
-});
-
-test('Command Center sets and clears one cap through the atomic IPC', () => {
-  const panel = readFileSync('src/renderer/src/components/CommandCenterPanel.tsx', 'utf8');
-  const start = panel.indexOf('const setAgentCap =');
-  const end = panel.indexOf('\n\n  // The token meter', start);
-  const capFlow = panel.slice(start, end);
-
-  assert.ok(start >= 0 && end > start, 'Command Center cap handler is present');
-  assert.match(capFlow, /window\.cth\.setAgentTokenCap\(id, tokens\)/);
-  assert.doesNotMatch(capFlow, /updateConfig\(\{\s*agentTokenCaps/);
+test('an older hire that sets a token cap still imports, and the cap is dropped', () => {
+  // Value: protects=a hire file made before token budgets went away is not refused; fails_when=tokenCap is validated or carried again, or the hire window still offers it; why_new=budgets removed 2026-12-21; seam=source for the window
+  const { validateHireManifest } = loadTs('src/shared/hire.ts');
+  for (const tokenCap of [2000000, 0, 'lots']) {
+    const r = validateHireManifest({ ...manifest('Jim'), tokenCap });
+    assert.equal(r.ok, true, JSON.stringify(r.errors));
+    assert.equal('tokenCap' in r.manifest, false);
+  }
+  assert.doesNotMatch(readFileSync('src/renderer/src/components/AddAgentModal.tsx', 'utf8'), /tokenCap/i);
 });

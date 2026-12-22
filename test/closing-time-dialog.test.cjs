@@ -209,7 +209,7 @@ test('the still working pill sits in a 28 px target, and the row never jumps', (
   const bar = read('src/renderer/src/components/ClosingTimeBar.tsx');
   assert.match(bar, /const hitBtn: CSSProperties = \{\n\s*flexShrink: 0, height: 28,/);
   assert.match(bar, /style=\{hitBtn\}>\n\s*<span style=\{linkBtn\}>/);
-  assert.match(bar, /marginTop: 6, minHeight: 28 \}\}/);
+  assert.match(bar, /marginTop: 2, minHeight: 28 \}\}/);
 });
 
 // Value: protects=a member Claude compacts while idle stays idle, so its inbox nudge (and closing time's message) is typed; fails_when=PostCompact marks every agent working again, or the idle reading is taken after PreCompact changes the status; why_new=2026-12-07, closing time waited on a member shown "Back at it" an hour after its last turn; seam=source pin

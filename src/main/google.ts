@@ -12,12 +12,14 @@
  */
 import type { AgentCapabilities } from '../shared/mailboxes';
 import {
+  hasMailScope,
   GOOGLE_SERVICES, GOOGLE_TOOLS, googleAccess, guestSending, outsideGuests, googleToolsJustAttached, secretRefForGoogle, servicesFromScopes, withoutAccount,
   type GoogleAccessConfig, type GoogleAccount, type GoogleLevel, type GoogleService, type HeldCalendarChange
 } from '../shared/google';
 import { FLAGGED_NOTE, UNTRUSTED_NOTE, flagInstructionLike } from '../shared/untrustedText';
 import { GoogleAuthError, type GoogleTokens } from './googleAuth';
 import { randomUUID } from 'node:crypto';
+import { TODAY_EVENT_TYPES, firstHttpsLink, joinLink, openLink, type TodayEventType, type TodayRow } from '../shared/todayEvents';
 
 export const CALENDAR_API = 'https://www.googleapis.com/calendar/v3';
 export const DRIVE_API = 'https://www.googleapis.com/drive/v3';
@@ -106,7 +108,7 @@ interface GEvent {
   start?: { dateTime?: string; date?: string; timeZone?: string }; end?: { dateTime?: string; date?: string; timeZone?: string };
   organizer?: { email?: string; self?: boolean }; creator?: { email?: string };
   attendees?: Array<{ email?: string; displayName?: string; responseStatus?: string; self?: boolean; organizer?: boolean }>;
-  hangoutLink?: string; recurringEventId?: string;
+  hangoutLink?: string; recurringEventId?: string; iCalUID?: string; eventType?: string;
   conferenceData?: { createRequest?: { status?: { statusCode?: string } }; entryPoints?: Array<{ entryPointType?: string; uri?: string }> };
 }
 
@@ -471,6 +473,175 @@ function flagged(deps: GoogleRequestDeps, agentId: string, acct: GoogleAccount, 
   return { status: 200, body };
 }
 
+// ─── The owner's Today card (docs/designs/today-calendar.md) ─────────────────
+// The app reads the owner's own calendars to show them the day. Nothing read
+// here is stored on disk, logged or sent anywhere; rows are plain text.
+
+/** A calendar the Today card reads (C1). */
+export interface TodayCalendarEntry { id: string; primary: boolean }
+
+/** Events per calendar the card keeps; past this the card says the list is cut short. */
+export const TODAY_EVENTS_CAP = 1000;
+const TODAY_PAGE = 250;
+const TODAY_FIELD_MAX = 200;
+
+/** Why an account's read failed: auth (Google refused the sign in), network (try again soon), other. */
+export interface TodayReadFailure { ok: false; kind: 'auth' | 'network' | 'other'; signIn: boolean }
+export type TodayReadResult =
+  | { ok: true; rows: TodayRow[]; cutShort: boolean; calendars: TodayCalendarEntry[]; calendarsRead: boolean }
+  | (TodayReadFailure & { calendars?: TodayCalendarEntry[] });
+
+/** A failure in the words the card acts on. */
+export function todayFailure(e: unknown): TodayReadFailure {
+  if (e instanceof GoogleAuthError) {
+    if (e.kind === 'invalid_grant') return { ok: false, kind: 'auth', signIn: true };
+    if (e.kind === 'invalid_client') return { ok: false, kind: 'auth', signIn: false };
+    return { ok: false, kind: 'network', signIn: false };
+  }
+  if (e instanceof GoogleApiError && (e.status === 429 || e.status >= 500)) return { ok: false, kind: 'network', signIn: false };
+  return { ok: false, kind: 'other', signIn: false };
+}
+
+/**
+ * The calendars the card reads (C1): the primary, plus calendars shown in
+ * Google that the account can add events to. Another person's own calendar is
+ * left out: an id that is a personal address (not the account's own, and not a
+ * shared, room or imported calendar, whose ids end in calendar.google.com).
+ */
+export function todayCalendarsFrom(items: Array<{ id?: string; primary?: boolean; selected?: boolean; accessRole?: string }>, accountEmail: string): TodayCalendarEntry[] {
+  const own = accountEmail.toLowerCase();
+  const out: TodayCalendarEntry[] = [];
+  for (const c of items) {
+    const id = typeof c.id === 'string' ? c.id : '';
+    if (!id) continue;
+    if (c.primary) { out.push({ id, primary: true }); continue; }
+    if (c.selected !== true || (c.accessRole !== 'writer' && c.accessRole !== 'owner')) continue;
+    const lower = id.toLowerCase();
+    const personal = lower.includes('@') && !lower.endsWith('calendar.google.com') && lower !== own;
+    if (personal) continue;
+    out.push({ id, primary: false });
+  }
+  return out.sort((a, b) => Number(b.primary) - Number(a.primary));
+}
+
+/** Reads one account's calendar list, every page. */
+export async function readTodayCalendars(deps: GoogleRequestDeps, account: GoogleAccount): Promise<TodayCalendarEntry[]> {
+  const base = deps.calendarApi ?? CALENDAR_API;
+  const items: Array<{ id?: string; primary?: boolean; selected?: boolean; accessRole?: string }> = [];
+  let page: string | undefined;
+  for (let i = 0; i < 20; i++) {
+    const res = await api(deps, account.id, `${base}/users/me/calendarList?maxResults=250${page ? `&pageToken=${enc(page)}` : ''}`) as { items?: typeof items; nextPageToken?: string } | null;
+    items.push(...(res?.items ?? []));
+    page = res?.nextPageToken;
+    if (!page) break;
+  }
+  return todayCalendarsFrom(items, account.email);
+}
+
+const clip = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, TODAY_FIELD_MAX) : '');
+
+/** One Google event as a Today row, or null when the card leaves it out. */
+export function todayRow(e: GEvent, account: GoogleAccount, cal: TodayCalendarEntry, cfg: Pick<GoogleAccessConfig, 'google' | 'mailboxes'>): TodayRow | null {
+  if (!e.id || e.status === 'cancelled') return null;
+  if (e.attendees?.some((a) => a.self && a.responseStatus === 'declined')) return null;
+  const type = (e.eventType ?? 'default') as TodayEventType;
+  if (!TODAY_EVENT_TYPES.includes(type)) return null;
+  const allDay = !!e.start?.date && !e.start?.dateTime;
+  let start = 0, end = 0;
+  if (!allDay) {
+    start = Date.parse(e.start?.dateTime ?? '');
+    end = Date.parse(e.end?.dateTime ?? '');
+    if (!Number.isFinite(start)) return null;
+    if (!Number.isFinite(end) || end < start) end = start;
+  } else if (!/^\d{4}-\d{2}-\d{2}$/.test(e.start?.date ?? '')) return null;
+  const guests = (e.attendees ?? []).filter((a) => !a.self && typeof a.email === 'string' && a.email.includes('@')).map((a) => (a.email as string).slice(0, 320));
+  const video = e.conferenceData?.entryPoints?.find((p) => p.entryPointType === 'video')?.uri;
+  const join = joinLink(e.hangoutLink) ?? joinLink(video) ?? firstHttpsLink(e.location) ?? firstHttpsLink(e.description);
+  const open = openLink(e.htmlLink, account.email);
+  const endDate = allDay && /^\d{4}-\d{2}-\d{2}$/.test(e.end?.date ?? '') ? e.end?.date : undefined;
+  return {
+    accountId: account.id, accountEmail: account.email, calendarId: cal.id, primary: cal.primary,
+    eventId: e.id.slice(0, 1024), ...(e.recurringEventId ? { recurringEventId: e.recurringEventId.slice(0, 1024) } : {}),
+    ...(e.iCalUID ? { iCalUID: e.iCalUID.slice(0, 1024) } : {}),
+    title: clip(e.summary), type, allDay, start, end,
+    ...(allDay ? { startDate: e.start?.date, endDate: endDate ?? e.start?.date } : {}),
+    organizerSelf: e.organizer?.self === true,
+    outsideGuests: outsideGuests(cfg, guests).slice(0, 100),
+    ...(join ? { join } : {}),
+    ...(open ? { open } : {})
+  };
+}
+
+/** One calendar's events in [from, to), every page up to the cap. */
+async function readCalendarEvents(deps: GoogleRequestDeps, account: GoogleAccount, cal: TodayCalendarEntry, from: number, to: number, typed: boolean): Promise<{ events: GEvent[]; cutShort: boolean }> {
+  const base = deps.calendarApi ?? CALENDAR_API;
+  const events: GEvent[] = [];
+  let page: string | undefined;
+  while (events.length < TODAY_EVENTS_CAP) {
+    const q = new URLSearchParams({ timeMin: new Date(from).toISOString(), timeMax: new Date(to).toISOString(), singleEvents: 'true', orderBy: 'startTime', maxResults: String(TODAY_PAGE) });
+    // A repeated parameter, as Google expects (eventTypes=default&eventTypes=...).
+    if (typed) for (const t of TODAY_EVENT_TYPES) q.append('eventTypes', t);
+    if (page) q.set('pageToken', page);
+    const res = await api(deps, account.id, `${base}/calendars/${enc(cal.id)}/events?${q.toString()}`) as { items?: GEvent[]; nextPageToken?: string } | null;
+    events.push(...(res?.items ?? []));
+    page = res?.nextPageToken;
+    if (!page) return { events, cutShort: false };
+  }
+  return { events: events.slice(0, TODAY_EVENTS_CAP), cutShort: true };
+}
+
+/**
+ * One account's events for the Today card, from `from` to `to`. `calendars` is
+ * the cached list (C1): read again when `readCalendars` is set or none is
+ * cached; a failed list read with a cached list uses the cache. A calendar that
+ * fails alone (any error but auth or network) is skipped; the account fails
+ * when its sign in, the network or the list fails, or every calendar does.
+ */
+export async function readTodayEvents(deps: GoogleRequestDeps, account: GoogleAccount, opts: { from: number; to: number; calendars?: TodayCalendarEntry[]; readCalendars?: boolean }): Promise<TodayReadResult> {
+  const cfg = deps.getConfig();
+  let calendars = opts.calendars;
+  let calendarsRead = false;
+  if (!calendars || opts.readCalendars) {
+    try {
+      calendars = await readTodayCalendars(deps, account);
+      calendarsRead = true;
+    } catch (e) {
+      const f = todayFailure(e);
+      if (!calendars || f.kind === 'auth') return { ...f, ...(calendars ? { calendars } : {}) };
+    }
+  }
+  const list = calendars ?? [];
+  if (!list.length) return { ok: true, rows: [], cutShort: false, calendars: list, calendarsRead };
+  const rows: TodayRow[] = [];
+  let cutShort = false;
+  let worked = 0;
+  for (const cal of list) {
+    let got: { events: GEvent[]; cutShort: boolean } | null = null;
+    try {
+      got = await readCalendarEvents(deps, account, cal, opts.from, opts.to, true);
+    } catch (e) {
+      const f = todayFailure(e);
+      if (f.kind !== 'other') return { ...f, calendars: list };
+      // A calendar that will not take the type filter: read it whole, keep the types the card shows.
+      if (e instanceof GoogleApiError && e.status === 400) {
+        try { got = await readCalendarEvents(deps, account, cal, opts.from, opts.to, false); } catch (e2) {
+          const f2 = todayFailure(e2);
+          if (f2.kind !== 'other') return { ...f2, calendars: list };
+        }
+      }
+    }
+    if (!got) continue;
+    worked += 1;
+    cutShort ||= got.cutShort;
+    for (const ev of got.events) {
+      const r = todayRow(ev, account, cal, cfg);
+      if (r) rows.push(r);
+    }
+  }
+  if (!worked) return { ok: false, kind: 'other', signIn: false, calendars: list };
+  return { ok: true, rows, cutShort, calendars: list, calendarsRead };
+}
+
 // ─── Settings: add, remove, grant ────────────────────────────────────────────
 
 export interface GoogleAdminDeps {
@@ -496,9 +667,13 @@ export function saveGoogleSignIn(deps: GoogleAdminDeps, email: string, refreshTo
   const list = deps.getConfig().google ?? [];
   const cur = list.find((a) => a.email.toLowerCase() === email.toLowerCase());
   const services = servicesFromScopes(scope);
+  // Gmail rides on the same grant (GS-5): kept while Google still grants it,
+  // dropped when a later sign in comes back without it (the owner unticked it).
+  const mail = hasMailScope(scope) ? { mail: true as const } : {};
+  const { mail: _was, ...rest } = cur ?? ({} as Partial<GoogleAccount>);
   const account: GoogleAccount = cur
-    ? { ...cur, email, services, keyFingerprint: fingerprint, status: 'connected', statusReason: undefined, updatedAt: now }
-    : { id: deps.newId(), email, services, keyFingerprint: fingerprint, status: 'connected', createdAt: now, updatedAt: now };
+    ? { ...(rest as GoogleAccount), email, services, ...mail, keyFingerprint: fingerprint, status: 'connected', statusReason: undefined, updatedAt: now }
+    : { id: deps.newId(), email, services, ...mail, keyFingerprint: fingerprint, status: 'connected', createdAt: now, updatedAt: now };
   const saved = deps.setSecret(secretRefForGoogle(account.id), refreshToken);
   if (!saved.ok) return { ok: false, reason: 'The sign in could not be stored safely on this computer, so nothing was saved.' };
   deps.forgetToken(account.id);
@@ -517,6 +692,8 @@ export function markGoogleNeedsAttention(deps: Pick<GoogleAdminDeps, 'getConfig'
 }
 
 export const OTHER_BUILD_REASON = 'This sign in was made by another build of the app. Sign in again.';
+/** Google refused the build's key: a new sign in cannot help (the Today card offers none). */
+export const KEY_REFUSED_REASON = 'Google refused this build\'s Google key. Signing in again will not help; update the app from dontbemichael.com.';
 
 /** Accounts a build with another key made: they need a new sign-in. An account
  *  marked only for that, back on the build whose key made it, works again. */

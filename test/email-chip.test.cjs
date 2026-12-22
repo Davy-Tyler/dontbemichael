@@ -67,10 +67,56 @@ test('every state the tab can show has its words, with no dashes', () => {
 
 test('a reply card shows the email it answers', () => {
   const cards = read('src/renderer/src/components/MailProposalCards.tsx');
-  // The email the member named first (owner, 2026-12-08: a Send only reply showed no context), else the thread (cardReplyEmail).
-  assert.match(cards, /const shown = cardReplyEmail\(p\);\s+const replyHref = shown \? emailHref\(shown\) : null;/);
-  assert.match(cards, /const replyWords = \(shown && shown\.label\) \|\| p\.to;/);
+  // One chooser for every row (cardReplyRows); without the finder's result the card links as before (cardReplyEmail).
+  assert.match(cards, /const rows = cardReplyRows\(p\);/);
+  assert.match(cards, /const replyWords = \(rows\.replying && rows\.replying\.label\) \|\| p\.to;/);
   assert.match(cards, /\{t\('emailTab\.replyingTo'\)\}\s*<EmailChip email=\{replying\} words=\{replyWords\}>/);
+  assert.match(cards, /\{t\('emailTab\.theirLast'\)\}\s*<EmailChip email=\{theirs\} words=\{rows\.theirs\.label\}>/);
+  assert.match(cards, /\{t\('emailTab\.ourLast'\)\}\s*<EmailChip email=\{ours\} words=\{rows\.ours\.label\}>/);
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).emailTab;
+  assert.equal(en.theirLast, 'Their last email');
+  assert.equal(en.ourLast, 'Our last email');
+});
+
+test('a follow up card links the other person\'s last email, and ours only when it came after', () => {
+  // Value: protects=the owner sees what the customer last wrote (owner, 2026-12-18: Kelly's card to Rob opened our own 15 Dec email); fails_when=the card links our email while theirs was found, shows ours when it is older, or drops today's link without a result; why_new=cardReplyEmail chose by the thread only; seam=none
+  const { cardReplyRows, cardReplyEmail } = loadTs('src/shared/mailProposals.ts');
+  const thread = { inReplyTo: '<ours15@biz>', references: ['<ours8@biz>', '<ours15@biz>'] };
+  const rob = { mailbox: 'sales', messageId: '<rob8@client>', label: 'Rob, 8 Dec', at: Date.UTC(2026, 11, 8) };
+  const ours15 = { mailbox: 'sales', messageId: '<ours15@biz>', label: 'Kelly, 15 Dec', at: Date.UTC(2026, 11, 15) };
+  const base = { mailbox: 'sales', thread };
+  let rows = cardReplyRows({ ...base, theirLast: rob, ourLast: ours15 });
+  assert.deepEqual(rows.theirs, { mailbox: 'sales', messageId: '<rob8@client>', label: 'Rob, 8 Dec' });
+  assert.deepEqual(rows.ours, { mailbox: 'sales', messageId: '<ours15@biz>', label: 'Kelly, 15 Dec' });
+  assert.equal(rows.replying, null, 'Replying to gives way to the two rows');
+  // They wrote after us: only theirs.
+  rows = cardReplyRows({ ...base, theirLast: { ...rob, at: Date.UTC(2026, 11, 16) }, ourLast: ours15 });
+  assert.equal(rows.ours, null);
+  // Regression row 1: the finder found nothing (or failed), so today's link stands.
+  rows = cardReplyRows(base);
+  assert.deepEqual(rows, { theirs: null, ours: null, replying: cardReplyEmail(base) });
+  assert.deepEqual(rows.replying, { mailbox: 'sales', messageId: '<ours15@biz>' });
+  // Regression row 2: a card filed before this change (named email in the thread) links exactly as before.
+  const old = { mailbox: 'sales', thread: { inReplyTo: '<b2@c>', references: ['<b1@c>', '<b2@c>'] }, answers: { mailbox: 'sales', messageId: '<b1@c>', label: 'Brad, 14 Dec' } };
+  assert.deepEqual(cardReplyRows(old).replying, { mailbox: 'sales', messageId: '<b1@c>', label: 'Brad, 14 Dec' });
+});
+
+test('a forward card links the email it sends and says the whole email goes with it', () => {
+  // Value: protects=the owner sees which email leaves and that it leaves whole (owner, 2026-12-18: "no way to know if the email will include the original text"); fails_when=no link, a link to the wrong email, the Fwd: prefix left in its name, or no words about the full email; why_new=forward card said only "Forwards an email."; seam=cardForwardEmail and the card line
+  const { cardForwardEmail } = loadTs('src/shared/mailProposals.ts');
+  const ref = { mailbox: 'hello', id: '42', messageId: '<m1@x>' };
+  assert.deepEqual(cardForwardEmail({ forward: ref, subject: 'Fwd: Awesome Tool' }), { mailbox: 'hello', messageId: '<m1@x>', label: 'Awesome Tool' });
+  assert.equal(cardForwardEmail({ forward: ref, subject: 'FW: fwd: Awesome Tool' }).label, 'Awesome Tool');
+  assert.equal(cardForwardEmail({ forward: ref, subject: 'Fwd:' }).label, '', 'the card falls back to "the original email"');
+  assert.equal(cardForwardEmail({ forward: { mailbox: 'hello', id: '42' }, subject: 'Fwd: x' }), null, 'no Message-ID, no link');
+  assert.equal(cardForwardEmail({ subject: 'Hi' }), null);
+  const cards = read('src/renderer/src/components/MailProposalCards.tsx');
+  assert.match(cards, /\{t\('askMe\.mailForwardsLead'\)\}\s*<EmailChip email=\{forwarding\} words=\{fwdWords\}>\{fwdWords\}<\/EmailChip>\s*\{t\('askMe\.mailForwardsWhole'\)\}/);
+  assert.match(cards, /const fwdWords = \(fwd && fwd\.label\) \|\| t\('askMe\.mailForwardsOriginal'\);/);
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).askMe;
+  assert.equal(en.mailForwardsWhole, 'with the full email attached');
+  assert.match(en.mailForwards, /full email attached/, 'the line without a link says it too');
+  assert.ok(!/[–—]| - /.test(en.mailForwards + en.mailForwardsLead + en.mailForwardsWhole + en.mailForwardsOriginal), 'no dashes');
 });
 
 test('members and Michael carry an email\'s link into the filing and the ask', () => {

@@ -1,7 +1,7 @@
 'use strict';
 
 /**
- * D11 — the circuit breaker's per-agent token cap is measured off
+ * D11 — an agent's token count is measured off
  * TelemetryCollector.getAgentUsage(), which falls back to transcriptFallback()
  * whenever an agent has no live OTel data yet (a just-spawned agent, above all).
  * That fallback called readAgentUsage(cwd) with NO session filter, so it summed

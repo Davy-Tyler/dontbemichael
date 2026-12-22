@@ -6,7 +6,7 @@ import { InfoTip } from './InfoTip';
 import { AddMailboxDialog } from './AddMailboxDialog';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { useStore } from '@/store/store';
-import { PROVIDER_PRESETS, googleLabel, isGoogleProvider, sendersFrom, suggestedMailboxAddress, type MailboxRecord } from '@shared/mailboxes';
+import { PROVIDER_PRESETS, googleLabel, isGoogleProvider, mailboxNeedsAttention, sendersFrom, suggestedMailboxAddress, type MailboxRecord } from '@shared/mailboxes';
 import { SENDING_LABEL_KEY } from './sendingLabels';
 import { hint } from './fieldText';
 import { LineGlyph, connectionLine, lineHead, lineName } from './ConnectionLine';
@@ -25,6 +25,11 @@ import { LineGlyph, connectionLine, lineHead, lineName } from './ConnectionLine'
  *
  * Gmail on the owner's Claude account is not here: it is a row under Claude
  * connectors, given per agent like any connector (docs/designs/claude-connectors.md, E4).
+ *
+ * A Gmail mailbox signed in with Google (docs/designs/gmail-signin.md) has no
+ * Edit: nothing to change. When it needs you, Sign in again opens the dialog
+ * on that address (D-DR2). Its status follows its Google account too, read
+ * through mailboxNeedsAttention, so this row and the Google row agree (D-DR3).
  */
 /** A place in agent text asked for Mailboxes (settings-links-in-replies.md):
  *  unfold it, and with `add` open the Add a mailbox form, once per seq. */
@@ -37,6 +42,13 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
   const [failed, setFailed] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
+  // Whether this build signs Gmail in with Google (GS-6).
+  const [gmailSignIn, setGmailSignIn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    window.cth.googleGet().then((r) => { if (live) setGmailSignIn(r.gmail === true); }, () => undefined);
+    return () => { live = false; };
+  }, []);
   const listId = useId();
   // Open by itself only when Settings first shows the list with a mailbox that
   // needs you; fixing it later leaves the fold open (mailboxes-fold.md, 4A).
@@ -44,7 +56,7 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
   useEffect(() => {
     if (decided.current || !config) return;
     decided.current = true;
-    if ((config.mailboxes ?? []).some((m) => m.status === 'needs-attention')) setOpen(true);
+    if ((config.mailboxes ?? []).some((m) => mailboxNeedsAttention(config, m).needs)) setOpen(true);
   }, [config]);
   useEffect(() => {
     if (!focus) return;
@@ -54,14 +66,19 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
   // Where keyboard focus goes back to when a confirm or the dialog closes.
   const rootRef = useRef<HTMLDivElement>(null);
   const refocus = (key: string): void => {
-    setTimeout(() => rootRef.current?.querySelector<HTMLElement>(`[data-focus="${key}"] button`)?.focus(), 0);
+    setTimeout(() => {
+      const at = (k: string): HTMLElement | null | undefined => rootRef.current?.querySelector<HTMLElement>(`[data-focus="${k}"] button`);
+      // A signed in mailbox fixed has no Fix button any more: its Remove takes focus.
+      (at(key) ?? (key.startsWith('fix-') ? at(`remove-${key.slice(4)}`) : null))?.focus();
+    }, 0);
   };
 
   if (!config) return null;
   // Mailboxes that need you first, then A to Z (mailboxes-fold.md, 5A).
-  const needsFirst = (m: MailboxRecord): number => (m.status === 'needs-attention' ? 0 : 1);
+  const statusOf = (m: MailboxRecord): { needs: boolean; reason?: string } => mailboxNeedsAttention(config, m);
+  const needsFirst = (m: MailboxRecord): number => (statusOf(m).needs ? 0 : 1);
   const mailboxes = [...(config.mailboxes ?? [])].sort((a, b) => needsFirst(a) - needsFirst(b) || a.address.localeCompare(b.address));
-  const needs = mailboxes.filter((m) => m.status === 'needs-attention').length;
+  const needs = mailboxes.filter((m) => statusOf(m).needs).length;
 
   const nameOf = (id: string): string => agents.find((a) => a.id === id)?.name ?? id;
   const usersOf = (mailboxId: string): string[] =>
@@ -141,7 +158,11 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
                   const users = usersOf(m.id);
                   const senders = sendersOf(m.id);
                   const losing = [...users, ...sendersFrom(config.agentCapabilities, m.id).filter((x) => current(x.agentId)).map((x) => nameOf(x.agentId))];
-                  const needsYou = m.status === 'needs-attention';
+                  const status = statusOf(m);
+                  const needsYou = status.needs;
+                  const signedIn = m.auth === 'google';
+                  // How it logs in, on Google mailboxes once sign in is possible.
+                  const how = signedIn ? t('mailboxes.signedInWithGoogle') : gmailSignIn && isGoogleProvider(m.provider) ? t('mailboxes.appPassword') : '';
                   return (
                     <div key={m.id} role="listitem" style={row}>
                       <div style={{ flex: 1, minWidth: 0 }}>
@@ -149,6 +170,7 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
                         <div style={hint}>
                           {/* One Google tile: the row says Gmail or GSuite by the address. */}
                           {m.provider === 'other' ? t('mailboxes.other') : isGoogleProvider(m.provider) ? googleLabel(m.address) : PROVIDER_PRESETS[m.provider].label}
+                          {how ? ` · ${how}` : ''}
                           {' · '}
                           {users.length ? t('mailboxes.usedBy', { names: list(users) }) : t('mailboxes.usedByNobody')}
                         </div>
@@ -158,7 +180,7 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
                           <InfoTip label={t('mailboxes.keepInInbox')} text={t('mailboxes.keepInInboxInfo')} />
                           <Toggle on={!!m.keepInInbox} label={t('mailboxes.keepInInboxFor', { address: m.address })} disabled={saving === m.id} onClick={() => { void setKeep(m.id, !m.keepInInbox); }} />
                         </div>
-                        {needsYou && m.statusReason && <div style={{ fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>! {m.statusReason}</div>}
+                        {needsYou && status.reason && <div style={{ fontSize: 13, lineHeight: '18px', color: 'var(--cth-ink-900)' }}>! {status.reason}</div>}
                         {confirming === m.id && (
                           <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' }}>
                             <span style={{ fontSize: 13 }}>{t('mailboxes.sure')}{losing.length ? ` ${t('mailboxes.removeAffects', { names: list(losing) })}` : ''}</span>
@@ -171,11 +193,14 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
                         <Dot color={needsYou ? 'var(--cth-coral)' : 'var(--cth-mint)'} />
                         {needsYou ? t('mailboxes.statusNeeds') : t('mailboxes.statusConnected')}
                       </span>
-                      <span data-focus={`fix-${m.id}`}>
-                        <PixelButton variant={needsYou ? 'secondary' : 'ghost'} size="sm" onClick={() => setDialog({ fix: m })}>
-                          {needsYou ? t('mailboxes.fix') : t('mailboxes.edit')}
-                        </PixelButton>
-                      </span>
+                      {/* Signed in and working: nothing to edit (D-DR2). */}
+                      {(!signedIn || needsYou) && (
+                        <span data-focus={`fix-${m.id}`}>
+                          <PixelButton variant={needsYou ? 'secondary' : 'ghost'} size="sm" onClick={() => setDialog({ fix: m })}>
+                            {signedIn ? t('google.signInAgain') : needsYou ? t('mailboxes.fix') : t('mailboxes.edit')}
+                          </PixelButton>
+                        </span>
+                      )}
                       {confirming !== m.id && <span data-focus={`remove-${m.id}`}><PixelButton variant="ghost" size="sm" onClick={() => setConfirming(m.id)}>{t('mailboxes.remove')}</PixelButton></span>}
                     </div>
                   );
@@ -189,6 +214,7 @@ export function MailboxesSettings({ focus }: { focus?: { add?: boolean; seq: num
       {dialog && (
         <AddMailboxDialog
           fix={dialog.fix}
+          gmailSignIn={gmailSignIn}
           // The company's email from setup, when it is not a mailbox yet (owner, 2026-11-19).
           suggestedAddress={dialog.fix ? undefined : suggestedMailboxAddress(config.companyProfile?.email, config.mailboxes ?? [])}
           onClose={() => { refocus(dialog.fix ? `fix-${dialog.fix.id}` : 'add'); setDialog(null); }}

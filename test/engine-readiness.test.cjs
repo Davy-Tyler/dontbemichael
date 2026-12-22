@@ -37,12 +37,15 @@ const BAR = {
   'can run unattended': (p) => (p.autoModeFlag ? '' : 'no autoModeFlag'),
   'takes a model': (p) =>
     !p.supportsModel ? 'supportsModel is false' : p.modelFlag ? '' : 'supportsModel without a modelFlag',
-  'can be installed when missing': (p) => (p.installCommand ? '' : 'no installCommand'),
+  // The installer ladder runs a vendor's own installer when there is no npm
+  // package (Antigravity, cliInstall.ts chooseInstallRung).
+  'can be installed when missing': (p) => (p.installCommand || p.nativeInstallCommand ? '' : 'no installCommand or nativeInstallCommand'),
   'survives compaction and resume': (p) =>
     p.instructionsDelivery === 'system-level' ||
-    p.instructionsDelivery === 're-injected on compact'
+    p.instructionsDelivery === 're-injected on compact' ||
+    p.instructionsDelivery === 'session-start'
       ? ''
-      : 'no instructionsDelivery of system-level or re-injected on compact'
+      : 'no instructionsDelivery of system-level, re-injected on compact or session-start'
 };
 
 function gaps(id) {
@@ -59,7 +62,7 @@ test('every engine this build offers meets the preset readiness bar', () => {
   }
 });
 
-for (const id of ['codex', 'gemini']) {
+for (const id of ['codex', 'gemini', 'antigravity']) {
   test(`${id} keeps meeting the preset readiness bar`, () => {
     assert.deepEqual(gaps(id), [], `${id} preset lost something an office member needs`);
   });
@@ -81,7 +84,7 @@ test('the readiness bar rejects a preset with no instructionsDelivery', () => {
   const codex = ap.providerPreset('codex');
   assert.equal(
     BAR['survives compaction and resume']({ ...codex, instructionsDelivery: undefined }),
-    'no instructionsDelivery of system-level or re-injected on compact'
+    'no instructionsDelivery of system-level, re-injected on compact or session-start'
   );
 });
 

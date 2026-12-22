@@ -157,6 +157,12 @@ export function WhatsAppSettings({ focus }: { focus?: { seq: number } } = {}) {
       )}
       {restarting && <div role="status" style={hint}>{t('whatsapp.pickedRestart', { name: restarting })}</div>}
       {needsYou && acct?.statusReason && <div style={alertLine}>! {acct.statusReason}</div>}
+      {!needsYou && typeof acct?.quietSince === 'number' && (
+        <div style={{ ...hint, display: 'flex', alignItems: 'center', gap: 6, color: 'var(--cth-coral-text)' }}>
+          {t('whatsapp.quiet', { date: new Date(acct.quietSince).toLocaleDateString(undefined, { month: 'long', day: 'numeric' }) })}
+          <InfoTip label={t('whatsapp.quietLabel')} text={t('whatsapp.quietTip')} />
+        </div>
+      )}
       {confirming && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           <span style={{ fontSize: 13 }}>{t('whatsapp.removeSure')}{holder ? ` ${t('whatsapp.removeAffects', { name: holder })}` : ''}</span>

@@ -88,7 +88,7 @@ test('one card is open at a time, the newest by default; folded cards show the h
   // visible, until the owner picks another; a hidden card never is open.
   assert.match(src, /const pinned = openId !== undefined && \(openId === null \|\| cards\.some\(\(c\) => c\.key === openId && !hidden\.has\(c\.key\)\)\);/);
   assert.match(src, /const openKey = pinned \? openId : cards\.find\(\(c\) => !hidden\.has\(c\.key\)\)\?\.key;/);
-  assert.match(src, /const expanded = openKey === row\.key;/);
+  assert.match(src, /const expanded = openKey === row\.key( \|\| wideOn)?;/);
   // Typing pins the card, so a newer ask never folds it mid answer (review, 2026-10-01).
   assert.match(src, /onFocus=\{\(\) => setOpenId\(row\.key\)\}/);
   assert.match(src, /\{askHeadline\(open\.q\)\}/);
@@ -158,6 +158,26 @@ test('task detail: title under the id row, no running notes, the next step time 
   assert.equal((hive.match(/Write no running \\?"notes\\?" on a card \(house rule 8\)/g) || []).length, 2, 'Michael\'s business and legacy prompts');
   assert.doesNotMatch(read('src/main/closingTime.ts'), /says where the work stands and the next step/);
   for (const loc of ['en']) assert.match(JSON.parse(read(`src/renderer/src/i18n/locales/${loc}.json`)).kanban.nextAt, /\{\{when\}\}/, loc);
+});
+
+test('two cards with one id still get list keys of their own, on Needs you and on the Tasks board', () => {
+  // Value: protects=a card leaving the board leaves the screen; fails_when=cards that share an id share a React key, so the copy that leaves stays drawn until the window reloads; why_new=2026-12-14, a stale "Nick is stuck" stayed on Needs you after Michael reused a Done card's id; seam=parseTasks plus source pins on the two lists (no DOM harness)
+  const { parseTasks } = loadTs('src/renderer/src/components/hiveTasks.ts');
+  const tasks = parseTasks({ tasks: [
+    { id: 'nick-stuck', title: 'Nick is stuck', status: 'done' },
+    { id: 'nick-stuck', title: 'Nick is stuck', status: 'blocked' },
+    { id: 'other', title: 'Other', status: 'todo' },
+    { id: 'nick-stuck', title: 'Third', status: 'todo' }
+  ] });
+  assert.deepEqual(tasks.map((t) => t.id), ['nick-stuck', 'nick-stuck', 'other', 'nick-stuck'], 'the id stays as written, so answers find the card');
+  assert.deepEqual(tasks.map((t) => t.key), ['nick-stuck', 'nick-stuck~1', 'other', 'nick-stuck~2']);
+  // A made up key never matches another card's real id (ship review, 2026-12-15).
+  for (const ids of [['a', 'a', 'a~1'], ['a~1', 'a', 'a'], ['a', 'a~1', 'a', 'a~1']]) {
+    const made = parseTasks({ tasks: ids.map((id) => ({ id, title: id })) }).map((t) => t.key);
+    assert.equal(new Set(made).size, made.length, `${ids.join(',')} gives ${made.join(',')}`);
+  }
+  assert.ok(read('src/renderer/src/components/AskMeTab.tsx').includes('`${t.key ?? t.id}#${index}`'), 'each Needs you row is keyed by its card key and question');
+  assert.match(read('src/renderer/src/components/TasksKanban.tsx'), /<TaskCard\s+key=\{x\.key \?\? x\.id\}/);
 });
 
 test('a next step time that is not a date never reaches the card', () => {

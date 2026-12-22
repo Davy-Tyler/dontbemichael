@@ -11,9 +11,11 @@ import { REPO_URL } from './updateState';
  * Nothing else goes in the URL: no paths, names or logs. The one addition is
  * this office's recent automatic report fingerprints, in the Logs field, so a
  * person's report can be matched to the automatic issue
- * (docs/designs/auto-report-failures.md, E7): 12 hex characters each, at most 5.
+ * (docs/designs/auto-report-failures.md, E7): 12 hex characters each, at most 5;
+ * and how much memory the office used (shared/officeMemory.ts memoryLine,
+ * owner 2026-12-16), numbers only.
  */
-export function reportProblemUrl(p: { appVersion: string; platform: string; arch: string; osVersion?: string; fingerprints?: readonly string[] }): string {
+export function reportProblemUrl(p: { appVersion: string; platform: string; arch: string; osVersion?: string; fingerprints?: readonly string[]; memory?: string | null }): string {
   const os = p.platform === 'darwin' ? (p.arch === 'arm64' ? 'macOS (Apple Silicon)' : 'macOS (Intel)')
     : p.platform === 'win32' ? 'Windows'
     : p.platform === 'linux' ? 'Linux'
@@ -22,6 +24,11 @@ export function reportProblemUrl(p: { appVersion: string; platform: string; arch
   if (os) q.set('os', os);
   if (p.osVersion) q.set('os-version', p.osVersion.slice(0, 40));
   const fps = (p.fingerprints ?? []).filter((f) => /^[0-9a-f]{12}$/.test(f)).slice(0, 5);
-  if (fps.length) q.set('logs', `Recent automatic reports: ${fps.join(', ')}`);
+  const logs = [
+    ...(fps.length ? [`Recent automatic reports: ${fps.join(', ')}`] : []),
+    // Only the line memoryLine writes: words, numbers and units, nothing else.
+    ...(p.memory && /^Office memory: [\w .,();]+$/.test(p.memory) && p.memory.length <= 300 ? [p.memory] : [])
+  ];
+  if (logs.length) q.set('logs', logs.join('\n'));
   return `${REPO_URL}/issues/new?${q.toString()}`;
 }

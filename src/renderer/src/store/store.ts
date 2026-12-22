@@ -19,11 +19,12 @@ import { isCompactionCommand } from '@shared/providerAutomation';
 import { preferredAgentRole } from '@shared/agentRole';
 import { isInboxNudge } from '@shared/hiveNudge';
 import type { ScheduledMission } from '@shared/missions';
+import type { ModelMove } from '../hooks/modelMoves';
 import { chooseRosterSource } from './rosterSource';
 import { renamePatches, swapName } from '@shared/hireTemplates';
 import type { Handoff, JobChangeEntry, JobVersion, PlainWords } from '@shared/jobChange';
 import { canOpen } from '../shell/closingFloor';
-import { fileClosedPatch, fileShownPatch, type CenterClaim } from '../shell/wideCenter';
+import { cardFileClosedPatch, cardFileShownPatch, fileClosedPatch, fileShownPatch, wideCardStays, type CenterClaim, type WideCard } from '../shell/wideCenter';
 import { closeTab, openTab, retitleTab, type FileTab, type FixedView } from './fileTabs';
 import { afterLeave, attemptLeave } from './leaveGuard';
 import type { StoppedMember } from '@shared/agentExit';
@@ -55,6 +56,17 @@ export interface PendingRestart {
   now?: boolean;
   /** The last restart attempt failed; it is tried again on the next tick. */
   failed?: boolean;
+}
+
+/** Where the new model card's Upgrade stands (shell/newModels.ts). */
+export interface ModelUpgrade {
+  /** checking: the one test runs. refused: the account can't use it.
+   *  unchecked: the test could not run. unsaved: a change could not be saved. */
+  phase: 'checking' | 'refused' | 'unchecked' | 'unsaved';
+  /** The models the line names. */
+  labels: string[];
+  /** Other ticked models passed, so unticking the refused ones moves the rest. */
+  others?: boolean;
 }
 
 export interface BlockReason {
@@ -276,6 +288,18 @@ interface State {
   /** Who opened last, the 1:1 or the right column: that one takes the center
    *  (8A, shell/wideCenter.ts). Never remembered. */
   centerClaim: CenterClaim;
+  /** A long Needs you card open wide in the center (needs-you-card-wide.md):
+   *  set only by its Open wide button, never remembered (3A). */
+  wideCard: WideCard | null;
+  /** `back`: the owner sent it back (Back to the side, the row, Esc, the
+   *  strip), so it opens in the column with focus on it (M7). */
+  setWideCard: (key: string | null, opts?: { back?: boolean }) => void;
+  /** The last card the owner sent back by hand, for its slot to focus it. */
+  wideCardBack: { key: string; seq: number } | null;
+  /** A wide card that left the board with no edits closes; this line says
+   *  why, in a polite live region (2A). */
+  wideCardNote: { text: string; seq: number } | null;
+  setWideCardNote: (text: string) => void;
   sidebarTab: SidebarTab;
   godStatus: GodStatus;
   /** The office opening (DESIGN.md 7.24): the Clocking in card and the clock
@@ -350,9 +374,9 @@ interface State {
   /** Open the Needs you board from an owner action (the pill, the coral strip,
    *  a "for you" chip). Asks the board to put focus in a reply field (D10),
    *  on `taskId`'s card when given (D11). */
-  openNeedsYou: (opts?: { taskId?: string }) => void;
-  /** Bumped by openNeedsYou; the board focuses on each new seq. */
-  needsYouFocus: { seq: number; taskId?: string } | null;
+  openNeedsYou: (opts?: { taskId?: string; focus?: 'today' }) => void;
+  /** Bumped by openNeedsYou; the board focuses on each new seq. `today`: the Today card (next event chip). */
+  needsYouFocus: { seq: number; taskId?: string; focus?: 'today' } | null;
 
   updateAgent: (id: string, patch: Partial<Agent>) => void;
   /** Apply the team-wide Office engine selection to every saved spawn recipe. */
@@ -450,6 +474,11 @@ interface State {
    *  why, and whether the owner pressed Restart now. Cleared once restarted. */
   pendingRestart: Record<string, PendingRestart>;
   setPendingRestart: (agentId: string, entry: PendingRestart | undefined) => void;
+  /** Members waiting to restart on a newer model (hooks/modelMoves.ts). */
+  modelMoves: Record<string, ModelMove>;
+  setModelMove: (agentId: string, move: ModelMove | undefined) => void;
+  modelUpgrade: ModelUpgrade | null;
+  setModelUpgrade: (state: ModelUpgrade | null) => void;
   /** Park a message for an agent. Returns nothing; the flush loop delivers it.
    *  `meta.instruction`, when set, is what gets typed into the PTY instead of
    *  `text` (UI/card surfaces still show `text`). */
@@ -981,9 +1010,11 @@ function newQueuedId(): string {
 
 /** The store's part of a file taking the center from the wide 1:1: the 1:1 to
  *  the side, and the file named so its view focuses and says it opened. */
-function fileTakesCenter(s: { dockOpen: boolean; dockWide: boolean; dockSideForNow: boolean; fileOpened: { seq: number } | null }, id: string): Partial<Pick<State, 'dockSideForNow' | 'dockAsideForFile' | 'fileOpened'>> {
+function fileTakesCenter(s: { dockOpen: boolean; dockWide: boolean; dockSideForNow: boolean; fileOpened: { seq: number } | null; wideCard: WideCard | null }, id: string): Partial<Pick<State, 'dockSideForNow' | 'dockAsideForFile' | 'fileOpened' | 'wideCard'>> {
+  // A wide Needs you card goes to the side for now too (needs-you-card-wide.md, M6).
+  const card = cardFileShownPatch(s.wideCard) ?? {};
   const patch = fileShownPatch(s);
-  return patch ? { ...patch, fileOpened: { id, seq: (s.fileOpened?.seq ?? 0) + 1 } } : {};
+  return patch ? { ...patch, ...card, fileOpened: { id, seq: (s.fileOpened?.seq ?? 0) + 1 } } : card;
 }
 
 export const useStore = create<State>((set, get) => ({
@@ -1069,11 +1100,13 @@ export const useStore = create<State>((set, get) => ({
   panelWide: initialPanelWide,
   setPanelWide: (on) => {
     try { window.localStorage.setItem(LS_PANEL_WIDE, on ? '1' : '0'); } catch { /* noop */ }
-    set(on ? { panelWide: on, centerClaim: 'column', columnMinimized: false } : { panelWide: on });
+    set(on ? { panelWide: on, centerClaim: 'column', columnMinimized: false, wideCard: null } : { panelWide: on });
   },
   dockWide: initialDockWide,
   setDockWide: (on) => {
     try { window.localStorage.setItem(LS_DOCK_WIDE, on ? '1' : '0'); } catch { /* noop */ }
+    // The wide 1:1 opened last takes the center from a wide card (8A, E2).
+    if (on) set({ wideCard: null });
     set(on ? { dockWide: on, dockSideForNow: false, dockAsideForFile: false, centerClaim: 'dock' } : { dockWide: on, dockSideForNow: false, dockAsideForFile: false });
   },
   dockSideForNow: false,
@@ -1082,6 +1115,15 @@ export const useStore = create<State>((set, get) => ({
   clearFileOpened: () => set({ fileOpened: null }),
   setDockSideForNow: (on) => set({ dockSideForNow: on }),
   centerClaim: null,
+  wideCard: null,
+  setWideCard: (key, opts) => set((s) => ({
+    wideCard: key ? { key, asideForFile: false } : null,
+    // Only a return by hand focuses the card; any other change forgets it.
+    wideCardBack: opts?.back && s.wideCard ? { key: s.wideCard.key, seq: (s.wideCardBack?.seq ?? 0) + 1 } : null
+  })),
+  wideCardBack: null,
+  wideCardNote: null,
+  setWideCardNote: (text) => set((s) => ({ wideCardNote: { text, seq: (s.wideCardNote?.seq ?? 0) + 1 } })),
   sidebarTab: initialSidebarTab,
   godStatus: 'booting',
   messageQueues: initialQueues,
@@ -1129,7 +1171,7 @@ export const useStore = create<State>((set, get) => ({
     rightColumn: 'board',
     centerClaim: 'column', columnMinimized: false,
     ...officeView(s.floorView),
-    needsYouFocus: { seq: (s.needsYouFocus?.seq ?? 0) + 1, ...(opts?.taskId ? { taskId: opts.taskId } : {}) }
+    needsYouFocus: { seq: (s.needsYouFocus?.seq ?? 0) + 1, ...(opts?.taskId ? { taskId: opts.taskId } : {}), ...(opts?.focus ? { focus: opts.focus } : {}) }
   }))); },
   needsYouFocus: null,
 
@@ -1411,13 +1453,25 @@ export const useStore = create<State>((set, get) => ({
     }
     return { pendingRestart: next };
   }),
+  modelMoves: {},
+  setModelMove: (agentId, move) => set((s) => {
+    const next = { ...s.modelMoves };
+    if (move) next[agentId] = move; else delete next[agentId];
+    return { modelMoves: next };
+  }),
+  modelUpgrade: null,
+  setModelUpgrade: (state) => set({ modelUpgrade: state }),
   dockOpen: false,
   dockFocus: undefined,
   dockNavigation: 0,
   // Opening the 1:1 takes the center (8A); closing ends Esc's "for now" (7A).
-  setDock: (open, focus) => set((s) => open
+  setDock: (open, focus) => {
+    // The wide 1:1 opened last takes the center from a wide card (E2).
+    if (open && get().dockWide && get().wideCard) set({ wideCard: null });
+    set((s) => open
     ? { dockOpen: true, dockFocus: focus, centerClaim: 'dock', dockNavigation: s.dockNavigation + 1 }
-    : { dockOpen: false, dockFocus: undefined, dockSideForNow: false, dockAsideForFile: false, dockNavigation: s.dockNavigation + 1 }),
+    : { dockOpen: false, dockFocus: undefined, dockSideForNow: false, dockAsideForFile: false, dockNavigation: s.dockNavigation + 1 });
+  },
   enqueueMessage: (agentId, text, meta) =>
     set((s) => {
       const trimmed = text.trim();
@@ -1533,6 +1587,7 @@ export const useStore = create<State>((set, get) => ({
     if (view === 'file' || view === 'case-study') { set({ floorView: view }); return; }
     try { window.localStorage.setItem(LS_FLOOR_VIEW, view); } catch { /* per-Mac nicety only */ }
     // Another view chosen over the file: the 1:1 stays at the side (decision 2).
+    // A wide card a file moved goes back too: another view has no card (wideCardStays, M6).
     set({ floorView: view, lastFixedView: view, dockAsideForFile: false });
   },
   // A file opened from Task detail would land behind that dialog, so the
@@ -1542,11 +1597,16 @@ export const useStore = create<State>((set, get) => ({
   openFileTab: (tab) => set((s) => ({ ...openTab(s, { ...tab, openedAt: Date.now() }), floorView: 'file', taskDetailId: null, ...fileTakesCenter(s, tab.id) })),
   selectFileTab: (id) => set((s) => (s.fileTabs.some((f) => f.id === id) ? { activeFileTab: id, floorView: 'file', ...fileTakesCenter(s, id) } : {})),
   retitleFileTab: (id, title) => set((s) => retitleTab(s, id, title)),
-  closeFileTab: (id) => set((s) => {
+  closeFileTab: (id) => {
+    set((s) => {
     const r = closeTab(s, id);
     const floorView: FloorView = s.floorView !== 'file' ? s.floorView : r.select ?? s.lastFixedView;
     return { fileTabs: r.fileTabs, activeFileTab: r.activeFileTab, floorView, ...(fileClosedPatch(s, floorView) ?? {}) };
-  }),
+    });
+    // A wide card the file put aside comes back with the last file (M6).
+    const back = cardFileClosedPatch(get().wideCard, get().floorView);
+    if (back) set(back);
+  },
   setSidebarWidth: (px) => {
     const clamped = Math.min(1200, Math.max(320, Math.round(px)));
     try { window.localStorage.setItem(LS_SIDEBAR_WIDTH, String(clamped)); } catch { /* noop */ }
@@ -1557,6 +1617,13 @@ export const useStore = create<State>((set, get) => ({
     set({ sidebarTab: tab });
   }
 }));
+
+// A wide card goes back when its board leaves the column or the view (M6):
+// a person's panel, a closed column, or a view with no column. One place, so
+// every action that does that is covered (needs-you-card-wide.md, E2).
+useStore.subscribe((s) => {
+  if (s.wideCard && !wideCardStays(s)) useStore.setState({ wideCard: null });
+});
 
 export function selectedAgent(s: State): Agent | undefined {
   return s.agents.find(a => a.id === s.selectedId);

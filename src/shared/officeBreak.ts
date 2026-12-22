@@ -41,6 +41,20 @@ export function stopReasonFor(error: unknown): OfficeStopReason | null {
   return typeof error === 'string' && Object.prototype.hasOwnProperty.call(STOP_ERRORS, error) ? STOP_ERRORS[error] : null;
 }
 
+/** When a break ends, as the owner reads it: the time alone today, the
+ *  weekday too on another day (a weekly limit can be days away, issue 847),
+ *  and the date as well when it is six days or more ahead, where a weekday
+ *  alone could read as today. */
+export function breakTimeLabel(at: number, now: number, locale?: string | string[]): string {
+  const when = new Date(at);
+  const today = new Date(now);
+  const sameDay = when.getFullYear() === today.getFullYear() && when.getMonth() === today.getMonth() && when.getDate() === today.getDate();
+  const time: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+  if (sameDay) return when.toLocaleTimeString(locale, time);
+  const far = at - now >= 6 * 24 * 3600_000;
+  return when.toLocaleString(locale, far ? { ...time, weekday: 'short', month: 'short', day: 'numeric' } : { ...time, weekday: 'short' });
+}
+
 /** A stop only the owner can fix: shown as a counted Needs you card. */
 export function stopNeedsOwner(view: OfficeBreakView | null | undefined): boolean {
   return !!view && view.reason !== 'limit';

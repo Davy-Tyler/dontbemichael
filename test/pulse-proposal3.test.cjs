@@ -179,6 +179,8 @@ test('a transcript gives working time per request and the steps a setting refuse
   assert.equal(gateOfTool('mcp__claude_ai_Gmail__search', ''), 'connector');
   assert.equal(gateOfTool('Edit', 'The harness folder is plumbing only'), 'office-files');
   assert.equal(gateOfTool('Read', 'That folder is private'), 'folder');
+  // Max turns per run is gone (2026-12-21); transcripts from before keep its words.
+  assert.equal(gateOfTool('Bash', 'Stopped at the limit of 3 turns per run (Settings, Agents). Send a new message to carry on.'), 'turn-cap');
 });
 
 test('a long transcript is read with breaks, so hook frames and timers are not held up', async () => {
@@ -264,8 +266,8 @@ test('team memory reads each note\'s id, date, source and line, for the members 
 
 // ─── the plan's real cost, split by share of the work (owner, 2026-10-15) ──
 
-const { planFromAccount, planPrice, planCostFor, scaleSnapshot, usdPerMeterPoint, planRate, MIN_METER_POINTS, DAYS_PER_MONTH } = loadTs('src/shared/claudePlan.ts');
-const { readClaudePlan, forgetClaudePlan } = loadTs('src/main/claudeAccount.ts');
+const { planFromAccount, planPrice, listPrice, seatFromAccount, planLabelFromAccount, TEAM_SEAT_PRICES, planCostFor, scaleSnapshot, usdPerMeterPoint, planRate, MIN_METER_POINTS, DAYS_PER_MONTH } = loadTs('src/shared/claudePlan.ts');
+const { readClaudePlan, readClaudeAccount, forgetClaudePlan } = loadTs('src/main/claudeAccount.ts');
 
 test('the plan comes from Claude Code\'s account record, and the owner\'s price wins over the list price', () => {
   // Value: protects=a realistic cost on a plan; fails_when=Max 20x reads as 5x, a team plan gets a made up price, or the owner's price is ignored; why_new=owner 2026-10-15; seam=none; no_claim=current list prices (the owner's figure covers drift)
@@ -279,6 +281,29 @@ test('the plan comes from Claude Code\'s account record, and the owner\'s price 
   assert.equal(planPrice('team', undefined), null, 'a seat priced plan needs the owner\'s figure');
   assert.equal(planPrice('team', 150).monthly, 150);
   assert.equal(planPrice(null, 0), null);
+  // A Team seat named in the record has its list price (claude.com/pricing, 2026-12-19).
+  assert.deepEqual(TEAM_SEAT_PRICES, { standard: 25, premium: 125 });
+  assert.deepEqual(planPrice('team', undefined, { seat: 'premium', label: 'Claude Team' }), { plan: 'team', label: 'Claude Team', monthly: 125, source: 'detected' });
+  assert.equal(planPrice('team', undefined, { seat: 'standard' }).monthly, 25);
+  assert.equal(planPrice('team', 100, { seat: 'premium' }).monthly, 100, 'the owner\'s figure (billed yearly) still wins');
+  assert.equal(listPrice('enterprise', 'premium'), null, 'Enterprise bills by use: no list price');
+  assert.equal(listPrice('max-20x', 'premium'), 200, 'a seat only prices Team');
+  // The name Claude shows wins as the label (the $200 plan is now Ultra).
+  assert.equal(planPrice('max-20x', undefined, { label: 'Claude Ultra' }).label, 'Claude Ultra');
+});
+
+test('the Team seat and the plan\'s name are read loosely, and anything else is unknown', () => {
+  // Value: protects=a seat is priced only when the record names it; fails_when=an unknown tier guesses a price, or a long or blank name becomes a label; why_new=issue 847 (Team seat with no price showed $200 as spent); seam=none; no_claim=the exact seatTier strings Claude sends on Team
+  assert.equal(seatFromAccount('team_premium'), 'premium');
+  assert.equal(seatFromAccount('Standard'), 'standard');
+  assert.equal(seatFromAccount('enterprise_seat'), null);
+  assert.equal(seatFromAccount(null), null);
+  assert.equal(seatFromAccount(5), null);
+  assert.equal(planLabelFromAccount('Ultra'), 'Claude Ultra');
+  assert.equal(planLabelFromAccount('Claude Team'), 'Claude Team');
+  assert.equal(planLabelFromAccount('  '), null);
+  assert.equal(planLabelFromAccount('x'.repeat(41)), null);
+  assert.equal(planLabelFromAccount(undefined), null);
 });
 
 test('the period\'s plan cost counts only the days that have passed, and the split keeps each member\'s share', () => {
@@ -324,6 +349,12 @@ test('the plan is read from plan fields only, and a missing or broken record is 
   fs.writeFileSync(file, JSON.stringify({ oauthAccount: { organizationType: 'claude_max', organizationRateLimitTier: 'default_claude_max_20x', emailAddress: 'owner@example.com' } }));
   forgetClaudePlan();
   assert.equal(readClaudePlan(1, file), 'max-20x');
+  fs.writeFileSync(file, JSON.stringify({ oauthAccount: { organizationType: 'claude_team', seatTier: 'team_premium', planDisplayName: 'Team', hasExtraUsageEnabled: true, emailAddress: 'owner@example.com', accountUuid: 'u1' } }));
+  forgetClaudePlan();
+  assert.deepEqual(readClaudeAccount(1, file), { plan: 'team', seat: 'premium', label: 'Claude Team', extraUsage: true }, 'plan fields only: no email or id comes back');
+  fs.writeFileSync(file, JSON.stringify({ oauthAccount: { organizationType: 'claude_team', hasExtraUsageEnabled: 'yes' } }));
+  forgetClaudePlan();
+  assert.deepEqual(readClaudeAccount(1, file), { plan: 'team', seat: null, label: null, extraUsage: false }, 'extra usage only when the record says true');
   fs.writeFileSync(file, '{ not json');
   forgetClaudePlan();
   assert.equal(readClaudePlan(2, file), null);
@@ -336,7 +367,10 @@ test('the plan is read from plan fields only, and a missing or broken record is 
 test('Pulse shows the plan\'s cost with the pay per use figure behind the (i), and Settings takes an override', () => {
   // Value: protects=the owner's ask; fails_when=the money line shows pay per use dollars on a known plan, the (i) loses the pay per use figure, or the Settings price is not saved; why_new=owner 2026-10-15; seam=source pins; no_claim=pixel layout
   const view = fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/components/pulse/PulseView.tsx'), 'utf8');
-  assert.match(view, /<InfoTip text=\{view\.plan \? t\('pulse\.plan\.tip', \{ monthly: dollars\(view\.plan\.monthly\), payPerUse: money\(view\.plan\.payPerUse\) \}\)/);
+  assert.match(view, /<InfoTip text=\{\[\s*view\.plan \? t\('pulse\.plan\.tip', \{ monthly: dollars\(view\.plan\.monthly\), payPerUse: money\(view\.plan\.payPerUse\) \}\)/);
+  // With no price, the pay per use figure stays behind the (i), never as spent (issue 847).
+  assert.match(view, /view\.planUnpriced \? t\('pulse\.plan\.unpricedTip', \{ payPerUse: money\(s\.totalUsd\) \}\)/);
+  assert.match(view, /view\.extraUsage \? t\('pulse\.plan\.extraUsage'\) : ''/);
   assert.match(view, /t\('pulse\.plan\.ofPlan', \{ plan: view\.plan\.label \?\? t\('pulse\.plan\.yourPlan'\), monthly: dollars\(view\.plan\.monthly\) \}\)/);
   assert.equal((view.match(/<WhoBar /g) || []).length, 2, 'the money card is one total; who spent what is Team at work (owner, 2026-10-15)');
   const svc = fs.readFileSync(path.join(__dirname, '..', 'src/main/pulse.ts'), 'utf8');
@@ -347,6 +381,8 @@ test('Pulse shows the plan\'s cost with the pay per use figure behind the (i), a
   assert.match(settings, /\{cfgX\.claudeAuth !== 'apiKey' && \(/);
   const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/renderer/src/i18n/locales/en.json'), 'utf8'));
   assert.match(en.pulse.plan.tip, /\{\{payPerUse\}\} at pay per use prices/);
+  assert.match(en.pulse.plan.unpricedTip, /\{\{payPerUse\}\} at pay per use prices/);
+  assert.match(settings, /\{detectedPlan\?\.seatUnknown && planPriceVal\.trim\(\) === '' && \(/, 'on Team with no seat named, Settings says which seat costs what');
 });
 
 // ─── coverage audit, 2026-10-16: the backfill's rejected frames and floor controls ──
@@ -396,4 +432,19 @@ test('a step stopped from the floor counts as paused in the backfill, as hooks.t
   assert.equal(paused.deny && gated.deny, true);
   assert.equal(gateOfTool('Write', paused.reason), 'paused');
   assert.equal(gateOfTool('Bash', gated.reason), 'paused', 'a gated tool is a floor control, not the sandbox rule');
+});
+
+test('Settings reads the detected plan, and a Team seat reaches Pulse through the account record', () => {
+  // Value: protects=the Settings seat line shows only on Team with no seat named, and a named seat prices Pulse (issue 847); fails_when=seatUnknown shows on Pro or with a seat, Claude's own plan name is ignored, or index.ts prices Pulse without the account; why_new=the claude:plan handler and Pulse deps had no test; seam=pure helper plus a source pin; no_claim=the ten minute cache
+  const { detectedPlanView } = loadTs('src/shared/claudePlan.ts');
+  assert.deepEqual(detectedPlanView({ plan: 'team', seat: null, label: null, extraUsage: false }), { label: 'Claude Team', listMonthly: null, seatUnknown: true });
+  assert.deepEqual(detectedPlanView({ plan: 'team', seat: 'premium', label: 'Claude Team', extraUsage: false }), { label: 'Claude Team', listMonthly: 125, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: 'team', seat: 'standard', label: null, extraUsage: false }), { label: 'Claude Team', listMonthly: 25, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: 'pro', seat: null, label: null, extraUsage: false }), { label: 'Claude Pro', listMonthly: 20, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: 'max-20x', seat: null, label: 'Claude Ultra', extraUsage: false }), { label: 'Claude Ultra', listMonthly: 200, seatUnknown: false });
+  assert.deepEqual(detectedPlanView({ plan: null, seat: null, label: null, extraUsage: false }), { label: null, listMonthly: null, seatUnknown: false });
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
+  assert.match(main, /ipcMain\.handle\('claude:plan', \(\) => detectedPlanView\(readClaudeAccount\(\)\)\);/);
+  assert.match(main, /plan: \(\) => \{ const a = readClaudeAccount\(\); return planPrice\(a\.plan, readConfig\(\)\.planPriceMonthly, a\); \}/);
+  assert.match(main, /extraUsage: \(\) => readClaudeAccount\(\)\.extraUsage/);
 });

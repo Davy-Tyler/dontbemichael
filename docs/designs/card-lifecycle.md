@@ -271,6 +271,16 @@ one question rule made Michael park the rest):
 - **Triage is only a way in (D4).** A card already on the board that is moved
   back to "triage" returns to its last status, with who it waits on and its
   next time, and Michael is told.
+- **One id, one card (2026-12-14).** Michael writes `tasks.json` by hand and
+  once filed a new card under an old Done card's id. Cards that share an id
+  are left as written: neither is read as a reopen or moved back out of
+  Triage, Needs you and the Tasks view show each one, and an answer lands on
+  the card it was given on. The owner's moves and closes, the app's own
+  changes by id, a parked step's wake and a Waiting clock hold for that id
+  until Michael gives the newer card an id of its own; he is told once while
+  they share it. When he splits them, a Done card no longer on the board comes
+  back under an id of its own, so a Done card is still never lost
+  (`guardCards` in shared/cardGuards.ts).
 - **A parked step wakes on time (D7).** A To do card with "nextAt" is a
   durable reminder, the pattern of Dapr and Orleans reminders, Temporal timers
   and Letta's wake tool: at that time the app sends the card's person one
@@ -282,11 +292,44 @@ one question rule made Michael park the rest):
   in Schedules; what a run produces for the owner still goes on Ask me as a
   report card.
 
+### 11. Michael knows when a member has gone quiet (2026-12-15)
+
+On 15 Dec Michael asked Nick at 6:05 pm for two answers before a client call.
+Nick opened the request at 6:45 pm; at 6:51 pm the Mac slept and cut his turn
+off ("Your computer went to sleep mid-response"). The request sat unread for
+over an hour: the app wakes a member once per message, the roster told
+Michael "Nick busy" because his card was Doing, and both hourly standups
+reported nothing to fix without opening fleet.json. The two watches the app
+had cover a member stopped on a prompt (hooks.ts) and an engine busy but not
+reporting (silentWatch.ts), never a healthy, idle member that still owes work.
+
+Owner, eng review D1 B and D2 A: Michael is the orchestrator, so the app
+notices and tells him; it never sends the member's mail again itself.
+
+- **Gone quiet (shared/memberQuiet.ts).** A member is gone quiet when mail at
+  least 20 minutes old waits in its inbox and it has done no work for 20
+  minutes (longer than one long tool call), or when it has a Doing card, an
+  empty inbox and no work for 2 hours. Work is a new session, a prompt, a tool
+  call, a finished turn or a compaction; a Claude status tick is not, since it
+  comes while idle. Time asleep, and time the office is stopped or closing, is
+  not silence. Michael, a member on hold, one not running, one not reporting
+  or stuck on a prompt, and one the owner paused are left out.
+- **Michael hears it.** The board guard tick sends him one "has gone quiet"
+  note per episode and lists the member under TEAM MEMBERS GONE QUIET in every
+  turn while it lasts; the roster says "gone quiet", not "busy". He messages
+  the member naming what they owe, and that new message wakes them. If two of
+  his messages bring no work, he gets one "still quiet" note: hand the work to
+  a teammate, or ask the owner on Needs you. Work ends the episode. Episodes
+  live in memory: after a restart silence counts afresh.
+- **The standup works it.** Its focus says to message each member gone quiet;
+  an office on the 2026-12-01 text gets the new one at launch.
+
 ## What is not built
 
 The first proposal's history file, duties engine and thresholds (gone quiet,
 check back dates, unowned cards) are not built: the request loop covers the
-failure we saw. They wait for a real case.
+failure we saw. They wait for a real case. Check back dates came in section 8
+and members gone quiet in section 11.
 
 ## Decisions (owner, 2026-10-02)
 

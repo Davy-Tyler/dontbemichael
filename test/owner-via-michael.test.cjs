@@ -221,6 +221,86 @@ test('a restart that starts in time gets no follow up', async (t) => {
   assert.deepEqual(hive.inbox('god').map((m) => m.subject), ['Pam was restarted']);
 });
 
+test('isStuck holds from when Michael hears a member is stuck until they work again, and each change is reported', async (t) => {
+  // Value: protects=closing time stops waiting on a stuck member and waits again once it works; fails_when=isStuck is true before Michael heard (during the app's own restart), stays true after real work, or a change is not reported; why_new=2026-12-14, closing to switch business waited on a stuck Nick; seam=HookServer.isStuck and onStuckChange
+  const { server } = await office(t);
+  let clock = 1_000_000;
+  server.now = () => clock;
+  server.restartStuck = () => true;
+  const changes = [];
+  server.onStuckChange = (id) => changes.push([id, server.isStuck(id)]);
+  const prompt = { agent_id: 'pam', session_id: 's', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use WebFetch' };
+  await server.handle(prompt);
+  assert.equal(server.isStuck('pam'), false, 'the app restarts first: not stuck yet');
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'SessionStart', source: 'resume' });
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'check your inbox' });
+  assert.equal(server.isStuck('pam'), false, 'restarted and woken: not stuck');
+  clock += 18_000;
+  await server.handle(prompt);
+  assert.equal(server.isStuck('pam'), true, 'back after the restart: stuck');
+  assert.deepEqual(changes, [['pam', true]]);
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'UserPromptSubmit', prompt: 'a message' });
+  assert.equal(server.isStuck('pam'), true, 'a message arriving is not recovery');
+  clock += 60_000;
+  await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'PostToolUse', tool_name: 'WebFetch' });
+  assert.equal(server.isStuck('pam'), false);
+  assert.deepEqual(changes, [['pam', true], ['pam', false]]);
+  assert.equal(server.isStuck('nobody'), false);
+});
+
+test('each other way a member becomes stuck or gets going again is reported to closing time too', async (t) => {
+  // Value: protects=closing time stops and starts waiting on a stuck member whichever way Michael heard it; fails_when=the no window, restart timed out, prompt back after settle or restarted after all path drops onStuckChange, or a throwing listener breaks the hook; why_new=the isStuck test walks only the restart then prompt again path; seam=none
+  const prompt = { agent_id: 'pam', session_id: 's', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'needs your permission' };
+  const watch = (server) => { const changes = []; server.onStuckChange = (id) => changes.push([id, server.isStuck(id)]); return changes; };
+  // No window to restart them: stuck at once.
+  {
+    const { server } = await office(t);
+    server.restartStuck = () => false;
+    const changes = watch(server);
+    await server.handle(prompt);
+    assert.deepEqual(changes, [['pam', true]], 'no window');
+  }
+  // The restart's new session never started, then started after all.
+  {
+    const { server } = await office(t);
+    let clock = 1_000_000;
+    server.now = () => clock;
+    server.restartStuck = () => true;
+    const changes = watch(server);
+    await server.handle(prompt);
+    clock += 61_000;
+    server.checkStuckRestarts();
+    assert.deepEqual(changes, [['pam', true]], 'restart timed out');
+    clock += 30_000;
+    await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'SessionStart', source: 'resume' });
+    assert.deepEqual(changes, [['pam', true], ['pam', false]], 'restarted after all');
+  }
+  // Restarted, and the same prompt is still there once the restart settled.
+  {
+    const { server } = await office(t);
+    let clock = 1_000_000;
+    server.now = () => clock;
+    server.restartStuck = () => true;
+    const changes = watch(server);
+    await server.handle(prompt);
+    await server.handle({ agent_id: 'pam', session_id: 's2', hook_event_name: 'SessionStart', source: 'resume' });
+    clock += 61_000;
+    await server.handle(prompt);
+    assert.deepEqual(changes, [['pam', true]], 'back after the restart settled');
+  }
+  // A listener that throws never stops Michael hearing it.
+  {
+    const { hive, server } = await office(t);
+    server.restartStuck = () => false;
+    server.onStuckChange = () => { throw new Error('closing time is gone'); };
+    const logged = t.mock.method(console, 'error', () => {});
+    await server.handle(prompt);
+    assert.equal(logged.mock.callCount(), 1, 'the failure is logged');
+    assert.equal(server.isStuck('pam'), true);
+    assert.deepEqual(hive.inbox('god').map((m) => m.subject), ['Pam is stuck']);
+  }
+});
+
 test('with no window to restart them, Michael is told the member is stuck', async (t) => {
   const { hive, server } = await office(t);
   server.restartStuck = () => false;
@@ -266,20 +346,15 @@ test('Michael stuck on a prompt is restarted too, and the owner hears only if it
   }
 });
 
-test('with auto mode off, Michael\'s prompt is left for the owner, never restarted', async (t) => {
-  // Value: protects=an owner who turned auto mode off answers Michael's prompts and never sees him restarted mid ask; fails_when=Michael is restarted or the owner gets a stuck notice while auto mode is off, or a member stops being restarted; why_new=ship adversarial review 2026-11-09; seam=HookServer.getConfig
+test('Michael\'s prompt restarts him even where an older version left auto mode off', async (t) => {
+  // Value: protects=Michael never waits at a terminal prompt nobody answers; fails_when=a stored autoMode: false leaves his prompt for the owner again; why_new=owner 2026-12-21, the Autonomy setting is gone; seam=HookServer.getConfig
   const { server } = await office(t);
   const cfg = server.getConfig();
   server.getConfig = () => ({ ...cfg, autoMode: false });
   const restarted = [];
-  const notices = [];
   server.restartStuck = (id) => { restarted.push(id); return true; };
-  server.notify = (id, body) => { notices.push([id, body]); return true; };
   await server.handle({ agent_id: 'god', session_id: 's', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' });
-  assert.deepEqual(restarted, []);
-  assert.deepEqual(notices, []);
-  await server.handle({ agent_id: 'pam', session_id: 's', hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'needs your permission' });
-  assert.deepEqual(restarted, ['pam'], 'members are still restarted');
+  assert.deepEqual(restarted, ['god']);
 });
 
 test("Michael's own prompts are not relayed to himself", async (t) => {

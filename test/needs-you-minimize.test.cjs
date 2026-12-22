@@ -68,11 +68,13 @@ test('the column stays mounted and hidden while minimized, and the strip takes i
   // Value: protects=E1 (a terminal or a half written reply survives) and D1 (the count stays in sight); fails_when=minimizing unmounts the column, the strip is missing, the splitter or office keeps the full width, or a click on the strip at zero closes the column; why_new=owner 2026-11-05; seam=source pins
   const app = read('src/renderer/src/App.tsx');
   assert.match(app, /const minimized = columnMinimized && !wide;/, 'never while a panel is wide (E4)');
-  assert.match(app, /display: columnView && !minimized \? 'flex' : 'none'/, 'hidden, not unmounted');
-  assert.match(app, /\{columnShown && minimized && <NeedsYouRail \/>\}/);
+  // railed: the owner's minimize, or a wide Needs you card needing the room (needs-you-card-wide.md, 6A).
+  assert.match(app, /const railed = minimized \|\| cardStripOn;/);
+  assert.match(app, /display: columnView && !railed \? 'flex' : 'none'/, 'hidden, not unmounted');
+  assert.match(app, /\{columnShown && railed && <NeedsYouRail \/>\}/);
   assert.match(app, /\{columnFull && \(\s*<SidebarSplitter/);
   assert.match(app, /bleed=\{columnShown \? columnW \+ 10 : 0\}/);
-  assert.match(app, /target\.closest\(`#\$\{NEEDS_YOU_PILL_ID\}, \.cth-splitter, \[data-needs-you-rail\]`\)/);
+  assert.match(app, /target\.closest\(`#\$\{NEEDS_YOU_PILL_ID\}, #\$\{CARD_CENTER_ID\}, \.cth-splitter, \[data-needs-you-rail\], \[data-today-chip\]`\)/);
   // D12 itself is unchanged: the column is still locked open while asks wait.
   assert.match(read('src/renderer/src/shell/rightColumn.ts'), /return status === 'ready' && count > 0;/);
 });

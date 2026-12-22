@@ -83,9 +83,9 @@ async function injectFor(id, t) {
 test('the check covers every engine that claims the hive, and only those', () => {
   const claimed = AGENT_PROVIDER_PRESETS.filter(claimsHive).map((p) => p.id);
   assert.ok(claimed.includes('claude'), 'the engine this build offers must be in the set');
-  // Claude, Codex and Gemini are all that is left (owner, 2026-11-11), and
-  // every one of them claims the hive.
-  assert.deepEqual(claimed, ['claude', 'codex', 'gemini']);
+  // Claude, Codex and Gemini were all that was left (owner, 2026-11-11), then
+  // Antigravity came back as a new engine (issue #782); every one claims the hive.
+  assert.deepEqual(claimed, ['claude', 'codex', 'gemini', 'antigravity']);
 });
 
 test('every engine that claims the hive is spawned with the protocol', async (t) => {
@@ -99,6 +99,18 @@ test('every engine that claims the hive is spawned with the protocol', async (t)
         assert.ok(isProtocol(content), 'codex: config.toml must carry the protocol in developer_instructions');
         assert.deepEqual(injection.args.filter(isProtocol), [],
           'codex: the protocol must not also ride argv when delivered at system-level');
+        return;
+      }
+      if (preset.id === 'antigravity') {
+        // Its SessionStart hook answer carries the protocol (instructionsDelivery
+        // 'session-start'); argv carries only the short shift seed, so no
+        // command line limit is met (issue 768).
+        const { home, business } = office(st);
+        const hive = new HiveManager(() => home);
+        const inj = await hive.ensureAgent({ id: 'antigravity-2', name: 'Worker', provider: 'antigravity', cwd: business, isGod: false }, { businessFolder: business });
+        assert.ok(isProtocol(hive.injectedPromptFor('antigravity-2') ?? ''), 'antigravity: the hook server has the protocol to hand over');
+        assert.deepEqual(inj.args.filter(isProtocol), [], 'antigravity: the protocol must not ride argv');
+        assert.equal(inj.args[inj.args.indexOf('-i') + 1], "You're on shift; check your inbox");
         return;
       }
       // On Windows Claude reads it from a file: a command line holds 32,767

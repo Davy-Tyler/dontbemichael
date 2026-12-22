@@ -166,11 +166,14 @@ test('every engine bridge sends the secret, and the spawn hands it over without 
     return hiveSrc.slice(start, hiveSrc.indexOf('\n`;', start));
   };
   // The Claude shim (Codex runs it too) and the Gemini shim are the bridges
-  // left (Pi's went with Pi; Antigravity, Grok, OpenCode and the proxy with the
-  // other engines, owner 2026-11-11).
+  // left in hive.ts (Pi's went with Pi; Grok, OpenCode and the proxy with the
+  // other engines, owner 2026-11-11). Antigravity's bridge, written fresh for
+  // #782, lives in agyHookShim.ts and carries the same secret.
   for (const name of ['HOOK_SHIM', 'GEMINI_HOOK_SHIM']) {
     assert.match(shimBody(name), /hook_token[:= ]+process\.env\.HIVE_HOOK_SEAL/, name);
   }
+  const agyBridge = fs.readFileSync(path.resolve(__dirname, '../src/main/agyHookShim.ts'), 'utf8');
+  assert.match(agyBridge, /hook_token[:= ]+process\.env\.HIVE_HOOK_SEAL/, 'the Antigravity bridge sends the secret');
   assert.match(hiveSrc, /payload\.hook_token = process\.env\.HIVE_HOOK_SEAL \|\| null;/, 'the Claude shim emits');
 
   const { home, hive } = office(t);
@@ -199,4 +202,16 @@ test('the hook secret survives Research\'s subprocess scrub: its name is not one
   assert.equal(isInheritedSecret('HIVE_HOOK_TOKEN', 'a'.repeat(48)), true, 'the old name was stripped');
   assert.match(hiveSrc, /payload\.hook_token = process\.env\.HIVE_HOOK_SEAL \|\| null;/, 'the shim reads the same name');
   assert.doesNotMatch(hiveSrc, /HIVE_HOOK_TOKEN/);
+});
+
+test('the Claude and Gemini bridges give one answer only, even when their time limit fires during the write', () => {
+  // Value: protects=a deny the app sent reaches the engine as one JSON answer; fails_when=the 5 s timer or a socket error fires while the answer is still being written and adds a second answer (not JSON, so the deny is lost) or exits mid write; why_new=ship red team (exit moved into the write callback); seam=none; no_claim=the exact timing, which a test cannot hold
+  const src = fs.readFileSync(path.resolve(__dirname, '../src/main/hive.ts'), 'utf8');
+  const claude = src.slice(src.indexOf('const HOOK_SHIM = `'), src.indexOf('const GEMINI_HOOK_SHIM = `'));
+  const gemini = src.slice(src.indexOf('const GEMINI_HOOK_SHIM = `'));
+  assert.match(claude, /const fail = \(\) => \{\s*if \(settled\) return;\s*settled = true;/, 'a late fail adds nothing');
+  assert.match(claude, /const done = \(\) => \{ if \(settled\) return;/, 'done answers once');
+  assert.match(gemini, /const done = \(\) => \{\s*if \(settled\) return;\s*settled = true;/, 'Gemini done answers once');
+  assert.match(gemini, /setTimeout\(\(\) => \{ if \(!settled\) process\.exit\(0\); \}, 5000\)/, 'the Gemini time limit leaves a written answer alone');
+  assert.match(gemini, /c\.on\('error', \(\) => \{ if \(!settled\) process\.exit\(0\); \}\)/, 'a Gemini socket error leaves a written answer alone');
 });

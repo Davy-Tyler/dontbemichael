@@ -12,8 +12,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const loadTs = require('./load-ts.cjs');
+const { isPublicAddress } = loadTs('src/main/siteLogo.ts');
 
-const { isGlobalAddress, pictureType, fetchPicture, fetchPictures, guardedLookup, PICTURE_REDIRECTS } = loadTs('src/main/emailPictures.ts');
+const { pictureType, fetchPicture, fetchPictures, guardedLookup, PICTURE_REDIRECTS } = loadTs('src/main/emailPictures.ts');
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(24)]);
 const SVG = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
@@ -28,11 +29,19 @@ async function server(t, handler) {
 const onlyLocal = (ip) => ip === '127.0.0.1';
 const budget = () => ({ bytes: 15 * 1024 * 1024, until: Date.now() + 15_000 });
 
-test('only addresses on the open internet count as global', () => {
-  for (const ip of ['127.0.0.1', '10.1.2.3', '172.16.0.1', '172.31.255.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '224.0.0.1', '::1', '::', 'fe80::1', 'fd00::1', '::ffff:127.0.0.1', 'not an ip']) {
-    assert.equal(isGlobalAddress(ip), false, ip);
+test('only addresses on the open internet count, in the form URL writes them', () => {
+  // URL rewrites an IPv6 host before the check sees it: ::ffff:127.0.0.1
+  // arrives as ::ffff:7f00:1 (email pictures report, 2026-12-13).
+  const host = (link) => new URL(link).hostname.replace(/^\[|\]$/g, '');
+  for (const link of ['http://127.0.0.1/', 'http://10.1.2.3/', 'http://172.16.0.1/', 'http://192.168.1.1/', 'http://169.254.169.254/', 'http://100.64.0.1/', 'http://0.0.0.0/', 'http://224.0.0.1/',
+    'http://[::1]/', 'http://[::]/', 'http://[0:0:0:0:0:0:0:1]/', 'http://[fe80::1]/', 'http://[fd00::1]/', 'http://[fec0::1]/',
+    'http://[::ffff:127.0.0.1]/', 'http://[::ffff:169.254.169.254]/', 'http://[::ffff:10.0.0.1]/', 'http://[::ffff:192.168.1.1]/', 'http://[0:0:0:0:0:ffff:7f00:1]/',
+    'http://[::127.0.0.1]/', 'http://[::ffff:0:127.0.0.1]/', 'http://[2002:7f00:1::]/', 'http://[64:ff9b::127.0.0.1]/', 'http://[64:ff9b:1::a00:1]/',
+    'http://[2001:0:4136:e378:8000:63bf:80ff:fffe]/', 'http://[2001::7f00:1]/']) {
+    assert.equal(isPublicAddress(host(link)), false, link);
   }
-  for (const ip of ['93.184.216.34', '8.8.8.8', '172.32.0.1', '2606:4700::1111']) assert.equal(isGlobalAddress(ip), true, ip);
+  for (const link of ['http://93.184.216.34/', 'http://8.8.8.8/', 'http://172.32.0.1/', 'http://[2606:4700::1111]/', 'http://[::ffff:93.184.216.34]/']) assert.equal(isPublicAddress(host(link)), true, link);
+  assert.equal(isPublicAddress('not an ip'), false);
 });
 
 test('a picture is judged by its first bytes, never its claimed type', () => {
@@ -63,19 +72,33 @@ test('this Mac and the local network are never reached in the app', async (t) =>
   // A name that resolves to a private address, through the guarded lookup.
   const local = (_host, _opts, cb) => cb(null, [{ address: '127.0.0.1', family: 4 }]);
   assert.equal(await fetchPicture(`http://pictures.example:${new URL(base).port}/x.png`, budget(), { dnsLookup: local }), null, 'a name that points here');
+  // This Mac written as an IPv4 mapped IPv6 address, which URL turns to hex.
+  assert.equal(await fetchPicture(`http://[::ffff:127.0.0.1]:${new URL(base).port}/x.png`, budget()), null, 'a mapped address');
+  assert.equal(await fetchPicture(`http://[0:0:0:0:0:ffff:7f00:1]:${new URL(base).port}/x.png`, budget()), null, 'a mapped address written out');
+  // Value (extension): protects=a name whose DNS answer wraps this Mac in an IPv6 form is refused by the app's own check; fails_when=the request or the lookup falls back to a looser check than isPublicAddress; why_new=the name rows above answer plain 127.0.0.1, which every check refuses; seam=none
+  for (const address of ['::ffff:7f00:1', '::ffff:0:7f00:1', '2002:7f00:1::1', 'fec0::1', '2001:0:4136:e378:8000:63bf:80ff:fffe']) {
+    const wrapped = (_host, _opts, cb) => cb(null, [{ address, family: 6 }]);
+    assert.equal(await fetchPicture(`http://pictures.example:${new URL(base).port}/x.png`, budget(), { dnsLookup: wrapped }), null, address);
+    const err = await new Promise((resolve) => guardedLookup(wrapped)('x.example', {}, (e) => resolve(e)));
+    assert.equal(err?.code, 'EPRIVATE', `the lookup refuses ${address}`);
+  }
   assert.equal(seen.length, 0, 'nothing reached the server');
 });
 
 test('a redirect to a private address is refused, at each hop', async (t) => {
   const { base, port, seen } = await server(t, (req, res) => {
     if (req.url === '/to-literal') { res.writeHead(302, { Location: `http://127.0.0.2:${port}/x.png` }); res.end(); return; }
+    if (req.url === '/to-mapped') { res.writeHead(302, { Location: `http://[::ffff:127.0.0.1]:${port}/x.png` }); res.end(); return; }
     if (req.url === '/to-name') { res.writeHead(302, { Location: `http://inside.example:${port}/x.png` }); res.end(); return; }
     res.writeHead(200); res.end(PNG);
   });
   assert.equal(await fetchPicture(`${base}/to-literal`, budget(), { allowed: onlyLocal }), null);
   const inside = (_host, _opts, cb) => cb(null, [{ address: '10.0.0.5', family: 4 }]);
   assert.equal(await fetchPicture(`${base}/to-name`, budget(), { allowed: onlyLocal, dnsLookup: inside }), null);
-  assert.deepEqual(seen.map((r) => r.url), ['/to-literal', '/to-name'], 'only the first hops were fetched');
+  // The first hop is this test's server; every later hop meets the app's own check.
+  const firstHopThenApp = (ip) => ip === '127.0.0.1' || isPublicAddress(ip);
+  assert.equal(await fetchPicture(`${base}/to-mapped`, budget(), { allowed: firstHopThenApp }), null);
+  assert.deepEqual(seen.map((r) => r.url), ['/to-literal', '/to-name', '/to-mapped'], 'only the first hops were fetched');
 });
 
 test('a lookup with any private answer is refused (DNS rebinding)', async () => {

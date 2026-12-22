@@ -6,14 +6,15 @@ import { join } from 'node:path';
 import { resolveCommand, userShellPath } from './shellEnv';
 import { expandTilde } from './fs';
 import { projectDir, projectKey } from './transcript';
-import { lastAssistantText, transcriptFile } from './transcriptText';
+import { lastAnsweredBy, lastAssistantText, transcriptFile } from './transcriptText';
 import { ensureKilled } from './procKill';
 import { Terminal } from '@xterm/headless';
 import { ANSWER_MARK, screenAnswer, screenThinking } from './screenAnswer';
 import { tokenizeCommand } from '../shared/commandLine';
+import { claudeCommand } from '../shared/agentProvider';
 import { hiddenPromptInput, pasteSafe } from '../shared/pasteSafe';
 import { buildCmdCommandLine } from './pty';
-import { exitCause, plainLines } from '../shared/agentExit';
+import { exitCause, missingCommand, plainLines, type MissingCommand, type PtyLaunch } from '../shared/agentExit';
 
 /**
  * Shared helper: run a HIDDEN interactive claude session (ephemeral PTY) and
@@ -81,6 +82,13 @@ export interface HiddenClaudeOptions {
    *  a headless terminal, for a live preview (screenAnswer.ts). The result
    *  still comes from the transcript. */
   onScreenText?: (text: string) => void;
+  /** With noTools, whether the text in the transcript is the whole answer
+   *  yet. A model can write a sentence ("I'll check this first.") as its own
+   *  block before the answer, and the poll would take that sentence as the
+   *  answer (Work style update card, 2026-12-17). When this says no, the call
+   *  waits for the screen to go quiet after the turn and takes the last text
+   *  then. Leave it out to take the first text that lands. */
+  answerReady?: (text: string) => boolean;
   /** The session has the prompt: it is reading, not starting any more. For a
    *  waiting screen's steps (owner, 2026-10-23). */
   onPromptSent?: () => void;
@@ -141,7 +149,7 @@ export function setHiddenClaudeAuthEnv(source: () => Record<string, string>): vo
 /** Why a session ended before it answered, from the screen it left, as a
  *  closed word for the office log and the failure report: a startup question
  *  it stopped on, or what agentExit reads from its last lines. */
-export type HiddenExitCause = 'trust-folder' | 'bypass-warning' | 'overloaded' | 'rate-limited' | 'retrying' | ReturnType<typeof exitCause>;
+export type HiddenExitCause = 'trust-folder' | 'bypass-warning' | 'overloaded' | 'rate-limited' | 'retrying' | 'blank' | ReturnType<typeof exitCause>;
 export function hiddenExitCause(tail: string): HiddenExitCause {
   // Claude Code draws words with cursor moves, so the plain text has no spaces.
   const text = plainLines(tail).slice(-30).join('\n').toLowerCase().replace(/\s+/g, '');
@@ -156,6 +164,14 @@ export function hiddenExitCause(tail: string): HiddenExitCause {
   if (/rate_limit_error|apierror\(429|usagelimitreached/.test(text)) return 'rate-limited';
   if (/retryingin\d/.test(text)) return 'retrying';
   return 'other';
+}
+
+/** What the screen showed when a prompt was never taken (issue 826): the
+ *  same words as a timeout, or `blank` when Claude never drew anything, so a
+ *  report can tell a waiting screen from a session that never started. */
+export function notTakenCause(tail: string): HiddenExitCause {
+  if (!plainLines(tail).some((l) => l.trim())) return 'blank';
+  return hiddenExitCause(tail);
 }
 
 /** What to do about a prompt not yet seen in the session's transcript: keep
@@ -191,9 +207,15 @@ export interface HiddenClaudeResult {
   ok: boolean;
   /** The assistant's final text response (stripped of any TUI framing). */
   text?: string;
+  /** With text: the model that wrote it, or the API error Claude Code wrote in
+   *  its place (modelTest.ts). */
+  answeredBy?: { model?: string; apiError?: string };
   error?: string;
   /** Set when the session ended before it answered. */
   exitCause?: HiddenExitCause;
+  /** For a failure report (issue 836/837): how Claude was started and, for a
+   *  missing command, which one. Fixed words only. */
+  exitContext?: { launch: PtyLaunch; missing?: MissingCommand };
 }
 
 export { pasteSafe };
@@ -264,7 +286,9 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     }
     opts = { ...opts, cwd };
 
-    const binary = tokenizeCommand((opts.command || 'claude').trim())[0] || 'claude';
+    // Callers pass the office default, which follows Michael's engine: only a
+    // Claude is run here (issue 866).
+    const binary = tokenizeCommand(claudeCommand(opts.command))[0];
     const exe = resolveCommand(binary);
     const disallowed = opts.disallowedTools ?? ['Edit', 'Write', 'NotebookEdit'];
     const addDirs = (opts.addDirs ?? []).filter((d) => d && existsSync(d));
@@ -316,6 +340,10 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     // containing spaces (C:\Users\<First Last>\AppData\Roaming\npm\claude.cmd)
     // does not split on spaces under cmd.exe (#426).
     const { file: spawnFile, args: spawnArgs } = hiddenClaudeLaunch(process.platform, exe, args);
+    // How it was started, for a failure report (issue 837): never the path.
+    const launch: PtyLaunch = !/[\\/]/.test(exe) || !existsSync(exe) ? 'unresolved'
+      : process.platform !== 'win32' ? 'direct'
+      : /\.(exe|com)$/i.test(exe) ? 'exe' : 'cmd';
     const auth = hiddenClaudeAuthEnv();
     let isolated: { dir: string; env: Record<string, string> } | null = null;
     if (opts.isolateConfig) {
@@ -412,6 +440,13 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
     const finish = (r: HiddenClaudeResult) => {
       if (settled) return;
       settled = true;
+      // Read before the transcript is removed below.
+      const answeredBy = r.ok ? lastAnsweredBy(transcriptFile(sessionDir(), sessionId)) : null;
+      if (answeredBy) r = { ...r, answeredBy };
+      if (!r.ok) {
+        const missing = r.exitCause === 'command-not-found' ? missingCommand(tail) : null;
+        r = { ...r, exitContext: { launch, ...(missing ? { missing } : {}) } };
+      }
       tail = '';
       if (bootTimer) { clearTimeout(bootTimer); bootTimer = null; }
       if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
@@ -492,7 +527,14 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
             if (promptTimer) { clearInterval(promptTimer); promptTimer = null; }
             return;
           }
-          if (wait.verdict === 'give-up') { finish({ ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)' }); return; }
+          if (wait.verdict === 'give-up') {
+            // What the screen showed instead, so the report names it (issue 826).
+            const cause = notTakenCause(tail);
+            finish(cause === 'other'
+              ? { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)' }
+              : { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)', exitCause: cause });
+            return;
+          }
           ptyProc.write('\r');
         }, ENTER_AGAIN_MS);
       }, afterImages + 140);
@@ -503,7 +545,7 @@ export function runHiddenClaude(prompt: string, opts: HiddenClaudeOptions): Prom
       if (opts.noTools) {
         answerPoll = setInterval(() => {
           const text = ownAnswer();
-          if (text) finish({ ok: true, text });
+          if (text && (opts.answerReady?.(text) ?? true)) finish({ ok: true, text });
         }, ANSWER_POLL_MS);
       }
     };

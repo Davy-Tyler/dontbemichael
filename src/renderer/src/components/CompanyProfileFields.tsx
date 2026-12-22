@@ -6,6 +6,7 @@ import { SocialLinks } from './SocialLinks';
 import { HoursPicker } from './HoursPicker';
 import { LanguagesPicker } from './LanguagesPicker';
 import { currencyOptions } from '@shared/currencies';
+import { CONTACT_EMAIL } from '@shared/appName';
 import {
   ENTITY_TYPES, SERVICE_AREAS,
   type CompanyAddress, type CompanyProfile, type RequiredProfileField
@@ -89,7 +90,7 @@ export function CompanyProfileFields({ value, onChange, parts, needsIndustry, mi
         <>
           <Panel>
           {businessName && (
-            <Field label={t('onboarding.business.nameLabel')} required>
+            <Field label={t('onboarding.business.nameLabel')} required info={t('onboarding.business.countInfo', { email: CONTACT_EMAIL })}>
               <input value={businessName.value} onChange={(e) => businessName.onChange(e.target.value)}
                 aria-required className="cth-input" style={fieldStyle} />
             </Field>
@@ -246,12 +247,13 @@ export function CompanyProfileFields({ value, onChange, parts, needsIndustry, mi
 
 /** A field in the app's style (fieldText): its label, then the control, then
  *  any hint; a required one says so beside its label. */
-function Field({ label, required, hint, group, children }: { label: string; required?: boolean; hint?: string; group?: boolean; children: ReactNode }) {
+function Field({ label, required, hint, info, group, children }: { label: string; required?: boolean; hint?: string; info?: string; group?: boolean; children: ReactNode }) {
   const { t } = useTranslation();
   return (
     <SharedField
       label={required ? <>{label}{' '}<span style={requiredMark}>{t('companyProfile.required')}</span></> : label}
       note={hint}
+      info={info}
       read={group}
     >{children}</SharedField>
   );

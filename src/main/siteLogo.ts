@@ -64,9 +64,12 @@ for (const [net, bits] of [
   ['192.0.0.0', 24], ['192.0.2.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24],
   ['224.0.0.0', 4], ['240.0.0.0', 4]
 ] as const) blocked.addSubnet(net, bits, 'ipv4');
-// IPv4 compatible (::/96), 6to4 (2002::/16) and local NAT64 (64:ff9b:1::/48)
-// can wrap a private IPv4 address, so none of them is public here (ship review).
-for (const [net, bits] of [['::', 96], ['::1', 128], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['2001:db8::', 32], ['100::', 64], ['2002::', 16], ['64:ff9b:1::', 48]] as const) blocked.addSubnet(net, bits, 'ipv6');
+// IPv4 compatible (::/96), IPv4 translated (::ffff:0:0/96), 6to4 (2002::/16)
+// and local NAT64 (64:ff9b:1::/48) can wrap a private IPv4 address, so none of
+// them is public here (ship review; email pictures report, 2026-12-13). Teredo
+// (2001::/32) carries an IPv4 address too (2026-12-17). Old site local
+// (fec0::/10) is never public either.
+for (const [net, bits] of [['::', 96], ['::1', 128], ['::ffff:0:0:0', 96], ['fc00::', 7], ['fe80::', 10], ['fec0::', 10], ['ff00::', 8], ['2001::', 32], ['2001:db8::', 32], ['100::', 64], ['2002::', 16], ['64:ff9b:1::', 48]] as const) blocked.addSubnet(net, bits, 'ipv6');
 
 /** The IPv4 address inside an IPv4 mapped or NAT64 IPv6 address, if any. */
 function embeddedV4(ip: string): string | null {

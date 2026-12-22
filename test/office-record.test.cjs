@@ -264,7 +264,7 @@ test('main writes office.json only when the office itself changes, and backfills
 
 test('only saves that describe the office count, and the backfill needs the office to agree', () => {
   assert.equal(rec.touchesOffice({ harnessHome: '/x' }), false, 'switching offices');
-  assert.equal(rec.touchesOffice({ autoMode: true }), false);
+  assert.equal(rec.touchesOffice({ strongKeepalive: true }), false);
   for (const k of rec.OFFICE_FIELDS) assert.equal(rec.touchesOffice({ [k]: undefined }), true, k);
   const agents = { oscar: { id: 'oscar', cwd: `${DOCS}/Finance` }, pam: { id: 'pam', cwd: `${DOCS}/Admin/` } };
   assert.equal(rec.configMatchesRegistry(cfg, agents, false), true, 'same folders (a trailing slash is the same folder)');

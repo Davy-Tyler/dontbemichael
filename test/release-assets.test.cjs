@@ -7,10 +7,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { selectAssets, filterSums, releaseNotes, windowsSection } = require('../tools/release-assets.cjs');
+const { selectAssets, shipsLinux, filterSums, releaseNotes, windowsSection, linuxSection } = require('../tools/release-assets.cjs');
 
 const mac = ['Dont-Be-Michael-0.1.1-mac-universal.dmg', 'Dont-Be-Michael-0.1.1-mac-universal.zip', 'Dont-Be-Michael-0.1.1-mac-universal.zip.blockmap', 'latest-mac.yml'];
 const win = ['Dont-Be-Michael-0.1.1-win-x64-setup.exe', 'Dont-Be-Michael-0.1.1-win-x64-setup.exe.blockmap', 'latest.yml'];
+const linux = ['Dont-Be-Michael-0.1.1-linux-x86_64.AppImage', 'Dont-Be-Michael-0.1.1-linux-x86_64.AppImage.blockmap', 'Dont-Be-Michael-0.1.1-linux-x86_64.deb', 'latest-linux.yml'];
 const junk = ['SHA256SUMS-macos-latest.txt', 'builder-debug.yml'];
 
 test('Windows ships on rc tags, and on clean tags only with the switch on', () => {
@@ -41,10 +42,38 @@ test('checksums and notes match what was published', () => {
   assert.match(fs.readFileSync(path.resolve(__dirname, '../RELEASE.md'), 'utf8'), /<!-- windows -->[\s\S]+win-x64-setup\.exe[\s\S]+<!-- \/windows -->/, 'RELEASE.md keeps its Windows section between the markers');
 });
 
-test('the release workflow builds Windows as a beta leg and publishes through the gate', () => {
+test('Linux ships on every tag when its leg built the full set, and never half of it', () => {
+  // Value: protects=a release offers Linux only when both installers and latest-linux.yml are there, with no switch; fails_when=a failed Linux leg leaves a lone .deb, AppImage or latest-linux.yml on the release, or Linux waits on a switch or an rc tag; why_new=Linux ships from 0.6.4 (owner, 2026-12-16); seam=none
+  const all = [...mac, ...win, ...linux, ...junk];
+  const clean = selectAssets(all, 'v0.1.1', '');
+  assert.equal(clean.linux, true);
+  assert.deepEqual(clean.files, [...mac, ...linux].sort(), 'a clean tag ships Linux without any switch');
+  assert.deepEqual(selectAssets(all, 'v0.1.1', 'on').files, [...mac, ...win, ...linux].sort());
+  for (const missing of linux.filter((n) => !n.endsWith('.blockmap'))) {
+    const partial = selectAssets([...mac, ...linux.filter((n) => n !== missing)], 'v0.1.1', '');
+    assert.equal(partial.linux, false, `no Linux without ${missing}`);
+    assert.deepEqual(partial.files, [...mac].sort(), `nothing from Linux is published without ${missing}`);
+  }
+  assert.equal(shipsLinux([...mac]), false);
+  const sums = 'aaa  Dont-Be-Michael-0.1.1-mac-universal.dmg\nddd  Dont-Be-Michael-0.1.1-linux-x86_64.deb\n';
+  assert.equal(filterSums(sums, clean.files), sums, 'the .deb keeps its checksum line');
+  const md = 'Mac\n<!-- linux -->\nLinux row\n<!-- /linux -->\nmore\n<!-- linux -->\nLinux steps\n<!-- /linux -->\n';
+  assert.equal(releaseNotes(md, true, 'v0.1.1', false), 'Mac\nmore\n', 'every Linux section goes when Linux did not build');
+  assert.equal(releaseNotes(md, true, 'v0.1.1'), md, 'Linux stays by default');
+  assert.equal(linuxSection(md), '<!-- linux -->\nLinux row\n<!-- /linux -->\n\n<!-- linux -->\nLinux steps\n<!-- /linux -->\n');
+  const notes = fs.readFileSync(path.resolve(__dirname, '../RELEASE.md'), 'utf8');
+  assert.match(linuxSection(notes), /linux-x86_64\.deb[\s\S]+linux-x86_64\.AppImage/, 'RELEASE.md offers both Linux files between the markers');
+  assert.doesNotMatch(notes, /Linux will follow/);
+});
+
+test('the release workflow builds Windows and Linux as legs that may fail and publishes through the gate', () => {
   const wf = fs.readFileSync(path.resolve(__dirname, '../.github/workflows/release.yml'), 'utf8');
   assert.match(wf, /- os: windows-2022\n\s+args: --win/);
-  assert.match(wf, /continue-on-error: \$\{\{ matrix\.os == 'windows-2022' \}\}/, 'only the Windows leg may fail (R1)');
+  assert.match(wf, /- os: ubuntu-24\.04\n\s+args: --linux/);
+  assert.match(wf, /continue-on-error: \$\{\{ matrix\.os != 'macos-latest' \}\}/, 'only the Mac leg must pass (R1)');
+  assert.match(wf, /dist\/\*\.deb/, 'the .deb is uploaded from the Linux leg');
+  assert.match(wf, /release\/\*\.deb/, 'and published');
+  assert.match(wf, /ls \*\.dmg \*\.zip \*\.exe \*\.AppImage \*\.deb/, 'and gets a checksum');
   assert.match(wf, /- name: Package installers\n\s+shell: bash/, 'bash on the pwsh default Windows runner');
   assert.match(wf, /node tools\/release-assets\.cjs artifacts release RELEASE\.md release-notes\.md/);
   assert.match(wf, /WINDOWS_RELEASE: \$\{\{ vars\.WINDOWS_RELEASE \}\}/);
@@ -132,7 +161,7 @@ test('an rc release page links to its own tag, never to latest, and both tools r
   assert.equal(windowsSection(md), '<!-- windows -->\nWindows row\n<!-- /windows -->\n');
   assert.equal(windowsSection('no markers'), '');
   const links = fs.readFileSync(path.resolve(__dirname, '../tools/check-release-links.cjs'), 'utf8');
-  assert.match(links, /const \{ windowsSection \} = require\('\.\/release-assets\.cjs'\);/);
+  assert.match(links, /const \{ windowsSection, linuxSection \} = require\('\.\/release-assets\.cjs'\);/);
   assert.doesNotMatch(links, /<!-- windows -->\[/, 'no second copy of the marker pattern');
   assert.match(links, /version\.includes\('-'\)\n\s+\? `https:\/\/github\.com\/agentvivekkumar\/dontbemichael\/releases\/download\/v\$\{version\}\/`/, 'the live check reads an rc from its tag');
 });

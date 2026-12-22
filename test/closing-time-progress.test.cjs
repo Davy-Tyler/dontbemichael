@@ -44,7 +44,9 @@ function floor(opts = {}) {
     () => ({ send: (channel, ev) => { if (channel === 'app:closingTime') events.push(ev); } }),
     () => { concluded++; },
     control,
-    opts.silent ? (id) => opts.silent.has(id) : undefined
+    opts.silent ? (id) => opts.silent.has(id) : undefined,
+    opts.stuck ? (id) => opts.stuck.has(id) : undefined,
+    opts.godOnBreak ? () => opts.godOnBreak.on : undefined
   );
   const route = (from, subject, targets = ['god']) => ct.onRouted({ from, subject, to: targets[0] }, targets);
   // Closing time arms a 6-minute timer; cancel it so the test process ends.
@@ -141,7 +143,7 @@ test('COMPLETE closes the app after the grace, not before', (t) => {
 test('every update names who confirmed, who is still working, and Michael', (t) => {
   const f = floor({ t, workers: ['pam', 'dwight', 'jim'] });
   f.ct.start();
-  assert.deepEqual(last(f.events), { phase: 'started', acked: 0, total: 3, confirmed: [], waiting: ['pam', 'dwight', 'jim'], excused: [], notReporting: [], godId: 'god', godLive: true, relaunch: false });
+  assert.deepEqual(last(f.events), { phase: 'started', acked: 0, total: 3, confirmed: [], waiting: ['pam', 'dwight', 'jim'], excused: [], notReporting: [], stuck: [], godId: 'god', godLive: true, relaunch: false });
   f.route('dwight', 'CLOSING-TIME-ACK');
   assert.deepEqual(last(f.events).confirmed, ['dwight']);
   assert.deepEqual(last(f.events).waiting, ['pam', 'jim']);
@@ -688,6 +690,135 @@ test('a team member that is not reporting is shown apart, not waited on, and Mic
   assert.equal(f.sent.filter((m) => /still waiting on the team/.test(m.subject)).length, 0);
 });
 
+test('a team member stuck on a prompt is shown apart, not waited on, and Michael hears once and that everyone else confirmed', (t) => {
+  // Value: protects=closing time finishes when a member is stuck on a prompt only a person could answer (its turn never ends, so it can never confirm); fails_when=it stays in waiting, COMPLETE is refused over it, Michael is not told, is told twice, or never hears everyone else confirmed, or a member going again is not waited on; why_new=2026-12-14, closing to switch business waited 10 minutes on a stuck Nick after the other four confirmed; seam=the stuck callback (main passes hooks isStuck)
+  const stuck = new Set();
+  const f = floor({ t, workers: ['pam', 'nick'], stuck });
+  f.ct.start();
+  f.route('pam', 'CLOSING-TIME-ACK');
+  assert.deepEqual(last(f.events).waiting, ['nick'], 'waited on while working');
+  stuck.add('nick');
+  f.ct.refresh('nick');
+  const ev = last(f.events);
+  assert.deepEqual(ev.waiting, []);
+  assert.deepEqual(ev.stuck, ['nick']);
+  assert.deepEqual(ev.notReporting, []);
+  const told = () => f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: Nick is stuck');
+  assert.equal(told().length, 1);
+  assert.match(told()[0].body, /stuck on a prompt only a person could answer, so no CLOSING-TIME-ACK will come from Nick\. Do not wait for it; send CLOSING-TIME-COMPLETE once everyone else has acknowledged\./);
+  assert.doesNotMatch(told()[0].body, /[–—]| - /, 'no dashes in what Michael reads');
+  const allIn = () => f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: everyone has confirmed');
+  assert.equal(allIn().length, 1, 'Michael hears the rest are in, so he closes');
+  // The stuck member is named as not waited on, never counted as confirmed (ship review, 2026-12-15).
+  assert.match(allIn()[0].body, /^Every team member the app waits on has sent CLOSING-TIME-ACK: [^\n]+\. Their notes are in your inbox[^\n]*\. Not waited on, as you were told: Nick \(nick\)\./);
+  assert.doesNotMatch(allIn()[0].body.match(/CLOSING-TIME-ACK: ([^.]+)\./)[1], /Nick/, 'Nick is not among those who confirmed');
+  assert.doesNotMatch(allIn()[0].body, /nobody|[–—]| - /);
+  f.ct.refresh('nick');
+  assert.equal(told().length, 1, 'once');
+  // Going again before closing ends: waited on after all.
+  stuck.delete('nick');
+  f.ct.refresh('nick');
+  assert.deepEqual(last(f.events).waiting, ['nick']);
+  assert.equal(f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: wait for Nick after all').length, 1);
+  f.route('god', 'CLOSING-TIME-COMPLETE', ['human']);
+  assert.notEqual(last(f.events).phase, 'complete', 'refused while Nick works again');
+  stuck.add('nick');
+  f.ct.refresh('nick');
+  assert.equal(told().length, 2, 'stuck again: Michael hears again');
+  f.route('god', 'CLOSING-TIME-COMPLETE', ['human']);
+  assert.equal(last(f.events).phase, 'complete', 'COMPLETE is accepted with only a stuck member left');
+});
+
+test('a stuck member going again after Michael heard everyone confirmed stops the repeats, and he hears it afresh once they confirm', (t) => {
+  // Value: protects=Michael never closes before a member who is working again saves its work; fails_when=the "everyone has confirmed (again)" repeats keep telling him not to wait after "wait for Nick after all", or no new all in note comes once Nick confirms; why_new=ship review 2026-12-15, the stuck path sends the all in note while Nick is stuck, and going again never reset it; seam=the stuck callback and the all in timer
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stuck = new Set(['nick']);
+  const f = floor({ t, workers: ['pam', 'nick'], stuck });
+  f.ct.start();
+  f.route('pam', 'CLOSING-TIME-ACK');
+  const allIn = (again) => f.sent.filter((m) => m.to === 'god' && m.subject === (again ? 'Closing time: everyone has confirmed (again)' : 'Closing time: everyone has confirmed'));
+  assert.equal(allIn(false).length, 1);
+  stuck.delete('nick');
+  f.ct.refresh('nick');
+  assert.equal(f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: wait for Nick after all').length, 1);
+  t.mock.timers.tick(ClosingTimeController.ALL_IN_REMIND_MS * (ClosingTimeController.ALL_IN_REMINDERS + 1));
+  assert.equal(allIn(true).length, 0, 'no repeat says not to wait while Nick works');
+  f.route('nick', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(false).length, 2, 'told afresh once Nick confirmed');
+  // The repeats also stop on their own while anyone is waited on.
+  assert.match(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'src/main/closingTime.ts'), 'utf8'), /if \(!this\.active \|\| this\.concluded \|\| left <= 0 \|\| this\.pendingIds\(\)\.length > 0\) return;/);
+});
+
+test('a member back after Michael heard everyone confirmed is waited on, and he hears everyone confirmed afresh once it confirms', (t) => {
+  // Value: protects=Michael closes only once a member back mid close saved its work; fails_when=revive or the reporting again step leaves the all in note marked sent, so no new "everyone has confirmed" comes after the member confirms; why_new=only the stuck path's reset was tested; seam=none
+  const allIn = (f) => f.sent.filter((m) => m.to === 'god' && m.subject === 'Closing time: everyone has confirmed');
+  // A terminal that ended comes back (revive).
+  const f = floor({ t });
+  f.ct.start();
+  f.setLive(['god', 'pam']);
+  f.ct.refresh('dwight');
+  f.route('pam', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(f).length, 1, 'Dwight ended, so everyone left confirmed');
+  f.setLive(['god', 'pam', 'dwight']);
+  f.ct.revive('dwight');
+  assert.deepEqual(last(f.events).waiting, ['dwight']);
+  f.route('dwight', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(f).length, 2, 'told afresh after the revived member confirmed');
+  assert.match(allIn(f)[1].body, /Pam \(pam\), Dwight \(dwight\)/);
+  // A member that was not reporting reports again.
+  const quiet = new Set(['dwight']);
+  const g = floor({ t, silent: quiet });
+  g.ct.start();
+  g.route('pam', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(g).length, 1);
+  quiet.delete('dwight');
+  g.ct.refresh('dwight');
+  assert.deepEqual(last(g.events).waiting, ['dwight']);
+  g.route('dwight', 'CLOSING-TIME-ACK');
+  assert.equal(allIn(g).length, 2, 'told afresh after the member reporting again confirmed');
+});
+
+test('a stuck note to Michael that fails is tried again, and a member both quiet and stuck is shown once, as not reporting', (t) => {
+  // Value: protects=Michael hears once that a stuck member will not confirm, and each member has one row; fails_when=the member is marked told before the note went out, a quiet and stuck member is listed or told twice, or a throwing stuck check breaks closing; why_new=no stuck test fails a send or overlaps the quiet check; seam=none
+  const f = floor({ t, stuck: new Set(['dwight']) });
+  f.failSend((m) => m.subject === 'Closing time: Dwight is stuck');
+  f.ct.start();
+  const told = () => f.sent.filter((m) => m.subject === 'Closing time: Dwight is stuck').length;
+  assert.equal(told(), 0);
+  assert.deepEqual(last(f.events).stuck, ['dwight'], 'shown apart even before Michael heard');
+  f.failSend(null);
+  f.ct.refresh();
+  assert.equal(told(), 1, 'tried again on the next update');
+  f.ct.refresh();
+  assert.equal(told(), 1, 'then once');
+  // Both not reporting and stuck: one row, one note, as not reporting.
+  const g = floor({ t, silent: new Set(['dwight']), stuck: new Set(['dwight']) });
+  g.ct.start();
+  const ev = last(g.events);
+  assert.deepEqual([ev.waiting, ev.notReporting, ev.stuck], [['pam'], ['dwight'], []]);
+  assert.equal(g.sent.filter((m) => /Dwight is stuck/.test(m.subject)).length, 0);
+  assert.equal(g.sent.filter((m) => /Dwight isn't reporting/.test(m.subject)).length, 1);
+  // A stuck check that throws counts as not stuck: waited on as usual.
+  const h = floor({ t, stuck: { has: () => { throw new Error('hooks gone'); } } });
+  assert.deepEqual(h.ct.start(), { ok: true });
+  assert.deepEqual([last(h.events).waiting, last(h.events).stuck], [['pam', 'dwight'], []]);
+});
+
+test('main wires the stuck check into closing time and refreshes it when a member gets stuck or going', () => {
+  // Value: protects=the live app passes hooks' stuck state to closing time and wakes it on a change; fails_when=the callback or the refresh is dropped, so closing waits on a stuck member again; why_new=2026-12-14; seam=source pins (main wiring) and HookServer isStuck
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
+  const main = read('src/main/index.ts');
+  assert.match(main, /\(agentId\) => hookServer\.isStuck\(agentId\),\n/);
+  assert.match(main, /hookServer\.onStuckChange = \(agentId\) => closingTime\.refresh\(agentId\);/);
+  const bar = read('src/renderer/src/components/ClosingTimeBar.tsx');
+  assert.match(bar, /\{stuck\.map\(\(id\) => \([\s\S]{0,200}t\('closingTime\.stuck'\)/);
+  // Value (extension): protects=the count that opens the list shows with only stuck members left; fails_when=the count leaves stuck members out, so the bar hides who it is not waiting on; why_new=only the rows were pinned; seam=none
+  assert.match(bar, /const silent = \(c\?\.notReporting\?\.length \?\? 0\) \+ \(c\?\.stuck\?\.length \?\? 0\);/);
+  assert.match(bar, /\.\.\.\(closing\.stuck \?\? \[\]\)/, 'stuck members are looked up for their names');
+});
+
 test('the closing bar lists members that are not reporting, and its count opens the list', () => {
   // Value: protects=the owner sees who isn't reporting during closing time instead of "still working"; fails_when=the rows or the count pill drop them, or a language misses the words; why_new=owner report 2026-10-17; seam=source pins (no DOM harness)
   const fs = require('node:fs');
@@ -695,14 +826,17 @@ test('the closing bar lists members that are not reporting, and its count opens 
   const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const bar = read('src/renderer/src/components/ClosingTimeBar.tsx');
   assert.match(bar, /\{c && !done && \(waiting > 0 \|\| silent > 0\) && \(/);
-  assert.match(bar, /: t\('closingBar\.notReporting', \{ count: silent \}\)/);
+  assert.match(bar, /: t\('closingBar\.notWaited', \{ count: silent \}\)/);
   assert.match(bar, /\{notReporting\.map\(\(id\) => \([\s\S]{0,200}t\('closingTime\.notReporting'\)/);
   const main = read('src/main/index.ts');
-  assert.match(main, /\(agentId\) => mailFor\(silentWatch\?\.episode\(agentId\)\) === 'hold'\n\);/);
+  assert.match(main, /\(agentId\) => mailFor\(silentWatch\?\.episode\(agentId\)\) === 'hold' \|\| heldByBreak\(officeBreak\.view\(\), hive\.registry\(\)\.agents\[agentId\]\?\.provider\),\n/);
+  // Value (extension): protects=a break that holds Michael reaches closing time, and a break change wakes it (issue 847); fails_when=the callback or the refresh on a break change is dropped, so Close office waits on a held Michael again; why_new=issue 847; seam=source pins (main wiring)
+  assert.match(main, /return heldByBreak\(officeBreak\.view\(\), reg\.agents\[reg\.godId \?\? 'god'\]\?\.provider\);\n  \}\n\);/);
+  assert.match(main, /function publishOfficeBreak\(\): void \{[\s\S]{0,300}closingTimeRef\?\.refresh\(\);/);
   assert.match(main, /try \{ closingTimeRef\?\.refresh\(\); \}/);
   for (const loc of ['en']) {
     const l = JSON.parse(read(`src/renderer/src/i18n/locales/${loc}.json`));
-    for (const v of [l.closingTime.notReporting, l.closingBar.notReporting]) {
+    for (const v of [l.closingTime.notReporting, l.closingBar.notWaited, l.closingTime.stuck]) {
       assert.equal(typeof v, 'string', loc);
       assert.doesNotMatch(v, /[–—]| - /, loc);
     }
@@ -798,4 +932,64 @@ test('the note comes again while Michael has not closed, at most twice, and neve
   g.route('god', 'CLOSING-TIME-COMPLETE', ['human']);
   await new Promise((r) => setTimeout(r, 30));
   assert.equal(g.sent.filter((m) => /everyone has confirmed/.test(m.subject)).length, 1, 'closed: no reminder');
+});
+
+// ── A break that holds Michael (issue 847) ────────────────────────────────
+
+test('on a break that holds Michael, Close office closes without waiting', (t) => {
+  // Value: protects=an office on a plan limit can still be closed (issue 847: Close office never closed); fails_when=start sends the brief and waits for a COMPLETE Michael cannot send, or quits before the bar shows complete; why_new=closing time did not know about breaks; seam=ClosingTimeController with a fake hive and mocked timers; no_claim=which members a break holds (heldByBreak has its own tests)
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = floor({ t, workers: ['pam', 'dwight'], godOnBreak: { on: true }, silent: new Set(['pam', 'dwight']) });
+  assert.deepEqual(f.ct.start(), { ok: true });
+  assert.equal(f.sent.length, 0, 'no brief that could only wait');
+  assert.equal(f.steers.length, 0);
+  assert.equal(last(f.events).phase, 'complete');
+  assert.equal(f.concluded, 0, 'the bar shows it first');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 1);
+});
+
+test('a break that holds Michael starting mid close ends the wait', (t) => {
+  // Value: protects=a limit hit while closing does not leave the bar waiting forever; fails_when=refresh ignores the break or concludes twice; why_new=issue 847; seam=refresh, which a break change calls; no_claim=the IPC wiring in index.ts
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const brk = { on: false };
+  const held = new Set();
+  const f = floor({ t, workers: ['pam'], godOnBreak: brk, silent: held });
+  f.ct.start();
+  assert.equal(last(f.events).phase, 'started');
+  f.ct.refresh();
+  assert.notEqual(last(f.events).phase, 'complete', 'no break, still waiting');
+  brk.on = true;
+  held.add('pam');
+  f.ct.refresh();
+  assert.equal(last(f.events).phase, 'complete');
+  const n = f.events.length;
+  f.ct.refresh();
+  assert.equal(f.events.length, n, 'concluded once');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 1);
+});
+
+test('a break that holds Michael does not close over a member on another engine', (t) => {
+  // Value: protects=a member the break does not hold (Codex or Gemini) is not cut off mid turn by Close office; fails_when=start or refresh concludes while a worker the break does not hold is still working; why_new=ship review of issue 847; seam=ClosingTimeController with not reporting standing in for heldByBreak; no_claim=heldByBreak itself
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = floor({ t, workers: ['pam', 'cody'], godOnBreak: { on: true }, silent: new Set(['pam']) });
+  f.ct.start();
+  assert.notEqual(last(f.events).phase, 'complete', 'cody, on another engine, is still working');
+  f.ct.refresh();
+  assert.notEqual(last(f.events).phase, 'complete');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 0);
+});
+
+test('during a break that holds Michael, the close ends once the member on another engine confirms', (t) => {
+  // Value: protects=Close office still ends on a break after the last working member confirms (Michael can't send COMPLETE); fails_when=a confirmed member counts as still working, so the close waits on Michael forever (issue 847 again); why_new=land review of the ship fix; seam=ClosingTimeController with not reporting standing in for heldByBreak; no_claim=heldByBreak itself
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const f = floor({ t, workers: ['pam', 'cody'], godOnBreak: { on: true }, silent: new Set(['pam']) });
+  f.ct.start();
+  assert.notEqual(last(f.events).phase, 'complete', 'cody is still working');
+  f.route('cody', 'CLOSING-TIME-ACK');
+  assert.equal(last(f.events).phase, 'complete', 'cody confirmed and Michael is held: the app closes');
+  t.mock.timers.tick(2_500);
+  assert.equal(f.concluded, 1);
 });

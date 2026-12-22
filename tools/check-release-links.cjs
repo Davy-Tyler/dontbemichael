@@ -27,7 +27,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const { windowsSection } = require('./release-assets.cjs');
+const { windowsSection, linuxSection } = require('./release-assets.cjs');
 
 const root = path.join(__dirname, '..');
 const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -71,6 +71,9 @@ async function head(url, label) {
 // (docs/designs/windows-11-installer.md, R10); until then its links are stripped
 // from the published notes and are not checked live.
 const windowsAssets = new Set([...windowsSection(releaseMd).matchAll(assetRe)].map((m) => `Dont-Be-Michael-${m[1]}-${m[2]}`));
+// Linux ships on every release, so its links are always checked, under the tag
+// they are pinned to like Windows: a failed Linux leg shows up here.
+const linuxAssets = new Set([...linuxSection(releaseMd).matchAll(assetRe)].map((m) => `Dont-Be-Michael-${m[1]}-${m[2]}`));
 
 async function checkLive() {
   // latest never points at a prerelease, so an rc's files (and its notes' links,
@@ -83,6 +86,10 @@ async function checkLive() {
       // An rc always carries Windows (R10); a clean release only once switched on.
       if (!version.includes('-') && process.env.WINDOWS_RELEASE !== 'on') continue;
       // Windows links are pinned to their tag, so a later release without Windows never breaks them.
+      await head(`https://github.com/agentvivekkumar/dontbemichael/releases/download/v${version}/${name}`, name);
+      continue;
+    }
+    if (linuxAssets.has(name)) {
       await head(`https://github.com/agentvivekkumar/dontbemichael/releases/download/v${version}/${name}`, name);
       continue;
     }

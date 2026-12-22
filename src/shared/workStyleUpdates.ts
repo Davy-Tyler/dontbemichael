@@ -25,11 +25,29 @@ export interface WorkStyleUpdate {
    *  current job (owner, CEO review D3, 2026-11-07): never the whole new text.
    *  English, like the pack texts. */
   duty: string;
+  /** A sentence for the member's role line, which Michael routes by, added
+   *  once on "Use it" (testimonial-asks.md E4). The role line is otherwise
+   *  the member's own. */
+  routing?: string;
 }
 
 /** Newest first: a card is offered the first update that matches it, and the
  *  newest text already holds the older changes. */
 export const WORK_STYLE_UPDATES: readonly WorkStyleUpdate[] = [
+  // Customer Support asks customers who are not unhappy for a testimonial (owner, 2026-12-17,
+  // testimonial-asks.md). One entry per wording: client, guest, customer.
+  { key: 'kelly-testimonial-asks-pro-2026-12', cardId: 'kelly', packs: ['pro-services'], whyKey: 'askMe.workStyleWhy.testimonialAsks',
+    routing: "Acts on customer feeling news: asks clients who are not unhappy for testimonials and keeps who was asked.",
+    duty: "Ask clients who are not unhappy for a testimonial: when a thank you, praise or an issue that closed well comes in and their row is new or due, and in the Testimonial asks job. Ask only clients the office has served, never leads. Ask for a few words in their own voice and which uses are fine: their name, their logo, the quote on the website or in social posts. Keep Testimonial asks.csv in your folder (status new, drafted, asking, paused, stopped or done; times asked; last asked; next due; why; source, naming the teammate when their report paused it) with a history file beside it. An ask counts once sent; while one waits as a draft or for approval, write no other. Ask monthly while they are not unhappy; after 3 asks with no reply, stop, and reopen once if they later thank or praise the office. Pause while they are unhappy or have an open issue; a pause from a teammate's report ends only when that teammate says it is settled, so ask them monthly. Stop when they say no, leave, or ask not to be named, until they or the owner say otherwise. Mark the row done when they give one. Send Michael their exact words, where and when they came, the uses they agreed to and the file's path, and keep them in your file until a teammate keeps the list of customers the office may reference; then send that teammate copies. Never mention the client's matter in the ask or the record, because confidentiality is a professional duty." },
+  { key: 'kelly-testimonial-asks-home-2026-12', cardId: 'kelly', packs: ['home-services'], whyKey: 'askMe.workStyleWhy.testimonialAsks',
+    routing: "Acts on customer feeling news: asks customers who are not unhappy for testimonials and keeps who was asked.",
+    duty: "Ask customers who are not unhappy for a testimonial: when a thank you, praise or an issue that closed well comes in and their row is new or due, and in the Testimonial asks job. Ask only customers the office has served, never leads. Ask for a few words in their own voice and which uses are fine: their name, their logo, the quote on the website or in social posts. Keep Testimonial asks.csv in your folder (status new, drafted, asking, paused, stopped or done; times asked; last asked; next due; why; source, naming the teammate when their report paused it) with a history file beside it. An ask counts once sent; while one waits as a draft or for approval, write no other. Ask monthly while they are not unhappy; after 3 asks with no reply, stop, and reopen once if they later thank or praise the office. Pause while they are unhappy or have an open issue; a pause from a teammate's report ends only when that teammate says it is settled, so ask them monthly. Stop when they say no, leave, or ask not to be named, until they or the owner say otherwise. Mark the row done when they give one. Send Michael their exact words, where and when they came, the uses they agreed to and the file's path, and keep them in your file until a teammate keeps the list of customers the office may reference; then send that teammate copies. After a job, the review request goes first: do not ask the same customer for a testimonial in the same week." },
+  { key: 'kelly-testimonial-asks-food-2026-12', cardId: 'kelly', packs: ['restaurant-food'], whyKey: 'askMe.workStyleWhy.testimonialAsks',
+    routing: "Acts on customer feeling news: asks guests who are not unhappy for testimonials and keeps who was asked.",
+    duty: "Ask guests who are not unhappy for a testimonial: when a thank you, praise or an issue that closed well comes in and their row is new or due, and in the Testimonial asks job. Ask only guests the office has served, never leads. Ask for a few words in their own voice and which uses are fine: their name, their logo, the quote on the website or in social posts. Keep Testimonial asks.csv in your folder (status new, drafted, asking, paused, stopped or done; times asked; last asked; next due; why; source, naming the teammate when their report paused it) with a history file beside it. An ask counts once sent; while one waits as a draft or for approval, write no other. Ask monthly while they are not unhappy; after 3 asks with no reply, stop, and reopen once if they later thank or praise the office. Pause while they are unhappy or have an open issue; a pause from a teammate's report ends only when that teammate says it is settled, so ask them monthly. Stop when they say no, leave, or ask not to be named, until they or the owner say otherwise. Mark the row done when they give one. Send Michael their exact words, where and when they came, the uses they agreed to and the file's path, and keep them in your file until a teammate keeps the list of customers the office may reference; then send that teammate copies." },
+  { key: 'kelly-testimonial-asks-2026-12', cardId: 'kelly', packs: ['retail-shop', 'saas-consulting'], whyKey: 'askMe.workStyleWhy.testimonialAsks',
+    routing: "Acts on customer feeling news: asks customers who are not unhappy for testimonials and keeps who was asked.",
+    duty: "Ask customers who are not unhappy for a testimonial: when a thank you, praise or an issue that closed well comes in and their row is new or due, and in the Testimonial asks job. Ask only customers the office has served, never leads. Ask for a few words in their own voice and which uses are fine: their name, their logo, the quote on the website or in social posts. Keep Testimonial asks.csv in your folder (status new, drafted, asking, paused, stopped or done; times asked; last asked; next due; why; source, naming the teammate when their report paused it) with a history file beside it. An ask counts once sent; while one waits as a draft or for approval, write no other. Ask monthly while they are not unhappy; after 3 asks with no reply, stop, and reopen once if they later thank or praise the office. Pause while they are unhappy or have an open issue; a pause from a teammate's report ends only when that teammate says it is settled, so ask them monthly. Stop when they say no, leave, or ask not to be named, until they or the owner say otherwise. Mark the row done when they give one. Send Michael their exact words, where and when they came, the uses they agreed to and the file's path, and keep them in your file until a teammate keeps the list of customers the office may reference; then send that teammate copies." },
   // Marketing keeps the referenceable customers, Sales the customer list (owner, 2026-11-06/07).
   { key: 'ryan-reference-customers-2026-11', cardId: 'ryan', whyKey: 'askMe.workStyleWhy.customerLists',
     duty: "Keep the list of customers we may reference: one row per customer with what they may be named for (name, logo, case study, social post, quote), why, where that came from, who decided and when, and a history of each change. Before naming a customer, check the list and ask the teammates in contact with them for praise in the customer's own words and anything they said about being named. Quote only a customer's exact words, with where they were found. When you can't tell whether a customer may be named, ask Michael." },
@@ -58,6 +76,9 @@ export interface WorkStyleOffer {
   keys: string[];
   /** Their duties, oldest first, worked into the member's job together. */
   duties: string[];
+  /** Their role line sentences, added once to the worked out job
+   *  (withUpdateRouting). */
+  routing?: string[];
   whyKey: string;
   agentId: string;
   /** "<businessType>/<card id>", for the starter jobs. */
@@ -120,7 +141,20 @@ export function workStyleOffers(
     const duties = pending.map((u) => swapName(u.duty, cardName, name)).filter((d) => !job.includes(flat(d)));
     if (duties.length === 0) continue;
     const changes = (a.jobChanges ?? []).map((c) => c.text).filter(Boolean);
-    out.push({ key: update.key, keys: pending.map((u) => u.key), duties: duties.reverse(), whyKey: update.whyKey, agentId: a.id, sourceCard, goal, description, changes, olderEdits: changes.length === 0 });
+    const routing = pending.flatMap((u) => (u.routing ? [swapName(u.routing, cardName, name)] : [])).reverse();
+    out.push({ key: update.key, keys: pending.map((u) => u.key), duties: duties.reverse(), routing, whyKey: update.whyKey, agentId: a.id, sourceCard, goal, description, changes, olderEdits: changes.length === 0 });
   }
   return out;
+}
+
+/**
+ * The worked out job with each update's role line sentence added once, on
+ * the line the analysis wrote or, when it left the role line alone (null),
+ * on the member's own (eng review F1, O2). The card shows the result as a
+ * marked role line change, and "Use it" saves exactly that.
+ */
+export function withUpdateRouting<T extends { handles: string | null }>(result: T, ownRoleLine: string, lines: readonly string[] | undefined): T {
+  if (!lines?.length) return result;
+  const handles = lines.reduce((h, line) => appendOnce(h, line), result.handles ?? ownRoleLine);
+  return { ...result, handles };
 }

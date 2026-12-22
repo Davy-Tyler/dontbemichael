@@ -79,3 +79,21 @@ export function readPhoton(body: unknown): AddressSuggestion[] {
   }
   return out;
 }
+
+/** What the line under the street field says (docs/designs/address-lookup-feedback.md). */
+export type LookupLine = 'idle' | 'looking' | 'none' | 'down';
+
+/** The app's answer to one ask: busy means asked too soon after the last one. */
+export interface LookupAnswer { ok: boolean; busy?: boolean; suggestions?: AddressSuggestion[] }
+
+/** What the street field does with an answer: the line to show, the list
+ *  (undefined leaves it as it is), and whether to ask again. Busy is still
+ *  looking and asks once more; a second busy just clears the line. Any other
+ *  failure, or no answer at all, is not available. */
+export function lookupStep(res: LookupAnswer | undefined, retried: boolean): { line: LookupLine; suggestions?: AddressSuggestion[]; askAgain: boolean } {
+  if (!res || typeof res !== 'object') return { line: 'down', suggestions: [], askAgain: false };
+  if (!res.ok && res.busy) return retried ? { line: 'idle', askAgain: false } : { line: 'looking', askAgain: true };
+  if (!res.ok) return { line: 'down', suggestions: [], askAgain: false };
+  const list = Array.isArray(res.suggestions) ? res.suggestions : [];
+  return { line: list.length ? 'idle' : 'none', suggestions: list, askAgain: false };
+}

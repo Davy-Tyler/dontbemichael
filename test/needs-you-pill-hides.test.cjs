@@ -49,7 +49,7 @@ test('the pill eases out of the layout and back, its screen reader line stays, a
   assert.match(bar, /className="cth-pill-slot"\s*data-hidden=\{hidden \|\| undefined\}/);
   assert.match(bar, /<span className="cth-pill-face" style=\{\{ display: 'inline-flex' \}\}>\{body\}<\/span>/, 'the fade is its own layer');
   assert.match(bar, /\{\.\.\.\(\{ inert: hidden \? '' : undefined \} as Record<string, unknown>\)\}/, 'not reachable while hidden');
-  assert.equal((bar.match(/return slot\(/g) ?? []).length, 4, 'all four pill states ease');
+  assert.equal((bar.match(/return slot\(/g) ?? []).length, 5, 'all five pill states ease (the quiet pill opening Today included)');
   const css = read('src/renderer/src/design/global.css');
   // Going away: the fade first on the compositor, then the gap closes once
   // the column has slid in (owner, 2026-11-05: still abrupt going away, and

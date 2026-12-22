@@ -26,7 +26,9 @@ import type { ScheduledMission, ScheduleRequest } from '../shared/missions';
 import type { MailProposal, ProposalDecision, StandingApproval } from '../shared/mailProposals';
 import type { WhatsAppAccount } from '../shared/whatsapp';
 import type { GoogleAccount, HeldCalendarChange } from '../shared/google';
+import type { TodayGetArgs, TodayView } from '../shared/todayEvents';
 import type { GitHubCapability, HeldWrite } from '../shared/github';
+import type { MemberAsk } from '../shared/memberAsks';
 import type { OwnerDock } from '../shared/ownerRequests';
 import type { AgentProvider } from '../shared/agentProvider';
 import type { EngineSetupStatus } from '../shared/engineSetup';
@@ -36,6 +38,7 @@ import type { IntegrationRecord, IntegrationTemplate } from '../shared/integrati
 export type { IntegrationRecord, IntegrationTemplate } from '../shared/integrations';
 import type { UpdateStatus } from '../shared/updateState';
 import type { CliUpdateStatus } from '../shared/cliUpdate';
+import type { NewModelContext } from '../shared/newModels';
 import type { OfficeBreakView } from '../shared/officeBreak';
 import type { SilentEpisode } from '../shared/silentEngine';
 export type { UpdateStatus } from '../shared/updateState';
@@ -231,15 +234,6 @@ export interface KnowledgeGraphConfig {
   rootPath?: string;
 }
 
-/** Circuit-breaker thresholds (Lane A #6.6b). Mirrors src/main/config.ts. */
-export interface CircuitBreakerConfig {
-  enabled?: boolean;
-  hardStop?: boolean;
-  repeatedToolLimit?: number;
-  errorStormLimit?: number;
-  tokenVelocityPerMin?: number;
-}
-
 export interface HarnessConfig {
   onboardingComplete: boolean;
   /** Onboarding audience ('technical' | 'non-technical'). No longer asked during
@@ -287,11 +281,10 @@ export interface HarnessConfig {
   /** Recently-opened hive home folders (most-recent first). Mirrors src/main/config.ts. */
   recentHives?: string[];
   registeredRepos: string[];
-  autoMode: boolean;
   defaultCommand: string;
   defaultModel?: string;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
-   *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
+   *  'claude' / 'claude-opus-5-6'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
   officeEngineTeamProvider?: AgentProvider;
   godModel?: string;
@@ -313,6 +306,9 @@ export interface HarnessConfig {
   connectorsSeen?: string[];
   /** The connector carry-over ran; a new office sets it at setup. */
   connectorsMigrated?: boolean;
+  /** The new model card's Not now: member (or new hires) to the model put off
+   *  (shared/newModels.ts). */
+  newModelsNotNow?: { [holder: string]: string };
   embeddingModel: 'minilm' | 'embeddinggemma';
   missions?: ScheduledMission[];
   opsStandupSeeded?: boolean;
@@ -323,12 +319,7 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** @deprecated Ignored since 2026-10-02: updates are always checked. */
   autoUpdate?: boolean;
-  costCapUsd?: number;
-  costCapTokens?: number;
-  agentTokenCaps?: Record<string, number>;
   autoDeliveryPausedAgents?: string[];
-  maxTurns?: number;
-  circuitBreaker?: CircuitBreakerConfig;
   /** Company knowledge (the Knowledge Graph store). Default ON. */
   knowledgeGraph?: KnowledgeGraphConfig;
   /** Terminal theme, mirrored into each agent's per-session Claude settings. */
@@ -449,7 +440,7 @@ export interface ClosingTimeEvent {
   godLive: boolean;
   /** The app reopens itself after closing. */
   relaunch: boolean;
-  /** Closing to open another business: "Closing <from> to open <to>" (to is
+  /** Closing to open another business: "Switching to <to>" (to is
    *  null for a business with no name yet). */
   switching?: { from: string; to: string | null };
 }
@@ -466,7 +457,7 @@ export interface AgentControlSnapshot {
 /** Circuit-breaker state (Lane A #6 → this lane's avatars/meter). */
 export interface BreakerState {
   agentId: string;
-  level: 'healthy' | 'steering' | 'constrained' | 'stopped';
+  level: 'healthy' | 'steering' | 'constrained';
   reason: string;
   ts: number;
 }
@@ -564,6 +555,8 @@ const api = {
     askHome?: boolean;
     /** A pack update worked into the member's current job (WORK_STYLE_UPDATES). */
     update?: boolean;
+    /** The update's own role line sentences the app appends (R2). */
+    updateRoleLine?: string[];
   }): Promise<
     | { kind: 'ok'; instructions: string; plain: string; handles: string | null; summary: string[]; oneTimeTask?: string;
       handoffs?: Array<{ toId: string; scope: string }>; drops?: Array<{ toId: string; scope: string }> }
@@ -714,9 +707,6 @@ const api = {
     ipcRenderer.invoke('config:damagedCopy'),
   updateConfig: (patch: Partial<HarnessConfig>): Promise<HarnessConfig> =>
     ipcRenderer.invoke('config:update', patch),
-  /** Set or clear one per-agent token ceiling against main's latest config. */
-  setAgentTokenCap: (agentId: string, tokenCap?: number): Promise<HarnessConfig> =>
-    ipcRenderer.invoke('config:setAgentTokenCap', agentId, tokenCap),
   ensureHarnessHome: (path: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('config:ensureHome', path),
   /** Change the harness home folder. 'move' copies the existing hive + palace
@@ -731,8 +721,27 @@ const api = {
   switchNow: (): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('office:switchNow'),
   /** Every business on this install for the business menu (DT1); perOffice is
    *  false before settings are per office, when there is one business and no menu. */
-  listBusinesses: (): Promise<{ perOffice: boolean; businesses: Array<{ id: string; home: string; name: string | null; state: 'open' | 'closed' | 'missing' | 'setup'; closedAt?: number }> }> =>
+  listBusinesses: (): Promise<{ perOffice: boolean; businesses: Array<{ id: string; home: string; name: string | null; state: 'open' | 'closed' | 'missing' | 'setup'; closedAt?: number; due?: boolean; waits?: { needsYou: number; followUps: number; catchUps: number } | null; snooze?: number | 'off' }> }> =>
     ipcRenderer.invoke('office:list'),
+  /** Remind me again for a closed business (idle-business-reminder.md, D5): until
+   *  a time, 'off' until turned back on, or null to turn reminders back on. */
+  snoozeBusinessReminder: (id: string, until: number | 'off' | null): Promise<boolean> =>
+    ipcRenderer.invoke('office:snoozeReminder', id, until),
+  /** What waits on Needs you in this business, for the reminder shown while it is closed. */
+  reportNeedsYou: (r: { needsYou: number; returns: number[] }): Promise<void> =>
+    ipcRenderer.invoke('needsYou:report', r),
+  /** The closed business reminder changed what a business row shows. */
+  onBusinessesChanged: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('businesses:changed', listener);
+    return () => ipcRenderer.removeListener('businesses:changed', listener);
+  },
+  /** Open the business menu (a reminder for several businesses was clicked). */
+  onBusinessMenuOpen: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('businessMenu:open', listener);
+    return () => ipcRenderer.removeListener('businessMenu:open', listener);
+  },
   /** Find it: point a business whose folder went missing at its folder (only the same office). */
   relocateBusiness: (id: string, path: string): Promise<{ ok: boolean; error?: 'notFound' | 'notThatOffice' }> =>
     ipcRenderer.invoke('office:relocate', id, path),
@@ -764,8 +773,9 @@ const api = {
     return () => ipcRenderer.removeListener('backup:progress', listener);
   },
   /** Address suggestions for what was typed in the street field (Photon,
-   *  OpenStreetMap). ok false: none this time; the fields are typed by hand. */
-  suggestAddress: (typed: string, lang?: string): Promise<{ ok: boolean; suggestions?: Array<{ label: string; address: { street?: string; city?: string; region?: string; postalCode?: string; country?: string } }> }> =>
+   *  OpenStreetMap). ok false: none this time; the fields are typed by hand.
+   *  busy: asked too soon after the last one; ask again in a moment. */
+  suggestAddress: (typed: string, lang?: string): Promise<{ ok: boolean; busy?: boolean; suggestions?: Array<{ label: string; address: { street?: string; city?: string; region?: string; postalCode?: string; country?: string } }> }> =>
     ipcRenderer.invoke('address:suggest', typed, lang),
   /** Remove a business whose setup was never finished (not the open one). */
   removeUnfinishedBusiness: (id: string): Promise<boolean> => ipcRenderer.invoke('office:removeUnfinished', id),
@@ -897,6 +907,17 @@ const api = {
   mailSave: (input: { id?: string; provider: MailProvider; address: string; password: string; imap?: MailServer; smtp?: MailServer }): Promise<{ ok: true; record: MailboxRecord } | { ok: false; kind: string; reason: string }> =>
     ipcRenderer.invoke('mail:save', input),
   mailRemove: (id: string): Promise<{ ok: boolean; affected: string[] }> => ipcRenderer.invoke('mail:remove', id),
+  /** A Gmail mailbox through Sign in with Google (docs/designs/gmail-signin.md):
+   *  add, fix or switch (`id`). Tokens stay in main. */
+  mailGoogleSignIn: (input: { id?: string; provider: MailProvider; address: string }): Promise<{ ok: true; record: MailboxRecord } | { ok: false; kind: string; reason: string; cancelled?: boolean }> =>
+    ipcRenderer.invoke('mail:googleSignIn', input),
+  /** The Gmail sign in left the browser and is testing the mailbox: Cancel
+   *  stops working from here. Returns the unsubscribe. */
+  onMailGoogleSignInTesting: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('mail:googleSignInTesting', listener);
+    return () => ipcRenderer.removeListener('mail:googleSignInTesting', listener);
+  },
   /** Keep mail in the inbox on one mailbox (docs/designs/keep-mail-in-inbox.md). */
   mailSetKeepInInbox: (id: string, keep: boolean): Promise<{ ok: boolean }> => ipcRenderer.invoke('mail:setKeepInInbox', id, keep),
   /** `move: true` confirms taking a mailbox another agent holds (one agent per
@@ -1017,6 +1038,8 @@ const api = {
   /** Where Claude stands: installed, signed in. `provider` is setup's pick
    *  before it is saved; otherwise Michael's saved engine. */
   engineSetupStatus: (provider?: AgentProvider): Promise<EngineSetupStatus> => ipcRenderer.invoke('engineSetup:status', provider),
+  /** Whether Antigravity's shell sandbox runs on this computer (D4). */
+  agySandbox: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('engine:agySandbox'),
   /** Run Claude's standalone installer in the `engine-setup-install` terminal. */
   engineSetupInstall: (provider?: AgentProvider): Promise<{ ok: boolean; error?: string }> => ipcRenderer.invoke('engineSetup:install', provider),
   /** Run `claude auth login` (opens the browser) in the `engine-setup-signin` terminal. */
@@ -1252,8 +1275,10 @@ const api = {
   hivePatchTask: (
     id: string,
     patch: Partial<Omit<HiveTask, 'id'>>,
-    index: number
-  ): Promise<{ ok: boolean; landed?: boolean; error?: string }> => ipcRenderer.invoke('hive:patchTask', id, patch, index),
+    index: number,
+    /** Which card with this id, from 0 in board order: two can share one until Michael splits them. */
+    nth = 0
+  ): Promise<{ ok: boolean; landed?: boolean; error?: string }> => ipcRenderer.invoke('hive:patchTask', id, patch, index, nth),
   /** The owner moves a card; Done is their decision to end it. Michael is told. */
   hiveMoveTask: (id: string, status: HiveTask['status'], reason?: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('hive:moveTask', id, status, reason),
@@ -1324,7 +1349,7 @@ const api = {
   /** The emails organized in a span, all members or one (owner, 2026-10-21). */
   pulseOrganized: (fromMs: number, toMs: number, agentId?: string): Promise<OrganizedList> => ipcRenderer.invoke('pulse:organized', fromMs, toMs, agentId),
   /** The Claude plan found in the owner's Claude account, and its list price a month. */
-  claudePlan: (): Promise<{ label: string | null; listMonthly: number | null }> => ipcRenderer.invoke('claude:plan'),
+  claudePlan: (): Promise<{ label: string | null; listMonthly: number | null; seatUnknown?: boolean }> => ipcRenderer.invoke('claude:plan'),
   /** The owner's Apply on a way to save. A model change comes back for the store to make. */
   pulseApply: (id: string, expected: unknown): Promise<{ ok: true; kind: 'schedule'; appliedId: number } | { ok: true; kind: 'model'; agentId: string; to: string; from: string | null } | { ok: false; error: 'stale' | 'unavailable' | 'failed' }> =>
     ipcRenderer.invoke('pulse:apply', id, expected),
@@ -1341,8 +1366,8 @@ const api = {
   /** Main builds the page and the PDF from its own draft (no words from the
    *  screen, case-study-tab.md D2); `openMailApp` opens the mail app after saving. */
   caseStudySavePdf: (input: CaseInput, openMailApp: boolean): Promise<CaseSaveResult> => ipcRenderer.invoke('caseStudy:savePdf', input, openMailApp),
-  /** Sends to the fixed address only; the screen names the mailbox and ticks permission. */
-  caseStudySend: (input: CaseInput, mailbox: string, permission: boolean): Promise<CaseSendOutcome> => ipcRenderer.invoke('caseStudy:send', input, mailbox, permission),
+  /** Sends to the fixed address only; the screen names the mailbox, and pressing Send is the consent. */
+  caseStudySend: (input: CaseInput, mailbox: string): Promise<CaseSendOutcome> => ipcRenderer.invoke('caseStudy:send', input, mailbox),
   caseStudyDismissInvite: (): Promise<boolean> => ipcRenderer.invoke('caseStudy:dismissInvite'),
   /** Starts preparing the case study in the background (or says where it stands). */
   caseStudyPrepare: (input: CaseInput): Promise<CasePrep> => ipcRenderer.invoke('caseStudy:prepare', input),
@@ -1445,13 +1470,23 @@ const api = {
   },
   /** Calendar changes held for the owner; Approve makes them at Google. */
   listCalendarHeld: (): Promise<HeldCalendarChange[]> => ipcRenderer.invoke('calendarHeld:list'),
-  decideCalendarHeld: (id: string, decision: 'approve' | 'decline'): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('calendarHeld:decide', id, decision),
+  decideCalendarHeld: (id: string, decision: 'approve' | 'decline' | 'retime'): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('calendarHeld:decide', id, decision),
   onCalendarHeldUpdated: (cb: () => void): (() => void) => {
     const listener = (): void => cb();
     ipcRenderer.on('calendarHeld:updated', listener);
     return () => ipcRenderer.removeListener('calendarHeld:updated', listener);
   },
   listGitHubHeld: (): Promise<HeldWrite[]> => ipcRenderer.invoke('githubHeld:list'),
+  // A member's "may I run this?" (docs/designs/member-asks-to-run.md).
+  listMemberAsks: (): Promise<MemberAsk[]> => ipcRenderer.invoke('memberAsks:list'),
+  decideMemberAsk: (id: string, decision: 'once' | 'always' | 'deny', note?: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('memberAsks:decide', id, decision, note),
+  memberAskRules: (agentId: string): Promise<string[]> => ipcRenderer.invoke('memberAsks:rules', agentId),
+  removeMemberAskRule: (agentId: string, words: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('memberAsks:removeRule', agentId, words),
+  onMemberAsksUpdated: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('memberAsks:updated', listener);
+    return () => ipcRenderer.removeListener('memberAsks:updated', listener);
+  },
   decideGitHubHeld: (id: string, decision: 'approve' | 'decline' | 'changes', note?: string): Promise<{ ok: boolean }> => ipcRenderer.invoke('githubHeld:decide', id, decision, note),
   onGitHubHeldUpdated: (cb: () => void): (() => void) => {
     const listener = (): void => cb();
@@ -1459,6 +1494,8 @@ const api = {
     return () => ipcRenderer.removeListener('githubHeld:updated', listener);
   },
   listMailProposals: (): Promise<MailProposal[]> => ipcRenderer.invoke('mailProposals:list'),
+  /** One email card's state now, or null when gone (needs-you-card-wide.md, 2A). */
+  mailProposalState: (id: string): Promise<string | null> => ipcRenderer.invoke('mailProposals:state', id),
   decideMailProposal: (id: string, decision: ProposalDecision, edit: { subject?: string; body?: string; files?: number[]; people?: number[] }, note?: string, standing?: string): Promise<{ ok: boolean; error?: string }> =>
     ipcRenderer.invoke('mailProposals:decide', id, decision, edit, note, standing),
   /** One file on an email card, opened in its own app from the copy the app kept (agent-attach-files.md). */
@@ -1468,11 +1505,21 @@ const api = {
     ipcRenderer.invoke('whatsapp:decide', id, how, body, note),
   /** The WhatsApp account (no key) and who holds it. */
   /** Google through the app's own sign in (docs/designs/google-workspace.md). */
-  googleGet: (): Promise<{ available: boolean; accounts: GoogleAccount[] }> => ipcRenderer.invoke('google:get'),
+  googleGet: (): Promise<{ available: boolean; gmail?: boolean; accounts: GoogleAccount[] }> => ipcRenderer.invoke('google:get'),
+  /** The owner's Today card (docs/designs/today-calendar.md): the day from their calendars. */
+  todayGet: (opts?: TodayGetArgs): Promise<TodayView> => ipcRenderer.invoke('today:get', opts),
+  /** The app window came to the front (main's focus event, not the page's): the Today card reads a copy over a minute old (O2). */
+  onTodayWindowFocus: (cb: () => void): (() => void) => {
+    const listener = (): void => cb();
+    ipcRenderer.on('today:windowFocus', listener);
+    return () => ipcRenderer.removeListener('today:windowFocus', listener);
+  },
   googleSignIn: (services?: string[], loginHint?: string): Promise<{ ok: true; account: GoogleAccount } | { ok: false; reason: string; cancelled?: boolean }> =>
     ipcRenderer.invoke('google:signIn', services, loginHint),
   /** Opens the waiting sign in's page again, after its tab was closed. */
   googleReopen: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('google:reopen'),
+  /** Cancels the waiting browser sign in (the dialog's Cancel or Escape). */
+  googleCancelSignIn: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('google:cancelSignIn'),
   googleRemove: (accountId: string): Promise<{ ok: boolean; revoked: boolean; affected: string[]; keptElsewhere?: boolean }> => ipcRenderer.invoke('google:remove', accountId),
   googleSetCapability: (agentId: string, accountId: string, service: string, level: 'read' | 'change' | null): Promise<{ ok: boolean; restartNeeded: boolean; reason?: string }> =>
     ipcRenderer.invoke('google:setCapability', agentId, accountId, service, level),
@@ -1613,6 +1660,10 @@ const api = {
   },
   /** The last known status, for a window that subscribed after the push. */
   cliUpdateCurrent: (): Promise<CliUpdateStatus | null> => ipcRenderer.invoke('cliUpdate:current'),
+  /** What Michael's new model card needs beyond the list and the team. */
+  newModelContext: (): Promise<NewModelContext> => ipcRenderer.invoke('models:context'),
+  /** One short test that this Claude account can use a model, before anyone moves to it. */
+  testModel: (model: string): Promise<'ok' | 'refused' | 'unchecked'> => ipcRenderer.invoke('models:test', model),
   /** Members whose terminal ended by itself, until they start again (agentExit.ts). */
   agentsStopped: (): Promise<StoppedMember[]> => ipcRenderer.invoke('agents:stopped'),
   onAgentsStopped: (cb: (list: StoppedMember[]) => void): (() => void) => {
@@ -1651,6 +1702,8 @@ const api = {
   /** Open the project's releases page for a notify-only update. */
   updateOpenRelease: (url?: string): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('update:openRelease', url),
+  /** Opens the system's own Dictation in the focused box (Mac only; false elsewhere). */
+  startDictation: (): Promise<boolean> => ipcRenderer.invoke('dictation:start'),
   /** Which OS this window runs on, for platform-specific copy. */
   platform: process.platform as string,
   arch: process.arch as string,

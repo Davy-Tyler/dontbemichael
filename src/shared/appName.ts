@@ -38,3 +38,6 @@ export const APP_DATA_DIR = 'dontbemichael';
  *  upstream project's website links to; claiming it would have opened this app
  *  on their hire gallery's links (owner, 2026-09-24). */
 export const APP_URL_SCHEME = 'dontbemichael';
+
+/** The developer's address: case studies, and removal from the business count. */
+export const CONTACT_EMAIL = 'hello@dontbemichael.com';

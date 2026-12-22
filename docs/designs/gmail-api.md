@@ -1,0 +1,196 @@
+# Gmail through the Gmail API (`gmail.modify`)
+
+Status: planned 2026-12-21, owner chose the move. Nothing built. Replaces decision GS-3 of
+[gmail-signin.md](gmail-signin.md) (IMAP and SMTP with `https://mail.google.com/`). Everything else
+decided there stands: one Google project, the mailbox linked to the Google account (GS-5), several
+Gmail accounts per business each given to its own members (GS-R1), the `GMAIL_SIGNIN` flag (GS-6),
+and the approved screens.
+
+## Why
+
+Google sent the submission back on 2026-12-21. Its FAQ allows `https://mail.google.com/` only for an
+app that must permanently delete mail, and tells IMAP and SMTP apps without that need to move to the
+Gmail API. We never permanently delete mail. See `docs/google-verification.md`.
+
+`gmail.modify` alone is listed as enough on every method we need: messages list, get, modify,
+batchModify, send; attachments get; labels list, create; drafts create, get, send, delete; threads
+get; getProfile. It is still a restricted scope, so the yearly CASA assessment stays.
+
+## Scope
+
+- **Changes:** only mailboxes signed in with Google.
+- **Stays:** app password Gmail, iCloud, Yahoo, Zoho and Other keep IMAP and SMTP, untouched. Every
+  member tool, access rule, approval, screening step and screen keeps its behavior.
+- **Not in scope:** push notifications, new Gmail features, moving app password Gmail to the API.
+
+## Design
+
+`MailService` already talks to mail through two small interfaces, `ImapLike` and `SmtpLike`
+(`src/main/mail.ts`), and picks the login by `MailSecret`: a string is an app password, an object is
+a Google token. So the move is a second implementation behind the same two interfaces.
+
+```text
+member tools, approvals, email tab
+              |
+         MailService            (rules, send once, handled mail: unchanged)
+              |
+     createImap / createSmtp
+        |                |
+  app password       Google token
+  ImapFlow,          GmailApiClient, GmailApiSender   (new, src/main/gmailApi.ts)
+  nodemailer         fetch to gmail.googleapis.com, no new dependency
+```
+
+How each call maps:
+
+| MailService asks | Gmail API |
+|---|---|
+| connect | `getProfile`; the address must be the mailbox's |
+| list folders | `labels.list`, shown as INBOX, `[Gmail]/...` with their special use, and the owner's labels |
+| search | `messages.list` with label ids and a built `q` |
+| fetch headers, envelope, flags | `messages.get` format metadata |
+| read whole message | `messages.get` format raw |
+| structure, one part | `messages.get` format full, `attachments.get` |
+| mark read | remove `UNREAD` |
+| label | add the label, created when missing |
+| archive | remove `INBOX` |
+| junk | add `SPAM`, remove `INBOX` |
+| draft | `drafts.create` |
+| send | `messages.send`, or draft then send (see step 0) |
+| `References` search | the parent's thread, kept to messages that name it |
+
+### Things that need care
+
+1. **Message ids.** IMAP ids are small numbers; Gmail ids are 64 bit hex, too big for a JavaScript
+   number, and some are all digits. API ids get a `g` in front (`g18c5f3...`, `archive:g18c5f3...`).
+   Every place that turns an id into a number or sorts by it changes: `parseMessageId`, `uidOf`,
+   `searchIds`, `organize`, `byMessageId`, `lastFromThem`, `findOriginal`, the archive route's
+   `Number(v)`, `MailHandledStore`, and the member tool's words ("a plain number") in
+   `resources/md-mail-mcp.cjs`. Plain numbers stay valid for the other providers. A numeric
+   id from before a switch is refused with "search again", never guessed.
+2. **Order.** Google does not document the order of `messages.list`. The client sorts a page by
+   `internalDate`; step 0 checks the order across pages.
+3. **Send once.** Today a send that lost its answer is looked for in Sent by our own Message-ID.
+   Google does not say whether API sends keep that header, and there are reports that it is replaced.
+   Two emails to a customer is the worst failure here, so step 0 settles it before anything is built.
+4. **Search text is not commands.** A member's words go into `q` quoted, with quotes removed, so
+   `in:spam` in a search stays words. Results labelled SPAM, TRASH or DRAFT are dropped after the
+   fetch too, whatever the query said.
+5. **Threads.** A draft or send that answers an email carries `threadId`, `In-Reply-To`,
+   `References` and a matching subject, or Gmail will not put it in the conversation.
+6. **Limits.** 6,000 units a minute per account; a header read is 20, a full read 60, a send 100. A
+   20 message search is about 400. The client reads at most 5 at a time and waits and retries on 429
+   and the 403 rate reasons, never on a send that may have gone out.
+7. **Big inboxes.** `messages.list` gives 500 ids a page. A search stops at 10,000 ids and says "at
+   least"; a stopped list never prunes the handled mail record.
+8. **Handled mail on a switch.** A mailbox with Keep mail in the inbox has its answered mail recorded
+   by IMAP id. Switched to the API with nothing done, that mail would come back as new work. Before
+   the app password is deleted, the switch reads each recorded message's `X-GM-MSGID` over IMAP
+   (Google documents it as the same id in decimal) and rewrites the rows. When the old password no
+   longer works, inbox mail that is read and no newer than the last handled row is recorded instead.
+   If the record cannot be written, the switch is refused and the old login stays.
+9. **Errors.** 401: forget the token, one fresh try, then the account needs you. 403 `domainPolicy`:
+   "Your Google Workspace admin has turned off Gmail for apps." 403 API not enabled: a build problem,
+   not the owner's; logged, and never "sign in again". 429, 5xx and no network: passing.
+
+## Behavior changes
+
+| Who | Today (sign in build, never released) | After |
+|---|---|---|
+| Owner, consent screen | "Read, compose, send and permanently delete all your email" | "Read, compose, and send emails" |
+| Owner, Workspace | IMAP must be allowed by the admin | IMAP does not matter |
+| Members | A message id stops working once the mail is archived | The id keeps working after archive |
+| Members, huge inbox | Exact total | "At least" past 10,000 |
+| Everyone else | | No change |
+
+The sign in tip loses "delete": "Google asks to read, write and send mail. Members only do what you
+allow on their Access tab."
+
+## Steps
+
+0. **Probe, before building.** A developer script, not shipped, against a test Gmail account. Needs
+   the Gmail API turned on in `dontbemichael1`. It answers:
+   - Does `messages.send` keep our Message-ID in Sent and at the recipient?
+   - Order of `messages.list` across pages.
+   - Text encoding of `full` parts that are not UTF-8.
+   - Does the raw message of a draft or send keep its attachments byte for byte?
+
+   **If the Message-ID is kept:** send with `messages.send`; today's send once code works as it is.
+   **If it is replaced:** create a draft, save its id in the send journal, then `drafts.send`. After a
+   lost answer, a draft that is still there was not sent; a draft that is gone and a match in Sent
+   was sent; anything else stays "may have gone out", as today. The real Message-ID is read back and
+   recorded, so replies and the email tab find it.
+1. **Ids.** Widen the id type and fix the places in point 1. No Gmail code yet; all current mail tests
+   pass unchanged.
+2. **Read side.** `GmailApiClient`: connect, folders, search, fetch, parts, limits, errors.
+3. **Change side.** Mark read, label, archive, junk, drafts.
+4. **Send side,** by step 0's answer, with the interrupted send cases.
+5. **Sign in.** `GMAIL_SCOPE` becomes `gmail.modify`; the test after sign in uses the API client; the
+   handled mail rewrite on a switch; the tip's words. IMAP words stay for app passwords only.
+6. **Prove it.** Full test suite and typecheck, then the test account in the dev office: read,
+   attachment, draft, approved send, reply in thread, label and archive, junk, switch from an app
+   password, two Gmail accounts given to two members, remove.
+7. **Google.** Below.
+
+The flag stays off through all of it, so a half finished move can ship in a normal release unseen.
+
+## Tests
+
+One fake Gmail server (`fetch` injected), used by every case below:
+
+- The existing mail service behaviors run against both clients: search, read, attachment, archive,
+  keep in inbox, junk, draft, reply threading, last email, original email tab.
+- Ids: an all digit hex id is not read as an inbox number; old numeric ids are refused after a switch.
+- `in:spam`, `OR` and quotes in search text; SPAM, TRASH and DRAFT results dropped.
+- Send: answer lost before and after Google took it, app stopped mid send, repeat within 10 minutes;
+  never two emails, never "sent" when it was not.
+- 401, `domainPolicy`, API off, 429, 5xx: right words, right row marked, no retry of a send.
+- Switch with handled mail: rows rewritten; broken old password; store that cannot write.
+- Search past 10,000 ids says "at least" and prunes nothing.
+- GS-R1: two accounts, two members, no token or result crosses over.
+
+## Google steps (owner's account, each asked before it is done)
+
+1. Turn on the Gmail API in `dontbemichael1`. Needed for step 0.
+2. When the build works: in Data access remove `https://mail.google.com/`, add
+   `https://www.googleapis.com/auth/gmail.modify`, keep Email productivity.
+3. New wording:
+
+   > The business owner connects a mailbox, such as sales@ or support@, so that one AI assistant the
+   > owner picks can read new mail and attachments, label it, archive it, move spam out of the inbox,
+   > and draft or send replies. The owner chooses for each assistant whether replies go out at once,
+   > only after the owner approves each one, or stay as drafts. Narrower scopes are not enough:
+   > gmail.readonly cannot label, archive, draft or send; gmail.compose and gmail.send cannot read or
+   > file mail; gmail.labels cannot change the labels on a message. The app never permanently deletes
+   > the owner's mail. Mail stays on the owner's computer and is sent only to the AI model service the
+   > owner uses (Claude by Anthropic). It is never sold, used for ads or used to train AI models.
+   > There is no Don't Be Michael server. The owner can remove access in the app or in their Google
+   > account.
+
+4. Before recording, remove Don't Be Michael from the test account's connected apps in Google. The
+   app asks Google to keep earlier permissions, so an old full access grant would otherwise show up
+   and the scopes would not match.
+5. Record the video from the shot list in `docs/google-verification.md`, save its link, reply to
+   Google's email.
+
+## Risks
+
+- **Google may still refuse or ask again.** `gmail.modify` is the scope Google's own pages point to,
+  so the odds are better, not certain.
+- **Another review wait.** Google quotes six weeks for restricted scopes, not guaranteed.
+- **Two mail engines to keep.** Contained by the shared interface and by running the same tests on
+  both.
+- **Gmail API charges** start April 1, 2027 above a daily free allowance (quota page). The project is
+  shared by every owner, so usage counts together. Check usage before then.
+
+## Decisions taken
+
+| # | Decision | Why |
+|---|---|---|
+| GA-1 | Gmail API with `gmail.modify` for signed in mailboxes | Owner, 2026-12-21 |
+| GA-2 | Second client behind `ImapLike` and `SmtpLike`, not a new mail service | Rules and approvals stay in one place |
+| GA-3 | `fetch`, no Google library | Calendar and Drive already work this way |
+| GA-4 | Probe first; the send design follows its answer | Never two emails to a customer |
+| GA-5 | Refuse the switch when handled mail cannot be carried over | Answered mail must not come back as new |
+
+NO OPEN DECISIONS

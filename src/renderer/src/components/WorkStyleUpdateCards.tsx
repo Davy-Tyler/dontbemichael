@@ -6,14 +6,16 @@ import { fieldLabel } from './fieldText';
 import { useStore, type Agent } from '@/store/store';
 import { AgentAvatar } from './AgentAvatar';
 import type { MemberLook } from './askMeFilter';
-import { ALWAYS_OPEN, FoldBody, FoldHeader, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { ALWAYS_OPEN, FoldBody, FoldHeader, WideMeta, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { WideSlot } from '@/shell/wideCard';
 import { splitAgentRole } from '@shared/agentRole';
 import { jobBase } from '@shared/jobChange';
-import { lineChanges, noLineChanges, roleLabel, roleLineChange, wordDiff } from '@shared/workStyleText';
+import { lineChanges, noLineChanges, roleLabel, roleLineChange, sentenceParts, sentences, updateCardFacts, wordDiff, type WordPart } from '@shared/workStyleText';
 import { effectiveWorkStyle } from '@shared/michaelWorkStyle';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
-import { decisionId, type WorkStyleOffer } from '@shared/workStyleUpdates';
+import { decisionId, withUpdateRouting, type WorkStyleOffer } from '@shared/workStyleUpdates';
 import { decideWorkStyleOffer, adoptWorkStyleOffer } from '@/shell/workStyleOffers';
+import { memberWhenListed } from '@/shell/memberWhenListed';
 import { refreshNeedsYou } from '@/shell/useNeedsYou';
 import { JobChangeReview, type ReviseOk, type ReviseResult, type ReviseRun } from './JobChangeReview';
 
@@ -64,16 +66,21 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
   /** The analysis: the update's duties worked into the member's own job. */
   const analyze = (offer: WorkStyleOffer, name: string) => async ({ requestId }: ReviseRun): Promise<ReviseResult> => {
     const config = await window.cth.getConfig() as { businessName?: string; businessCity?: string };
-    const agent = useStore.getState().agents.find((a) => a.id === offer.agentId);
+    // At launch the member can be briefly out of the list (memberWhenListed.ts).
+    const agent = await memberWhenListed(useStore, offer.agentId);
     if (!agent) return { kind: 'error', reason: 'failed' };
     const own = splitAgentRole(agent.description ?? '');
     const ctx = { name, title: own.role || undefined, business: { name: config.businessName, city: config.businessCity }, manager: godName };
-    return window.cth.workStyleRevise({ requestId, ctx, current: { instructions: effectiveWorkStyle(agent), handles: own.roleDescription }, changes: offer.duties?.length ? offer.duties : [t(offer.whyKey)], update: true });
+    const r = await window.cth.workStyleRevise({ requestId, ctx, current: { instructions: effectiveWorkStyle(agent), handles: own.roleDescription }, changes: offer.duties?.length ? offer.duties : [t(offer.whyKey)], update: true, ...(offer.routing?.length ? { updateRoleLine: offer.routing } : {}) });
+    // The update's role line sentence, which Michael routes by, goes on the
+    // result itself: the card marks it and Use it saves what was shown.
+    return r.kind === 'ok' ? withUpdateRouting(r, own.roleDescription, offer.routing) : r;
   };
 
-  /** What the card lists: the exact lines, or that nothing changes. */
-  const changesOf = (offer: WorkStyleOffer, name: string) => (ok: ReviseOk): { node: ReactNode; none: boolean } =>
-    jobLinesView(useStore.getState().agents.find((a) => a.id === offer.agentId), ok, name, t);
+  /** What the card lists: the summary first, the exact lines one sentence
+   *  per row behind a fold, or that nothing changes (owner, D2, 2026-12-17). */
+  const changesOf = (offer: WorkStyleOffer, name: string) => (ok: ReviseOk): LinesView =>
+    jobLinesView(useStore.getState().agents.find((a) => a.id === offer.agentId), ok, name, t, { pieces: true });
 
   /** Cards opened at least once: their analysis has started (eng review E4). */
   const opened = useRef(new Set<string>());
@@ -95,18 +102,22 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
         const run = runs[id] ?? 0;
         const from = agent ? jobBase(agent) : '';
         const headline = dutyHeadline(offer.duties ?? []) || t(offer.whyKey);
+        // Open wide (needs-you-card-wide.md): the same card, in the reading layout.
+        const wide = !!f.wide?.on;
         const keepMine = <PixelButton variant="secondary" size="sm" disabled={busy === id} onClick={() => void keep(offer)}>{t('askMe.workStyleKeep')}</PixelButton>;
         return (
-          <section key={id} data-work-style-offer data-askme-hidden={hide || undefined}
+          <WideSlot key={id} wide={f.wide} title={t('jobChange.packTitle', { name })} pin={f.pin}>
+          <section data-work-style-offer data-askme-hidden={hide || undefined}
             aria-label={lk ? `${t('jobChange.packTitle', { name })}, ${lk.dept}` : t('jobChange.packTitle', { name })}
-            className={foldCardClass(f.open)} style={foldCardStyle(f.open, hide)}>
-            <FoldHeader open={f.open} toggle={f.toggle} summary={headline} title={
-              <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, lineHeight: '17px', color: 'var(--cth-ink)' }}>
-                <AgentAvatar id={offer.agentId} name={name} size={17} />
+            className={foldCardClass(f.open, wide)} style={foldCardStyle(f.open, hide, wide)}>
+            <FoldHeader open={f.open} toggle={f.toggle} wide={f.wide} summary={headline} title={
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: wide ? 14 : 12.5, fontWeight: 600, lineHeight: wide ? '20px' : '17px', color: 'var(--cth-ink)' }}>
+                <AgentAvatar id={offer.agentId} name={name} size={wide ? 20 : 17} />
                 {t('jobChange.packTitle', { name })}
+                {wide && <WideMeta who={name} dept={lk?.dept} />}
               </div>
             } />
-            <FoldBody open={f.open} pin={f.pin}>
+            <FoldBody open={f.open} pin={f.pin} wide={wide}>
             {failed === id && (
               <div role="alert" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>{t('schedulesSection.saveFailed')}</div>
             )}
@@ -145,6 +156,7 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
             )}
             </FoldBody>
           </section>
+          </WideSlot>
         );
       })}
     </>
@@ -154,9 +166,40 @@ export function WorkStyleUpdateCards({ offers, look, hiddenIds, fold }: {
 /** The exact lines a worked out change adds, changes and takes out of a
  *  member's job, or that nothing changes. The pack update card and the job
  *  change card both show it. */
-export function jobLinesView(agent: Agent | undefined, ok: ReviseOk, name: string, t: TFunction): { node: ReactNode; none: boolean } {
+/** What a job change card lists. `fold` (the pack card only): the lines sit
+ *  behind "See exactly what changes", whose count names what changes. */
+export interface LinesView { node: ReactNode; none: boolean; fold?: { label: string } }
+
+/** The exact changes. `pieces` (the pack update card only; JobChangeAskCard
+ *  keeps whole lines, eng review V1): each line one sentence per row, the role
+ *  line as its changed phrases, and the fold's facts. */
+export function jobLinesView(agent: Agent | undefined, ok: ReviseOk, name: string, t: TFunction, opts?: { pieces?: boolean }): LinesView {
+  const roleBefore = splitAgentRole(agent?.description ?? '').roleDescription;
+  if (opts?.pieces) {
+    const f = updateCardFacts(agent ? effectiveWorkStyle(agent) : '', ok.instructions, roleBefore, ok.handles);
+    const c = f.lines;
+    if (noLineChanges(c) && !f.role) return { none: true, node: <div style={lineText}>{t('jobChange.updateNothing', { name })}</div> };
+    const counts = [
+      c.added.length ? t('jobChange.countAdded', { count: c.added.length }) : '',
+      c.changed.length ? t('jobChange.countChanged', { count: c.changed.length }) : '',
+      c.removed.length ? t('jobChange.countRemoved', { count: c.removed.length }) : '',
+      f.role ? t('jobChange.countRole') : ''
+    ].filter(Boolean).join(', ');
+    return {
+      none: false,
+      fold: { label: t('jobChange.seeExact', { counts }) },
+      node: (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {c.added.length > 0 && <Group label={t('jobChange.updateAdds', { name })} lines={c.added.flatMap(sentences)} kind="add" />}
+          {c.changed.length > 0 && <ChangedRows label={t('jobChange.updateChanges')} rows={c.changed.flatMap((x) => sentenceParts(wordDiff(x.before, x.after)))} />}
+          {c.removed.length > 0 && <Group label={t('jobChange.updateRemoves')} lines={c.removed.flatMap(sentences)} kind="del" />}
+          {f.rolePhrases.length > 0 && <Phrases label={t('jobChange.handles', { name })} phrases={f.rolePhrases} />}
+        </div>
+      )
+    };
+  }
   const c = lineChanges(agent ? effectiveWorkStyle(agent) : '', ok.instructions);
-  const role = roleLineChange(splitAgentRole(agent?.description ?? '').roleDescription, ok.handles);
+  const role = roleLineChange(roleBefore, ok.handles);
   if (noLineChanges(c) && !role) return { none: true, node: <div style={lineText}>{t('jobChange.updateNothing', { name })}</div> };
   return {
     none: false,
@@ -183,25 +226,54 @@ const DEL = 'var(--cth-coral-text)';
 const CHANGE = 'var(--cth-amber-text)';
 const struck: React.CSSProperties = { color: DEL, textDecoration: 'line-through' };
 
+/** A changed line's runs: kept words plain, new words orange, words taken
+ *  out red and struck. The space before a run stays plain, so no strike runs
+ *  into it. */
+function Parts({ parts }: { parts: WordPart[] }) {
+  return (
+    <span style={lineText}>
+      {parts.map((w, k) => {
+        const lead = k === 0 ? '' : w.text.match(/^\s*/)?.[0] ?? '';
+        const body = w.text.slice((w.text.match(/^\s*/)?.[0] ?? '').length);
+        if (w.kind === 'add') return <span key={k}>{lead}<ins style={{ color: CHANGE, fontWeight: 600, textDecoration: 'none' }}>{body}</ins></span>;
+        if (w.kind === 'del') return <span key={k}>{lead}<del style={struck}>{body}</del></span>;
+        return <span key={k}>{lead}{body}</span>;
+      })}
+    </span>
+  );
+}
+
 /** Changed lines, each read once: kept words plain, new words orange, words
  *  taken out red and struck. */
 function Changed({ label, pairs }: { label: string; pairs: Array<{ before: string; after: string }> }) {
+  return <ChangedRows label={label} rows={pairs.map((x) => wordDiff(x.before, x.after))} />;
+}
+
+/** Rows of word runs under one label, each marked as a change. */
+function ChangedRows({ label, rows }: { label: string; rows: WordPart[][] }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <span style={groupLabel}>{label}</span>
-      {pairs.map((x, i) => (
+      {rows.map((parts, i) => (
         <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
           <span aria-hidden="true" style={{ ...markStyle, color: CHANGE }}>~</span>
-          <span style={lineText}>
-            {wordDiff(x.before, x.after).map((w, k) => {
-              // The space before a run stays plain, so no strike runs into it.
-              const lead = w.text.match(/^\s*/)?.[0] ?? '';
-              const body = w.text.slice(lead.length);
-              if (w.kind === 'add') return <span key={k}>{lead}<ins style={{ color: CHANGE, fontWeight: 600, textDecoration: 'none' }}>{body}</ins></span>;
-              if (w.kind === 'del') return <span key={k}>{lead}<del style={struck}>{body}</del></span>;
-              return <span key={k}>{w.text}</span>;
-            })}
-          </span>
+          <Parts parts={parts} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The role line's changed phrases only, one row each: added with +, taken
+ *  out struck with a minus, so a removal is never hidden (eng review O4). */
+function Phrases({ label, phrases }: { label: string; phrases: Array<{ kind: 'add' | 'del'; text: string }> }) {
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <span style={groupLabel}>{label}</span>
+      {phrases.map((p, i) => (
+        <div key={i} style={{ display: 'flex', gap: 6, alignItems: 'baseline' }}>
+          <span aria-hidden="true" style={{ ...markStyle, color: p.kind === 'add' ? CHANGE : DEL }}>{p.kind === 'add' ? '+' : '\u2212'}</span>
+          {p.kind === 'add' ? <ins style={{ ...lineText, color: CHANGE, fontWeight: 600, textDecoration: 'none' }}>{p.text}</ins> : <del style={{ ...lineText, ...struck }}>{p.text}</del>}
         </div>
       ))}
     </div>

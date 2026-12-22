@@ -110,10 +110,11 @@ test('arrow keys wrap; Home and End go to the ends', () => {
 test('the menu is a real menu for keyboard and screen reader (D21), beside the lockup', () => {
   const menu = read('src/renderer/src/shell/BusinessMenu.tsx');
   assert.match(menu, /aria-haspopup="menu"/);
-  assert.match(menu, /aria-label=\{t\('businessMenu\.button', \{ name \}\)\}/);
+  assert.match(menu, /aria-label=\{label\}/);
+  assert.match(menu, /: t\('businessMenu\.button', \{ name \}\);/, 'the plain label when nothing waits elsewhere');
   assert.match(menu, /role="menuitemradio"\n\s*aria-checked=\{row\.state === 'open'\}/);
   assert.match(menu, /maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis'/, 'long names are capped with an ellipsis');
-  assert.match(menu, /title=\{name\}/, 'and the full name in a tooltip');
+  assert.match(menu, /title=\{label\}/, 'and the full name in a tooltip (the label holds it)');
   assert.match(menu, /minHeight: 40/, 'rows are 40 px tall');
   assert.match(menu, /if \(e\.key === 'Escape'\) \{ e\.preventDefault\(\); close\(true\); return; \}/, 'Esc closes and returns focus');
   assert.match(menu, /if \(!list\?\.perOffice\) return null;/, 'not shown before settings are per office');
@@ -131,9 +132,10 @@ test('the menu is a real menu for keyboard and screen reader (D21), beside the l
 test('main notes when an office closes: on a switch away and on quit, not on a move', () => {
   const main = read('src/main/index.ts');
   const fn = main.slice(main.indexOf('function switchOffice('), main.indexOf('function switchOffice(') + 600);
-  assert.match(fn, /\n\s*if \(mode === 'fresh'\) \{ try \{ noteOfficeClosed\(\); \}/, 'first thing in a switch, and not for a move');
-  assert.match(main, /function teardownAndQuit\(\): void \{\n\s*allowQuit = true;\n\s*try \{ noteOfficeClosed\(\); \}/);
-  assert.match(main, /ipcMain\.handle\('office:list', \(\) => listBusinesses\(\)\);/);
+  // The closed business reminder saves what waits first (idle-business-reminder.md).
+  assert.match(fn, /\n\s*if \(mode === 'fresh'\) \{\n(\s*\/\/.*\n)*\s*try \{ closedReminder\.closeNow\(\); \}[^\n]*\n\s*try \{ noteOfficeClosed\(\); \}/, 'first thing in a switch, and not for a move');
+  assert.match(main, /function teardownAndQuit\(\): void \{\n\s*allowQuit = true;\n\s*try \{ closedReminder\.closeNow\(\); \}[^\n]*\n\s*try \{ noteOfficeClosed\(\); \}/);
+  assert.match(main, /ipcMain\.handle\('office:list', \(\) => closedReminder\.decorate\(listBusinesses\(\)\)\);/);
 });
 
 test('the menu\'s words: present, and no dashes', () => {

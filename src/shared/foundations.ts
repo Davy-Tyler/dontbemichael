@@ -708,6 +708,30 @@ export function isSnoozed(snoozed: Partial<Record<string, string>> | undefined, 
   return !!until && Date.parse(until) > now;
 }
 
+/** When a question hidden from Needs you at `now` shows again on its own: its
+ *  Not now ending, or a whole list passing its shelf life. Null when it shows
+ *  now, or stays hidden until someone acts (a single answered question). The
+ *  closed business reminder counts it from then (idle-business-reminder.md, EOV1). */
+export function returnsAt(
+  rec: Pick<FoundationsRecord, 'answers' | 'seen'> & { snoozed?: Partial<Record<string, string>> },
+  id: FoundationId,
+  now: number
+): number | null {
+  const snoozed = isSnoozed(rec.snoozed, id, now);
+  const settled = isSettled(rec, id, now);
+  if (!snoozed && !settled) return null;
+  let settledEnd: number | null = null;
+  if (settled) {
+    const a = rec.answers[id];
+    const days = questionOf(id).shelfDays;
+    const at = isListQuestion(id) && a?.completeAt && days ? Date.parse(a.completeAt) + days * 86_400_000 : NaN;
+    if (!Number.isFinite(at)) return null;
+    settledEnd = at;
+  }
+  const snoozeEnd = snoozed ? Date.parse(rec.snoozed?.[id] as string) : null;
+  return Math.max(snoozeEnd ?? 0, settledEnd ?? 0);
+}
+
 /** What the renderer reads of the record. */
 export type FoundationsView = Pick<FoundationsRecord, 'answers' | 'drafts' | 'snoozed' | 'hits' | 'seen' | 'notOurs'>;
 

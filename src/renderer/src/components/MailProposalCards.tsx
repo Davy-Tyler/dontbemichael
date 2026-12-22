@@ -1,17 +1,21 @@
 import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EARLIER_TIMES_NOTE, blankProblem, cardReplyEmail, fillBlanks, isGroup, overlaps, type MailProposal, type ProposalDecision } from '@shared/mailProposals';
+import { EARLIER_TIMES_NOTE, blankProblem, cardForwardEmail, cardReplyRows, fillBlanks, isGroup, overlaps, type MailProposal, type ProposalDecision } from '@shared/mailProposals';
 import { useStore } from '@/store/store';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { AgentAvatar } from './AgentAvatar';
 import type { MemberLook } from './askMeFilter';
-import { ALWAYS_OPEN, FoldBody, FoldHeader, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { ALWAYS_OPEN, FoldBody, FoldHeader, WideMeta, foldActionsStyle, foldCardClass, foldCardStyle, type FoldControl } from './AskCardFold';
+import { WideGone, WideSlot, useGoneLine, useKeepWide } from '@/shell/wideCard';
+import { goneReason } from '@/shell/wideCenter';
 import { GrowingTextarea } from './GrowingTextarea';
 import { PixelButton } from './PixelButton';
 import { emailHref, parseEmailHref } from '@shared/emailLink';
 import { EmailChip } from '@/markdown/EmailChip';
 import { Icon } from './Icon';
 import { InfoTip } from './InfoTip';
+import { ReplyAsks } from './ReplyAsks';
+import { readStoredParts } from '@shared/replyParts';
 import { sizeWords } from './EmailTabView';
 import { useResolvedGodName } from '@/hooks/useResolvedGodName';
 import { WhatsAppSuggestionCard } from './WhatsAppSuggestionCard';
@@ -39,10 +43,13 @@ export function MailProposalCards({ proposals, refresh, look, hiddenIds, fold }:
   /** Folding under the board's one open card rule; open when not given. */
   fold?: (id: string) => FoldControl;
 }) {
+  // A card open wide that left the list stays, from its last copy, while the
+  // owner's edits are in it (needs-you-card-wide.md, 2A).
+  const shown = useKeepWide(proposals, (p) => `mail:${p.id}`);
   // A WhatsApp suggestion has its own card (docs/designs/whatsapp-channel.md).
-  return <>{proposals.map((p) => p.channel === 'whatsapp'
-    ? <WhatsAppSuggestionCard key={p.id} p={p} refresh={refresh} look={look?.(p.agentId)} hide={!!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} />
-    : <ProposalCard key={p.id} p={p} all={proposals} refresh={refresh} look={look?.(p.agentId)} hide={!!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} />)}</>;
+  return <>{shown.map(({ item: p, gone }) => p.channel === 'whatsapp'
+    ? <WhatsAppSuggestionCard key={p.id} p={p} refresh={refresh} look={look?.(p.agentId)} hide={!gone && !!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} gone={gone} />
+    : <ProposalCard key={p.id} p={p} all={proposals} refresh={refresh} look={look?.(p.agentId)} hide={!gone && !!hiddenIds?.has(p.id)} fold={fold?.(p.id) ?? ALWAYS_OPEN} gone={gone} />)}</>;
 }
 
 /** Wraps text in a bidi isolate (FSI ... PDI) for use inside a translated line. */
@@ -58,16 +65,27 @@ const field: CSSProperties = {
 const label: CSSProperties = { fontSize: 11, fontWeight: 600, color: 'var(--cth-ink-3)' };
 const meta: CSSProperties = { fontSize: 11.5, lineHeight: '16px', color: 'var(--cth-ink-2)', overflowWrap: 'anywhere' };
 
-function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailProposal; all: MailProposal[]; refresh: () => void; look?: MemberLook; hide: boolean; fold: FoldControl }) {
-  // The email the member named as the one this answers, else the reply's
-  // thread record (cardReplyEmail). A Send only member's answer to mail a
-  // teammate read has only the first (owner, 2026-12-08); a card filed while
-  // the server was out of reach may have neither.
-  const shown = cardReplyEmail(p);
-  const replyHref = shown ? emailHref(shown) : null;
-  const replying = replyHref ? parseEmailHref(replyHref) : null;
-  const replyWords = (shown && shown.label) || p.to;
+function ProposalCard({ p, all, refresh, look: lk, hide, fold: f, gone = false }: { p: MailProposal; all: MailProposal[]; refresh: () => void; look?: MemberLook; hide: boolean; fold: FoldControl; gone?: boolean }) {
+  // The other person's last email, and ours when it came after theirs, so
+  // the owner sees what they last wrote (reply-card-last-email.md, A1). A
+  // card without them links as before: the email the member named, else the
+  // reply's thread record (cardReplyEmail); a card filed while the server was
+  // out of reach may have neither.
+  const rows = cardReplyRows(p);
+  const linkOf = (e: { mailbox: string; messageId: string } | null) => {
+    const href = e ? emailHref(e) : null;
+    return href ? parseEmailHref(href) : null;
+  };
+  const theirs = linkOf(rows.theirs);
+  const ours = linkOf(rows.ours);
+  const replying = linkOf(rows.replying);
+  const replyWords = (rows.replying && rows.replying.label) || p.to;
   const { t } = useTranslation();
+  // The email a forward sends, whole, one click away (owner, 2026-12-18).
+  const fwd = cardForwardEmail(p);
+  const fwdHref = fwd ? emailHref(fwd) : null;
+  const forwarding = fwdHref ? parseEmailHref(fwdHref) : null;
+  const fwdWords = (fwd && fwd.label) || t('askMe.mailForwardsOriginal');
   const agents = useStore((s) => s.agents);
   const mailboxes = useHarnessConfig()?.mailboxes;
   const name = agents.find((a) => a.id === p.agentId)?.name ?? p.agentId;
@@ -75,8 +93,11 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
   const from = mailboxes?.find((m) => m.id === p.mailbox)?.address ?? p.mailbox;
   const [subject, setSubject] = useState(p.subject);
   const [body, setBody] = useState(p.body);
-  const [asking, setAsking] = useState(false);
+  // The note box: Ask for changes, or Don't send's optional reason
+  // (dont-send-reason.md, D1). Each keeps its own words.
+  const [asking, setAsking] = useState<'' | 'changes' | 'decline'>('');
   const [note, setNote] = useState('');
+  const [whyNot, setWhyNot] = useState('');
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   // The agent's offer to send this kind without asking from now on: off until
@@ -114,9 +135,18 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
   const blank = group ? blankProblem([subject, body, ...(p.promises ?? [])], keptPeople.map((i) => people[i])) : null;
   const shownPerson = people[keptPeople.includes(previewOf) ? previewOf : keptPeople[0]];
   const toWords = group ? t('askMe.mailGroupTo', { count: keptPeople.length }) : t('askMe.mailTo', { to: isolate(p.to) });
+  // Open wide (needs-you-card-wide.md): the reading layout, and when the card
+  // left the board meanwhile, why, with the owner's text to copy (2A).
+  const wide = !!f.wide?.on;
+  const edited = subject !== p.subject || body !== p.body || !!note.trim() || !!whyNot.trim();
+  const goneLine = useGoneLine(gone, edited,
+    async () => goneReason(await window.cth.mailProposalState(p.id)),
+    (r) => (r === 'answered' ? t('askMe.wideGoneAnswered', { godName }) : t('askMe.wideGoneTook', { name })));
+  const title = group ? t('askMe.mailGroupTitle', { name, count: keptPeople.length }) : t('askMe.mailTitle', { name });
 
-  // The note goes with Ask for changes: the owner's own, or Find earlier
-  // times' fixed one on an email that offers times (owner, 2026-12-11).
+  // The note goes with Ask for changes (the owner's own, or Find earlier
+  // times' fixed one on an email that offers times, owner, 2026-12-11) and
+  // with Don't send, as the owner's optional reason (dont-send-reason.md).
   const decide = async (decision: ProposalDecision, changeNote: string = note): Promise<void> => {
     setBusy(true);
     setFailed(false);
@@ -131,8 +161,10 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
       // Ask for changes carries the card as the owner left it too: wording
       // edited on the card was lost when only the note went (a business
       // owner, 2026-12-01).
-      const res = await window.cth.decideMailProposal(p.id, decision, decision !== 'decline' ? { subject, body, ...left } : {}, decision === 'changes' ? changeNote : undefined, standing);
+      const res = await window.cth.decideMailProposal(p.id, decision, decision !== 'decline' ? { subject, body, ...left } : {}, decision === 'changes' || decision === 'decline' ? changeNote : undefined, standing);
       if (!res.ok) setFailed(true);
+      // Decided: a wide card goes back with no fuss (M6).
+      else if (useStore.getState().wideCard?.key === `mail:${p.id}`) useStore.getState().setWideCard(null);
     } catch {
       setFailed(true);
     } finally {
@@ -142,26 +174,41 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
   };
 
   return (
+    <WideSlot wide={f.wide} title={title} pin={f.pin}>
     <section
       aria-label={`${group ? t('askMe.mailGroupTitle', { name, count: keptPeople.length }) : t('askMe.mailTitle', { name })}${lk ? `, ${lk.dept}` : ''}`}
       data-askme-hidden={hide || undefined}
-      className={foldCardClass(f.open)}
-      style={foldCardStyle(f.open, hide)}
+      data-mail-card
+      className={foldCardClass(f.open, wide)}
+      style={foldCardStyle(f.open, hide, wide)}
     >
       {/* Folded: who it goes to and the subject as it stands (owner, 2026-11-05). */}
-      <FoldHeader open={f.open} toggle={f.toggle} summary={<>{toWords}<br />{subject}{kept.length > 0 && <><br />{t('askMe.mailFilesCount', { count: kept.length })}</>}</>} title={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 600, lineHeight: '17px', color: 'var(--cth-ink)' }}>
-          <AgentAvatar id={p.agentId} name={name} size={17} />
-          {group ? t('askMe.mailGroupTitle', { name, count: keptPeople.length }) : t('askMe.mailTitle', { name })}
+      <FoldHeader open={f.open} toggle={f.toggle} wide={f.wide} summary={<>{toWords}<br />{subject}{kept.length > 0 && <><br />{t('askMe.mailFilesCount', { count: kept.length })}</>}</>} title={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: wide ? 14 : 12.5, fontWeight: 600, lineHeight: wide ? '20px' : '17px', color: 'var(--cth-ink)' }}>
+          <AgentAvatar id={p.agentId} name={name} size={wide ? 20 : 17} />
+          {title}
+          {wide && <WideMeta who={name} dept={lk?.dept} at={p.createdAt} />}
         </div>
       } />
-      <FoldBody open={f.open} pin={f.pin}>
+      <FoldBody open={f.open} pin={f.pin} wide={wide}>
       <div style={meta}>
         {/* Addresses isolated, so they read left to right inside an Arabic line. */}
         <div>{t('askMe.mailFrom', { from: isolate(from) })}</div>
         <div>{toWords}</div>
         {p.cc && <div>{t('askMe.mailCc', { cc: isolate(p.cc) })}</div>}
         {/* The email this reply answers, one click away (original-email-view.md, E1). */}
+        {theirs && rows.theirs && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {t('emailTab.theirLast')}
+            <EmailChip email={theirs} words={rows.theirs.label}>{rows.theirs.label}</EmailChip>
+          </div>
+        )}
+        {ours && rows.ours && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            {t('emailTab.ourLast')}
+            <EmailChip email={ours} words={rows.ours.label}>{rows.ours.label}</EmailChip>
+          </div>
+        )}
         {replying && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
             {t('emailTab.replyingTo')}
@@ -202,7 +249,7 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
                       <Icon name="x" size={0.75} />
                     </button>
                   </div>
-                  {person.line && <span dir="auto" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-ink-2)' }}>{person.line}</span>}
+                  {/* No {line} here: the preview below shows each person's email filled in. */}
                   {/* Warnings are coral lines, never a tint (house pattern). */}
                   {also !== undefined && <span role="note" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>⚠ {t('askMe.mailPersonOverlap', { subject: isolate(also) })}</span>}
                   {before.has(person.email.toLowerCase()) && <span role="note" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>⚠ {t('askMe.mailPersonRemovedBefore')}</span>}
@@ -227,7 +274,13 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
       {/* What else leaves with it (eng review D2): the owner approves seeing it. */}
       {(p.forward || (p.attachFrom?.length ?? 0) > 0) && (
         <div style={meta}>
-          {p.forward && <div>{t('askMe.mailForwards')}</div>}
+          {p.forward && (forwarding ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              {t('askMe.mailForwardsLead')}
+              <EmailChip email={forwarding} words={fwdWords}>{fwdWords}</EmailChip>
+              {t('askMe.mailForwardsWhole')}
+            </div>
+          ) : <div>{t('askMe.mailForwards')}</div>)}
           {(p.attachFrom?.length ?? 0) > 0 && <div>{t('askMe.mailAttaches', { count: p.attachFrom!.length })}</div>}
         </div>
       )}
@@ -292,7 +345,8 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
       )}
       <label style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
         <span style={label}>{t('askMe.mailBody')}</span>
-        <GrowingTextarea className="cth-input" value={body} onChange={(e) => setBody(e.target.value)} disabled={busy} maxHeight={320} dir="auto" style={field} />
+        {/* Wide, the message grows with its text and the card scrolls as one (M2). */}
+        <GrowingTextarea className="cth-input" value={body} onChange={(e) => setBody(e.target.value)} disabled={busy} maxHeight={wide ? Infinity : 320} dir="auto" style={field} />
       </label>
       {/* An email that offers times: ask for the first free times from now
           (owner, 2026-12-11). A link under the times it is about, so the
@@ -329,6 +383,9 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
           )}
         </div>
       )}
+      {/* The sender's asks, as the app's check found them, under the reply
+          they judge and above what it promises (D18, D19). */}
+      <ReplyAsks parts={readStoredParts(p.parts)} unchecked={p.partsUnchecked === true} edited={body !== p.body} heading={label} />
       {/* What the email promises for later: each becomes a card Michael keeps
           once it is sent (owner, 2026-11-27). */}
       {(p.promises?.length ?? 0) > 0 && (
@@ -353,30 +410,50 @@ function ProposalCard({ p, all, refresh, look: lk, hide, fold: f }: { p: MailPro
           )}
         </div>
       )}
-      {asking && (
+      {asking === 'changes' && (
         <GrowingTextarea
           className="cth-input" autoFocus value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} dir="auto"
           placeholder={t('askMe.mailNote')} aria-label={t('askMe.mailNote')} style={field}
         />
       )}
-      {failed && (
+      {asking === 'decline' && (
+        <GrowingTextarea
+          className="cth-input" autoFocus value={whyNot} onChange={(e) => setWhyNot(e.target.value)} disabled={busy} dir="auto"
+          placeholder={t('askMe.mailWhyNot')} aria-label={t('askMe.mailWhyNot')} style={field}
+        />
+      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 8, ...foldActionsStyle(wide) }}>
+      {/* A failed send says so right above the buttons, in view when wide (M4). */}
+      {failed && !gone && (
         <div role="alert" style={{ fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)' }}>{t('askMe.mailFailed')}</div>
       )}
+      {goneLine && <WideGone line={goneLine} copy={() => `${subject}\n\n${body}`} />}
+      {/* A card that left the board keeps its text; its buttons go off (2A). */}
+      <fieldset disabled={gone} style={{ display: 'contents', border: 0, margin: 0, padding: 0, minWidth: 0 }}>
       <div style={{ display: 'flex', gap: 7, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
-        {asking ? (
+        {asking === 'changes' ? (
           <>
-            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(false)}>{t('askMe.mailCancel')}</PixelButton>
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('')}>{t('askMe.mailCancel')}</PixelButton>
             <PixelButton variant="primary" size="sm" disabled={busy || !note.trim()} onClick={() => void decide('changes')}>{t('askMe.mailSendNote')}</PixelButton>
+          </>
+        ) : asking === 'decline' ? (
+          <>
+            {/* The reason is optional: an empty box declines as before. */}
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('')}>{t('askMe.mailCancel')}</PixelButton>
+            <PixelButton variant="primary" size="sm" disabled={busy} onClick={() => void decide('decline', whyNot.trim())}>{t('askMe.mailDecline')}</PixelButton>
           </>
         ) : (
           <>
-            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => void decide('decline')}>{t('askMe.mailDecline')}</PixelButton>
-            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking(true)}>{t('askMe.mailChanges')}</PixelButton>
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('decline')}>{t('askMe.mailDecline')}</PixelButton>
+            <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => setAsking('changes')}>{t('askMe.mailChanges')}</PixelButton>
             <PixelButton variant="primary" size="sm" disabled={busy || !subject.trim() || !body.trim() || (group && (!!blank || !keptPeople.length))} onClick={() => void decide('approve')}>{group ? t('askMe.approveCount', { count: keptPeople.length }) : t('askMe.approve')}</PixelButton>
           </>
         )}
       </div>
+      </fieldset>
+      </div>
       </FoldBody>
     </section>
+    </WideSlot>
   );
 }

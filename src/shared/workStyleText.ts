@@ -154,6 +154,10 @@ export interface ReviseInput {
   /** The role line's routing lines ("Not for X; that goes to Y."), kept out
    *  of the rewrite but checked against an update's duty (eng review E3). */
   routing?: string[];
+  /** An update's own role line sentences, which the app appends after the
+   *  rewrite (withUpdateRouting): Claude leaves the role line alone so it
+   *  changes once (owner issue, 2026-12-17; plan testimonial-card-clarity R2). */
+  updateRoleLine?: string[];
   /** Ask where tracked numbers live when the job doesn't say (E1). Edit agent
    *  only: a pack update's replay never asks. */
   askHome?: boolean;
@@ -195,6 +199,8 @@ export function toRevisePrompt(input: ReviseInput): string {
   const fresh = !input.instructions.trim();
   const changes = input.changes.map((c) => c.trim()).filter(Boolean);
   const answers = reviseAnswers(input);
+  // An update's own role line sentences: the app appends them (R2).
+  const roleBy = input.update && !fresh ? (input.updateRoleLine ?? []).map((l) => l.trim()).filter(Boolean) : [];
   const teammates = input.lead ? [] : (input.teammates ?? []).filter((m) => m.id.trim() && m.name.trim());
   const split = teammates.length > 0 && !!input.explanation?.trim();
   const sent = input.lead ? [] : (input.handoffList ?? []).filter((h) => h.scope.trim());
@@ -221,7 +227,9 @@ export function toRevisePrompt(input: ReviseInput): string {
       ? `"handles": always null; ${ctx.name} runs the office and has no "What ${ctx.name} handles" line.`
       : fresh
         ? `"handles": what ${ctx.name} handles, for ${michael} to route work by: one to three sentences that start with what is done ("Answers customers who write to the support inbox, and..."), naming nobody, ending with "Send here for " and the kinds of requests that belong here.`
-        : `"handles": null when the changes leave the duties as they are (a change to tone, habits or approvals). Only when a duty is added, removed or moved, the new "What ${ctx.name} handles" line for ${michael} to route work by, written like the current one and naming nobody.`,
+        : roleBy.length
+          ? `"handles": null. The app adds this to the role line itself: ${roleBy.join(' ')} Return a role line only when another duty under CHANGES brings requests that sentence does not cover; then write the current role line with only those words added, never repeating it. If the sentence changes what ${ctx.name} handles, say so in one summary sentence.`
+          : `"handles": null when the changes leave the duties as they are (a change to tone, habits or approvals). Only when a duty is added, removed or moved, the new "What ${ctx.name} handles" line for ${michael} to route work by, written like the current one and naming nobody.`,
     ...(split ? [`"handoffs": one entry for each teammate listed under TEAMMATES that the owner's split sends work to: "to" is that teammate's id, "scope" the kind of work ${ctx.name} passes on to them instead of doing it, as a short noun phrase naming nobody and with no full stop ("technical questions"). [] when the split sends nothing on. Leave that work out of "handles". Put how ${ctx.name} works with the teammate in "instructions", by their role ("send technical questions to the IT Engineer, then track the answer on the project").`] : []),
     ...(sent.length ? [`"drops": the numbers from WORK ${ctx.name.toUpperCase()} SENDS TO TEAMMATES NOW that the owner's changes take back, such as when ${ctx.name} now does that work; [] when none.`] : []),
     `"summary": one to six short sentences for the owner on what ${fresh ? `${ctx.name} will do` : 'is different now'}, each starting with "${ctx.name}" ("${ctx.name} will now answer refund emails."). Say only what changed or was described. Call the team member "${ctx.name}" every time, never he, she, him or her.`,
@@ -231,7 +239,8 @@ export function toRevisePrompt(input: ReviseInput): string {
     'Ask only when you cannot tell what the owner wants: a change contradicts one of the company foundations below, or it conflicts with an approval rule in the current job without saying it replaces it. A plain change to the job is not a contradiction: the owner\'s newest words win. "question" is one or two short sentences naming both sides; "choices" are two or three short answers the owner can pick, one of them marked "suggested". When a choice would drop an approval, a spending limit or another safeguard, mark as suggested the choice that keeps it, or the narrowest one that still does what the owner asked.',
     ...(input.update && !fresh ? [
       'This change comes from the app, not the owner, so the owner\'s current job wins every conflict: never let the duty override or quietly narrow it. Use Shape 2 also when the duty contradicts a duty, limit, approval or routing line of the current job, or would make the role broader or narrower than the duty itself needs; offer the choices plainly, the current job first.',
-      'Put each duty in the job once: as one line in the section it fits, usually "### How to work", or by changing the one line it belongs to, never both. Leave the "### The job" sentences as they are unless the duty changes the outcome the whole job is for. Change "handles" only to add the requests the duty brings to this person.',
+      'Put each duty in the job once: as one line in the section it fits, usually "### How to work", or by changing the one line it belongs to, never both. Leave the "### The job" sentences as they are unless the duty changes the outcome the whole job is for.' + (roleBy.length ? '' : ' Change "handles" only to add the requests the duty brings to this person.'),
+      'In "summary", name every current line you changed or removed.',
       'Copy every line the duty does not touch exactly, character for character, headings included. If the current job already covers the duty, return the current instructions unchanged, "handles": null and "summary": [].'
     ] : []),
     ...(askHome ? [
@@ -322,25 +331,48 @@ function readInstructions(raw: string, opening: string): string | null {
   return null;
 }
 
+/** The keys only the new job's shape has (Shape 1 of the prompt). */
+const JOB_KEYS = ['instructions', 'plain', 'summary', 'handles', 'oneTimeTask', 'handoffs', 'drops'];
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/** An object with a kind or any key of one of the asked shapes. */
+const looksLikeAnswer = (o: Record<string, unknown>): boolean =>
+  o.kind !== undefined || typeof o.question === 'string' || JOB_KEYS.some((k) => k in o);
+
 /**
- * The answer object, taken out of one wrapping object ({"answer": {...}}) when
- * it came that way (issue 801).
+ * The answer object, taken out of up to two wrapping objects when it came
+ * that way: {"answer": {...}} (issue 801), {"result": {"answer": {...}}}, or a
+ * wrapper with a note beside the one object that holds the answer (issue 830).
  */
 function unwrapAnswer(o: Record<string, unknown>): Record<string, unknown> {
-  const keys = Object.keys(o);
-  if (o.kind !== undefined || keys.length !== 1) return o;
-  const inner = o[keys[0]];
-  return inner && typeof inner === 'object' && !Array.isArray(inner) ? inner as Record<string, unknown> : o;
+  let cur = o;
+  for (let depth = 0; depth < 2 && !looksLikeAnswer(cur); depth++) {
+    const inner = Object.values(cur).filter(isRecord);
+    if (inner.length !== 1) break;
+    cur = inner[0];
+  }
+  return cur;
 }
 
 /**
- * The answer's kind in any letter case. No kind with the new job's
- * instructions is the new job (issue 801); otherwise null.
+ * The answer's kind in any letter case. With no kind, the shape tells it
+ * (issues 801 and 830): the new job's instructions or any other key only the
+ * new job has is the new job, so its own checks say which part is missing; a
+ * question with choices is a question; a question alone is where numbers
+ * live. Otherwise null.
  */
 function answerKind(o: Record<string, unknown>): string | null {
   if (typeof o.kind === 'string') return o.kind.trim().toLowerCase();
-  return o.kind === undefined && typeof o.instructions === 'string' ? 'ok' : null;
+  if (o.kind !== undefined) return null;
+  if (typeof o.instructions === 'string') return 'ok';
+  if (typeof o.question === 'string') return o.choices !== undefined ? 'question' : 'home';
+  return JOB_KEYS.some((k) => k in o) ? 'ok' : null;
 }
+
+/** Text that came as a string, or as a list of lines (issue 830). */
+const textOf = (v: unknown): string =>
+  typeof v === 'string' ? v.trim() : Array.isArray(v) && v.length && v.every((x) => typeof x === 'string') ? v.join('\n').trim() : '';
 
 /** A string list, or one string as a list of one. */
 const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : typeof v === 'string' ? [v] : []);
@@ -375,11 +407,11 @@ export function readRevise(answer: string, ctx: WorkStyleContext, lead = false, 
   }
   // Which shape came back, as a fixed word for the failure report (issue 801).
   if (kind !== 'ok') return { fail: o.kind === undefined ? 'no-kind' : 'other-kind' };
-  const raw = typeof o.instructions === 'string' ? o.instructions.trim() : '';
+  const raw = textOf(o.instructions);
   const opening = instructionsOpening(ctx.business);
   const instructions = readInstructions(raw, opening);
   if (instructions === null && raw) return { fail: 'opening' };
-  const plain = typeof o.plain === 'string' ? withoutFirstTask(o.plain.trim()) : '';
+  const plain = textOf(o.plain) ? withoutFirstTask(textOf(o.plain)) : '';
   const handles = lead ? null : line(o.handles, 1500) || null;
   const summary = listOf(o.summary).map((s) => line(s, 300)).filter(Boolean).slice(0, SUMMARY_MAX);
   const oneTimeTask = line(o.oneTimeTask, 1500) || undefined;
@@ -772,4 +804,88 @@ export function wordDiff(before: string, after: string): WordPart[] {
     else { push('del', a[i]); i++; }
   }
   return parts;
+}
+
+/** Where a sentence ends in a line, as offsets just after its mark: ". ",
+ *  "; ", "? " or "! " before a capital, a digit or an opening quote. Never
+ *  inside double quotes (straight or curly); an apostrophe is not a quote.
+ *  The update card shows a long line one sentence per row (owner, D2,
+ *  2026-12-17); nothing it saves is split. */
+function sentenceEnds(text: string): number[] {
+  const ends: number[] = [];
+  const next = /\s+[\p{Lu}\p{N}"“]/uy;
+  const startsNext = (at: number): boolean => { next.lastIndex = at; return next.test(text); };
+  let quote = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === '“' || c === '”') {
+      const closing = c === '”' || (c === '"' && quote);
+      quote = c === '“' ? true : c === '”' ? false : !quote;
+      // A sentence that ends inside a quote: said "yes." Then
+      if (closing && /[.?!]/.test(text[i - 1] ?? '') && startsNext(i + 1)) ends.push(i + 1);
+    } else if (!quote && /[.;?!]/.test(c) && startsNext(i + 1)) ends.push(i + 1);
+  }
+  return ends;
+}
+
+/** A line read as its sentences, one row each; joined with single spaces they
+ *  give back the line. */
+export function sentences(text: string): string[] {
+  const t = text.replace(/\s+/g, ' ').trim();
+  const out: string[] = [];
+  let start = 0;
+  for (const e of sentenceEnds(t)) { out.push(t.slice(start, e).trim()); start = e; }
+  out.push(t.slice(start).trim());
+  return out.filter(Boolean);
+}
+
+/** A changed line's word runs, one row per sentence of the new line. The
+ *  sentence ends are found on the new text only (kept and added runs), so a
+ *  removed quote or full stop never moves them; removed runs stay with the
+ *  row they sit in. All rows' runs, read in order, give back the runs. */
+export function sentenceParts(parts: WordPart[]): WordPart[][] {
+  const ends = sentenceEnds(parts.filter((p) => p.kind !== 'del').map((p) => p.text).join(''));
+  const rows: WordPart[][] = [[]];
+  const put = (kind: WordPart['kind'], text: string): void => { if (text) rows[rows.length - 1].push({ kind, text }); };
+  let off = 0;
+  let k = 0;
+  for (const p of parts) {
+    if (p.kind === 'del') { put('del', p.text); continue; }
+    let text = p.text;
+    while (k < ends.length && ends[k] <= off + text.length) {
+      const cut = ends[k] - off;
+      put(p.kind, text.slice(0, cut));
+      rows.push([]);
+      text = text.slice(cut);
+      off = ends[k];
+      k++;
+    }
+    put(p.kind, text);
+    off += text.length;
+  }
+  return rows.filter((r) => r.some((p) => p.text.trim()));
+}
+
+/** What the pack update card needs to say about an update (owner, D2,
+ *  2026-12-17; eng review V2, V4): the line changes, the role line change and
+ *  its changed phrases, and how many of the member's current lines it
+ *  changes or takes out. A role line that loses words counts, so nothing the
+ *  owner wrote can sit unseen in a closed fold. */
+export interface UpdateCardFacts {
+  lines: LineChanges;
+  role: { before: string; after: string } | null;
+  /** The role line's added and removed phrases, in order, kept words left out. */
+  rolePhrases: Array<{ kind: 'add' | 'del'; text: string }>;
+  /** Current lines changed or taken out, the role line included. */
+  touched: number;
+}
+
+export function updateCardFacts(before: string, after: string, roleBefore: string, roleAfter: string | null | undefined): UpdateCardFacts {
+  const lines = lineChanges(before, after);
+  const role = roleLineChange(roleBefore, roleAfter);
+  const parts = role ? wordDiff(role.before, role.after) : [];
+  // A lone comma or full stop is no phrase to read.
+  const rolePhrases = parts.flatMap((p) => (p.kind === 'same' || !/[\p{L}\p{N}]/u.test(p.text) ? [] : [{ kind: p.kind, text: p.text.trim() }]));
+  const touched = lines.changed.length + lines.removed.length + (parts.some((p) => p.kind === 'del') ? 1 : 0);
+  return { lines, role, rolePhrases, touched };
 }

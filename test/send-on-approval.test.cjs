@@ -127,6 +127,22 @@ test('ask for changes needs a note, and don\'t send stops it; both reach the age
   assert.equal(out.sends.length, 0);
 });
 
+test('don\'t send with a reason saves it, reaches the member as a request, and the declined email still never sends', async (t) => {
+  // Value: protects=the owner's reason travels end to end and the declined proposal stays unsendable even when the reason asks for a later send (dont-send-reason.md, D2, D3); fails_when=the reason is dropped on the server, goes as an inform, or unlocks the old proposal; why_new=Don't send reason; seam=none
+  const { approvals, call, out, cleanup } = setup();
+  t.after(cleanup);
+  const a = (await call('pam', 'propose', { mailbox: 'ceo', to: 'jyoti@example.org', subject: 'Re: Thanks for your time today', body: 'Just checking in.' })).body.proposal;
+  assert.deepEqual(approvals.decide(a, 'decline', {}, 'Not a fit; send her nothing more'), { ok: true });
+  assert.equal(approvals.get(a).note, 'Not a fit; send her nothing more');
+  const m = out.messages.at(-1);
+  assert.deepEqual([m.to, m.act, m.subject], ['pam', 'request', 'Email not sent, with the owner\'s reason']);
+  assert.match(m.body, /The owner's reason: Not a fit; send her nothing more\n/);
+  assert.match(m.body, /Subject: Re: Thanks for your time today\nBody:\nJust checking in\./);
+  assert.match(out.memory.at(-1)[1], /chose not to send your email to a recipient at example\.org, "Re: Thanks for your time today"\. Their reason: Not a fit; send her nothing more\n$/);
+  assert.equal((await call('pam', 'send', { mailbox: 'ceo', proposal: a })).status, 409, 'the declined proposal never sends');
+  assert.equal(out.sends.length, 0);
+});
+
 test('ask for changes carries the wording the owner edited on the card, word for word, with the note', async (t) => {
   // Value: protects=the owner's edits on the card survive Ask for changes; fails_when=only the note reaches the member and the new draft comes back without the owner's wording; why_new=a business owner edited an email and asked for a different attachment, and the edits were lost (2026-12-01); seam=none
   const { approvals, call, out, cleanup } = setup();
@@ -398,4 +414,310 @@ test('the card shows the email the reply goes into: the one named, unless the th
   assert.equal(cardReplyEmail({ mailbox: 'ceo' }), null);
   assert.equal(cardReplyEmail({ mailbox: 'sales', answers }), null, 'another mailbox: nothing is replied to');
   assert.equal(cardReplyEmail({ mailbox: 'ceo', answers, replyTo: { mailbox: 'ceo', id: 'INBOX:2' } }), null, 'a reply id whose thread is read only at the send');
+});
+
+// ── Replies that cover every part (docs/designs/mixed-topic-messages.md) ────
+// The check itself is faked here: these pin what each send path does with
+// its outcome, and the D15 regression rows.
+
+function partsSetup({ outcome = { go: true, parts: [{ label: 'Wording', wants: true, state: 'answered' }, { label: 'Sync', wants: true, state: 'acknowledged' }] }, messages = [{ from: 'brad@client.com', text: 'Wording? Sync?' }], fit = async () => ({ fits: true }), withCheck = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-reply-parts-'));
+  const out = { messages: [], toasts: [], sends: [], drafts: [], checks: [], collected: [] };
+  const approvals = new MailApprovals({
+    path: path.join(dir, 'mail-proposals.json'), send: (m) => out.messages.push(m), remember: () => {}, toast: (b) => out.toasts.push(b),
+    agentName: (id) => id, godId: () => 'god', changed: () => {}, now: () => 1_000_000
+  });
+  const svc = {
+    send: async (agentId, id, input) => { out.sends.push({ agentId, id, input }); return { sent: true, messageId: `<m${out.sends.length}@x.com>` }; },
+    draft: async (id, input) => { out.drafts.push(input); return { saved: true }; },
+    read: async () => ({ from: 'brad@client.com', subject: 'Re: testimonial', text: 'Wording? Sync?' }),
+    threadOf: async () => ({ inReplyTo: '<p@client.com>', references: ['<p@client.com>'] }),
+    replyMessages: async (mailbox, start) => { out.collected.push({ mailbox, start }); return typeof messages === 'function' ? messages() : { messages, key: '<p@client.com>' }; }
+  };
+  const replyCheck = { check: async (req) => { out.checks.push(req); return typeof outcome === 'function' ? outcome(req) : outcome; } };
+  const call = (agent, op, body) => handleMailRequest(svc, { getConfig: () => cfg, proposals: approvals, fitCheck: fit, ...(withCheck ? { replyCheck } : {}) }, agent, op, body);
+  return { approvals, call, out, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+const MISS = { go: false, held: false, error: 'Not sent: your reply skips a part of the email it answers: "Wording".', missing: [{ label: 'Wording', wants: true, state: 'no' }] };
+
+test('Can send: a reply is checked before it leaves; one that skips a part goes back with the part named', async (t) => {
+  // Value: protects=a reply covering one of three asks never reaches the customer; fails_when=the send goes out before or despite the check; why_new=owner R1, D1; seam=fake check
+  const ok = partsSetup();
+  t.after(ok.cleanup);
+  const sent = await ok.call('kelly', 'send', { mailbox: 'support', to: 'brad@client.com', subject: 'Re: testimonial', body: 'All three: done.', reply_to: { mailbox: 'support', id: '12' } });
+  assert.equal(sent.status, 200);
+  assert.equal(ok.out.sends.length, 1);
+  assert.equal(ok.out.checks.length, 1);
+  assert.equal(ok.out.checks[0].path, 'send');
+  assert.equal(ok.out.checks[0].channel, 'email');
+  assert.equal(ok.out.checks[0].reply.text, 'All three: done.');
+  assert.equal(ok.out.checks[0].canRead, true);
+  const miss = partsSetup({ outcome: MISS });
+  t.after(miss.cleanup);
+  const r = await miss.call('kelly', 'send', { mailbox: 'support', to: 'brad@client.com', subject: 'Re: testimonial', body: 'Sync works.', reply_to: { mailbox: 'support', id: '12' } });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /"Wording"/);
+  assert.equal(miss.out.sends.length, 0);
+  assert.equal(miss.approvals.waiting().length, 0, 'D15: Can send never files on Needs you, even on a miss');
+});
+
+test('D15: new outreach is never checked, and a reply to an email with nothing incoming goes as today', async (t) => {
+  // Value: protects=plain new emails keep sending at once; fails_when=a send with no reply_to, thread or answers waits on a check; why_new=D15 row 1; seam=fake check
+  const s = partsSetup({ outcome: MISS });
+  t.after(s.cleanup);
+  assert.equal((await s.call('kelly', 'send', { mailbox: 'support', to: 'new@lead.com', subject: 'Hello', body: 'Intro.' })).status, 200);
+  assert.equal(s.out.checks.length, 0);
+  assert.equal(s.out.collected.length, 0, 'nothing is read either');
+  const own = partsSetup({ outcome: MISS, messages: [] });
+  t.after(own.cleanup);
+  assert.equal((await own.call('kelly', 'send', { mailbox: 'support', to: 'x@y.com', subject: 'Re: ours', body: 'Following up.', reply_to: { mailbox: 'support', id: 'sent:4' } })).status, 200, 'a follow up to the office\'s own email has nothing to cover');
+  assert.equal(own.out.checks.length, 0);
+});
+
+test('propose files the parts with the card; a miss files nothing; a check that cannot run files "not checked"', async (t) => {
+  // Value: protects=the owner sees what the reply covers, and never a card that skips an ask; fails_when=parts are lost, a miss is filed, or an outage blocks the card; why_new=core 4, S11, S2; seam=fake check
+  const ok = partsSetup();
+  t.after(ok.cleanup);
+  const p = await ok.call('pam', 'propose', { mailbox: 'ceo', to: 'brad@client.com', subject: 'Re: testimonial', body: 'Both: yes.', reply_to: { mailbox: 'ceo', id: '7' } });
+  assert.equal(p.status, 200);
+  const card = ok.approvals.get(p.body.proposal);
+  assert.deepEqual(card.parts.map((x) => x.state), ['answered', 'acknowledged']);
+  assert.equal(ok.out.checks[0].path, 'card');
+  const miss = partsSetup({ outcome: MISS });
+  t.after(miss.cleanup);
+  const r = await miss.call('pam', 'propose', { mailbox: 'ceo', to: 'brad@client.com', subject: 'Re: testimonial', body: 'Sync: yes.', reply_to: { mailbox: 'ceo', id: '7' } });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /^Not proposed/);
+  assert.equal(miss.approvals.waiting().length, 0);
+  const down = partsSetup({ outcome: { go: true, unchecked: true } });
+  t.after(down.cleanup);
+  const d = await down.call('pam', 'propose', { mailbox: 'ceo', to: 'brad@client.com', subject: 'Re', body: 'x', reply_to: { mailbox: 'ceo', id: '7' } });
+  assert.equal(down.approvals.get(d.body.proposal).partsUnchecked, true);
+});
+
+test('an approved proposal sends with zero checks: the owner is the last reader (S5)', async (t) => {
+  // Value: protects=the owner's yes is never second guessed; fails_when=approving an edited draft runs the check or blocks the send; why_new=S5; seam=fake check
+  const s = partsSetup();
+  t.after(s.cleanup);
+  const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'brad@client.com', subject: 'Re', body: 'Both.', reply_to: { mailbox: 'ceo', id: '7' } })).body.proposal;
+  assert.deepEqual(s.approvals.decide(id, 'approve', { body: 'Owner rewrote it.' }, ''), { ok: true });
+  const before = s.out.checks.length;
+  assert.equal((await s.call('pam', 'send', { mailbox: 'ceo', proposal: id })).status, 200);
+  assert.equal(s.out.checks.length, before);
+});
+
+test('a draft is checked like a card: a miss saves nothing', async (t) => {
+  // Value: protects=a saved draft the owner sends still covers every ask; fails_when=a draft skipping a part is saved; why_new=S6; seam=fake check
+  const s = partsSetup({ outcome: MISS });
+  t.after(s.cleanup);
+  const r = await s.call('nick', 'draft', { mailbox: 'it', to: 'brad@client.com', subject: 'Re', body: 'Sync.', reply_to: { mailbox: 'it', id: '3' } });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /^Not saved/);
+  assert.equal(s.out.checks[0].path, 'draft', 'no card to mark, so its own path');
+  assert.equal(s.out.drafts.length, 0);
+});
+
+test('standing approval: both checks run; a miss goes back to the writer; a fit refusal still goes to the owner with its parts (D15)', async (t) => {
+  // Value: protects=the standing path keeps its owner refusal and adds the parts verdict; fails_when=a miss lands on Needs you, or a refusal loses its card; why_new=S11, A8, D15 row 3; seam=fake checks
+  const s = partsSetup({ fit: async () => ({ fits: false, reason: 'It names a price.' }) });
+  t.after(s.cleanup);
+  // A standing approval is granted with an approval: propose, approve with the offer ticked.
+  const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'a@client.com', subject: 'Status', body: 'On track.', offer_standing: 'order status replies' })).body.proposal;
+  assert.deepEqual(s.approvals.decide(id, 'approve', {}, '', 'order status replies'), { ok: true });
+  const standing = s.approvals.standing('pam')[0];
+  assert.ok(standing, 'the standing approval was granted');
+  const r = await s.call('pam', 'send', { mailbox: 'ceo', standing: standing.id, to: 'brad@client.com', subject: 'Re: order', body: 'Shipped today.', reply_to: { mailbox: 'ceo', id: '9' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.sent, false);
+  assert.match(r.body.why, /It names a price/);
+  assert.equal(s.approvals.get(r.body.proposal).parts.length, 2, 'the card keeps the parts');
+  const miss = partsSetup({ outcome: MISS });
+  t.after(miss.cleanup);
+  const id2 = (await miss.call('pam', 'propose', { mailbox: 'ceo', to: 'a@client.com', subject: 'Status', body: 'On track.', offer_standing: 'order status replies' })).body.proposal;
+  miss.approvals.decide(id2, 'approve', {}, '', 'order status replies');
+  const st2 = miss.approvals.standing('pam')[0];
+  const waitingBefore = miss.approvals.waiting().length;
+  const m = await miss.call('pam', 'send', { mailbox: 'ceo', standing: st2.id, to: 'brad@client.com', subject: 'Re', body: 'Sync only.', reply_to: { mailbox: 'ceo', id: '9' } });
+  assert.equal(m.status, 409);
+  assert.equal(miss.approvals.waiting().length, waitingBefore, 'a miss is the writer\'s to fix, not the owner\'s');
+  assert.equal(miss.out.sends.length, 0);
+});
+
+const MARKED = { go: false, forOwner: true, held: false, error: MISS.error, note: 'The card marks it "Not answered".', parts: [{ label: 'Wording', wants: true, state: 'no' }, { label: 'Sync', wants: true, state: 'answered' }], missing: MISS.missing };
+
+test('a marked reply is filed with the part not answered, and the member is told (D1)', async (t) => {
+  // Value: protects=the owner sees the email itself instead of a card about the check; fails_when=propose refuses it, drops the parts, or says nothing to the member; why_new=new outcome; seam=fake check; no_claim=how the card looks
+  const s = partsSetup({ outcome: MARKED });
+  t.after(s.cleanup);
+  const r = await s.call('pam', 'propose', { mailbox: 'ceo', to: 'brad@client.com', subject: 'Re: testimonial', body: 'Sync: yes.', reply_to: { mailbox: 'ceo', id: '7' } });
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.approvals.get(r.body.proposal).parts.map((p) => p.state), ['no', 'answered']);
+  assert.match(r.body.next, /The card marks it "Not answered"/);
+  assert.equal(s.out.sends.length, 0);
+});
+
+test('standing approval: a marked reply is filed for the owner and never sent, also after a switch to Can send (A1)', async (t) => {
+  // Value: protects=no email the check flags leaves unseen under a standing approval; fails_when=the outcome reads as a pass, falls through to the send, or loses its parts; why_new=new outcome on the only card path that can send; seam=fake checks; no_claim=a real mail server
+  const grant = async (s) => {
+    const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'a@client.com', subject: 'Status', body: 'On track.', offer_standing: 'order status replies' })).body.proposal;
+    assert.deepEqual(s.approvals.decide(id, 'approve', {}, '', 'order status replies'), { ok: true });
+    return s.approvals.standing('pam')[0].id;
+  };
+  const email = (standing) => ({ mailbox: 'ceo', standing, to: 'brad@client.com', subject: 'Re: order', body: 'Sync only.', reply_to: { mailbox: 'ceo', id: '9' } });
+  const s = partsSetup({ outcome: MARKED });
+  t.after(s.cleanup);
+  const r = await s.call('pam', 'send', email(await grant(s)));
+  assert.equal(r.status, 200);
+  assert.equal(r.body.sent, false);
+  assert.match(r.body.why, /does not cover every part/);
+  assert.match(r.body.next, /The card marks it "Not answered"/);
+  assert.equal(s.approvals.get(r.body.proposal).parts[0].state, 'no');
+  assert.equal(s.out.sends.length, 0);
+  // The mailbox becomes Can send while the check runs.
+  const pam = cfg.agentCapabilities.pam;
+  const before = pam.email;
+  let switching = false;
+  const sw = partsSetup({ outcome: () => { if (switching) pam.email = { ...before, send: true, sending: 'send' }; return MARKED; } });
+  t.after(() => { sw.cleanup(); pam.email = before; });
+  const standing = await grant(sw);
+  switching = true;
+  const waiting = sw.approvals.waiting().length;
+  const out = await sw.call('pam', 'send', email(standing));
+  assert.equal(out.status, 409);
+  assert.match(out.body.error, /"Wording"/);
+  assert.equal(sw.out.sends.length, 0);
+  assert.equal(sw.approvals.waiting().length, waiting);
+});
+
+test('REPLY_CHECK off (no checker): every email path behaves as today with zero checks (D15)', async (t) => {
+  // Value: protects=the rollback switch restores today's send paths; fails_when=any path still reads the thread or waits; why_new=A5, D15; seam=no checker
+  const s = partsSetup({ outcome: MISS, withCheck: false });
+  t.after(s.cleanup);
+  assert.equal((await s.call('kelly', 'send', { mailbox: 'support', to: 'b@c.com', subject: 'Re', body: 'x', reply_to: { mailbox: 'support', id: '1' } })).status, 200);
+  assert.equal((await s.call('pam', 'propose', { mailbox: 'ceo', to: 'b@c.com', subject: 'Re', body: 'x', reply_to: { mailbox: 'ceo', id: '1' } })).status, 200);
+  assert.equal((await s.call('nick', 'draft', { mailbox: 'it', to: 'b@c.com', subject: 'Re', body: 'x', reply_to: { mailbox: 'it', id: '1' } })).status, 200);
+  assert.equal(s.out.checks.length, 0);
+  assert.equal(s.out.collected.length, 0);
+});
+
+test('the same reply sent twice while it is checked goes out once (S15)', async (t) => {
+  // Value: protects=a member retrying during a slow check never double sends; fails_when=both calls send; why_new=S15; seam=slow fake check
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const s = partsSetup({ outcome: async () => { await gate; return { go: true, parts: [] }; } });
+  t.after(s.cleanup);
+  const body = { mailbox: 'support', to: 'b@c.com', subject: 'Re', body: 'x', reply_to: { mailbox: 'support', id: '1' } };
+  const first = s.call('kelly', 'send', body);
+  await new Promise((r) => setImmediate(r));
+  const second = await s.call('kelly', 'send', body);
+  assert.equal(second.status, 409);
+  assert.match(second.body.error, /being checked right now/);
+  release();
+  assert.equal((await first).status, 200);
+  assert.equal(s.out.sends.length, 1);
+});
+
+// ── Their last email and replies sent without a card (docs/designs/reply-card-last-email.md) ──
+// The finder is faked: these pin what the send paths do with its answer, F1,
+// and the regression contract (owner D6, rows 1 to 8).
+
+const ROB_LINK = '[Rob, 8 Dec](email:support/%3Crob8%40client.com%3E)';
+const FOUND = { theirs: { mailbox: 'support', messageId: '<rob8@client.com>', label: 'Rob, 8 Dec', at: 8 }, ours: { mailbox: 'support', messageId: '<ours15@x.com>', label: 'Kelly, 15 Dec', at: 15 } };
+
+function lastSetup({ last = FOUND, withCheck = true } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'md-last-email-'));
+  const out = { sends: [], checks: [], collected: [], finds: [], audit: [], toasts: [] };
+  const approvals = new MailApprovals({
+    path: path.join(dir, 'mail-proposals.json'), send: () => {}, remember: () => {}, toast: (b) => out.toasts.push(b),
+    agentName: (id) => id, godId: () => 'god', changed: () => {}, now: () => 1_000_000
+  });
+  const svc = {
+    send: async (agentId, id, input) => { out.sends.push({ agentId, id, input }); return { sent: true, messageId: `<m${out.sends.length}@x.com>` }; },
+    threadOf: async () => ({ inReplyTo: '<ours15@x.com>', references: ['<ours15@x.com>'] }),
+    lastFromThem: async (mailbox, start, reply) => { out.finds.push({ mailbox, start, reply }); if (last instanceof Error) throw last; return last; },
+    replyMessages: async (mailbox, start, opts) => { out.collected.push({ mailbox, start, opts }); return { messages: [{ from: 'rob@client.com', text: 'April? A quote?' }], key: start.messageId ?? '' }; }
+  };
+  const replyCheck = { check: async (req) => { out.checks.push(req); return { go: true, parts: [{ label: 'April', wants: true, state: 'answered' }] }; } };
+  const call = (agent, op, body) => handleMailRequest(svc, { getConfig: () => cfg, proposals: approvals, audit: (e) => out.audit.push(e), fitCheck: async () => ({ fits: true }), ...(withCheck ? { replyCheck } : {}) }, agent, op, body);
+  return { approvals, call, out, cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
+}
+
+test('a card keeps their last email and ours; the check starts from theirs with ours as the earlier reply', async (t) => {
+  // Value: protects=A1 and F2 share one lookup: the owner's card links Rob's last email and the check reads it (owner D1, D4); fails_when=the card keeps nothing, the check starts at our own email, or the lookup runs twice; why_new=new; seam=fake finder
+  const s = lastSetup();
+  t.after(s.cleanup);
+  const p = await s.call('pam', 'propose', { mailbox: 'ceo', to: 'Rob <rob@client.com>', cc: 'ann@client.com', subject: 'Re: Spring tours', body: 'Checking in.', reply_to: { mailbox: 'ceo', id: '7' } });
+  assert.equal(p.status, 200);
+  const card = s.approvals.get(p.body.proposal);
+  assert.deepEqual(card.theirLast, FOUND.theirs);
+  assert.deepEqual(card.ourLast, FOUND.ours);
+  assert.equal(s.out.finds.length, 1, 'one lookup serves the card and the check');
+  assert.deepEqual(s.out.finds[0].reply, { people: ['rob@client.com', 'ann@client.com'], subject: 'Re: Spring tours' });
+  assert.deepEqual(s.out.collected[0], { mailbox: 'support', start: { messageId: '<rob8@client.com>' }, opts: { earlierId: '<ours15@x.com>' } });
+  assert.equal(JSON.stringify(p.body).includes('rob8'), false, 'the member is told nothing it found');
+});
+
+test('regression rows 1 and 7: a lookup that fails leaves the card and the check as today, and is logged with one word', async (t) => {
+  // Value: protects=a failed lookup never removes the owner's link or holds a reply (M6); fails_when=filing fails, the check start moves, or nothing is logged; why_new=D6 rows 1, 7; seam=fake finder
+  for (const last of [{ unread: 'timeout' }, new Error('boom'), {}]) {
+    const s = lastSetup({ last });
+    t.after(s.cleanup);
+    const p = await s.call('pam', 'propose', { mailbox: 'ceo', to: 'rob@client.com', subject: 'Re: Spring tours', body: 'Checking in.', reply_to: { mailbox: 'ceo', id: '7' } });
+    assert.equal(p.status, 200);
+    const card = s.approvals.get(p.body.proposal);
+    assert.equal(card.theirLast, undefined);
+    assert.equal(card.ourLast, undefined);
+    assert.deepEqual(s.out.collected[0].start, { ref: { mailbox: 'ceo', id: '7' } }, 'the check starts where it does today');
+    const logged = s.out.audit.filter((e) => e.kind === 'reply-last-unread');
+    if (last instanceof Error || last.unread) assert.deepEqual(logged, [{ kind: 'reply-last-unread', agentId: 'pam', mailbox: 'ceo', reason: last instanceof Error ? 'unreadable' : 'timeout' }]);
+    else assert.equal(logged.length, 0, 'found nothing is not a failure');
+  }
+});
+
+test('F1: a reply sent without a card joins the conversation of the email it names', async (t) => {
+  // Value: protects=Kelly's 8 Dec reply would have stayed in Rob's thread (owner D3; eng E2); fails_when=a direct or standing send naming an email goes out unthreaded; why_new=only approved cards threaded on answers; seam=none
+  const s = lastSetup({ withCheck: false });
+  t.after(s.cleanup);
+  assert.equal((await s.call('kelly', 'send', { mailbox: 'support', to: 'rob@client.com', subject: 'Re: Spring tours', body: 'April works.', answers: ROB_LINK })).status, 200);
+  assert.deepEqual(s.out.sends[0].input.thread, { inReplyTo: '<rob8@client.com>', references: ['<rob8@client.com>'] });
+  assert.equal(s.out.finds.length, 0, 'eng E9: with the check off a direct send looks nothing up');
+  // Under a standing approval too.
+  const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'a@client.com', subject: 'Status', body: 'On track.', offer_standing: 'order status replies' })).body.proposal;
+  s.approvals.decide(id, 'approve', {}, '', 'order status replies');
+  const rule = s.approvals.standing('pam')[0];
+  const r = await s.call('pam', 'send', { mailbox: 'ceo', standing: rule.id, to: 'rob@client.com', subject: 'Re: order', body: 'Shipped.', answers: '[Rob, 8 Dec](email:ceo/%3Crob8%40client.com%3E)' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(s.out.sends.at(-1).input.thread, { inReplyTo: '<rob8@client.com>', references: ['<rob8@client.com>'] });
+});
+
+test('regression rows 3 to 6 and 8: replies with a thread of their own, other mailboxes, new outreach, approved cards and group emails as today', async (t) => {
+  // Value: protects=the threading and reads every other path had before (owner D6); fails_when=answers overrides a reply_to, threads into another mailbox, new outreach or a group email reads the mailbox, or an approved card threads differently; why_new=D6 rows 3 to 6, 8; seam=fake finder
+  const s = lastSetup();
+  t.after(s.cleanup);
+  // Row 4 (same rule as a grant's own send): a reply_to wins over answers.
+  await s.call('kelly', 'send', { mailbox: 'support', to: 'rob@client.com', subject: 'Re: x', body: 'y', reply_to: { mailbox: 'support', id: '3' }, answers: ROB_LINK });
+  assert.equal(s.out.sends.at(-1).input.thread, undefined);
+  assert.deepEqual(s.out.sends.at(-1).input.replyTo, { mailbox: 'support', id: '3' });
+  // Row 5: an email in another mailbox threads nothing.
+  await s.call('kelly', 'send', { mailbox: 'support', to: 'rob@client.com', subject: 'Re: x', body: 'y', answers: '[Rob, 8 Dec](email:ceo/%3Crob8%40client.com%3E)' });
+  assert.equal(s.out.sends.at(-1).input.thread, undefined);
+  // Row 6: new outreach reads nothing and is not checked.
+  const finds = s.out.finds.length;
+  const checks = s.out.checks.length;
+  assert.equal((await s.call('kelly', 'send', { mailbox: 'support', to: 'new@lead.com', subject: 'Hello', body: 'Intro.' })).status, 200);
+  assert.equal(s.out.finds.length, finds);
+  assert.equal(s.out.checks.length, checks);
+  // Row 3: an approved card threads by approvedThread and looks nothing up at the send.
+  const id = (await s.call('pam', 'propose', { mailbox: 'ceo', to: 'rob@client.com', subject: 'Re: Spring tours', body: 'Hi', answers: '[Rob, 8 Dec](email:ceo/%3Crob8%40client.com%3E)' })).body.proposal;
+  s.approvals.decide(id, 'approve', {}, '');
+  const before = s.out.finds.length;
+  assert.equal((await s.call('pam', 'send', { mailbox: 'ceo', proposal: id })).status, 200);
+  assert.deepEqual(s.out.sends.at(-1).input.thread, loadTs('src/shared/mailProposals.ts').approvedThread(s.approvals.get(id)));
+  assert.deepEqual(s.out.sends.at(-1).input.thread, { inReplyTo: '<rob8@client.com>', references: ['<rob8@client.com>'] });
+  assert.equal(s.out.finds.length, before, 'the approved send looks nothing up');
+  // Row 8: a group email looks nothing up.
+  const g = await s.call('pam', 'propose', { mailbox: 'ceo', subject: 'Hello {name}', body: 'Hi {name},\n{line}', people: [{ name: 'Dana', email: 'dana@acme.com', line: 'We met.' }, { name: 'Lee', email: 'lee@globex.com', line: 'Pricing.' }] });
+  assert.equal(g.status, 200);
+  assert.equal(s.out.finds.length, before);
+  assert.equal(s.approvals.get(g.body.proposal).theirLast, undefined);
 });

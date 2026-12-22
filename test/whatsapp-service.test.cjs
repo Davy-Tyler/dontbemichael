@@ -63,6 +63,7 @@ function fakeSeen() {
     cursor: () => cursor,
     setCursor: (c) => { cursor = c; },
     record: (list) => list.filter((r) => !rows.has(r.id) && rows.set(r.id, { ...r, handled: 0 })),
+    lastAt: () => (rows.size ? Math.max(...[...rows.values()].map((r) => r.createdAt)) : null),
     chats(limit) {
       const by = new Map();
       for (const r of rows.values()) {
@@ -329,6 +330,68 @@ test('network failures back off, up to five minutes, and rate limits are honored
   assert.equal(await svc.tick(), POLL_MS);
 });
 
+test('a week with no message at all says when the number went quiet; the next message clears it', async () => {
+  // Value: protects=a dropped Bird link is noticed instead of looking like a quiet week forever; fails_when=the check skips the quiet hook, counts only inbound, or keeps reporting quiet after a message; why_new=owner 2026-12-13, a message never arrived and nothing said so; seam=none; no_claim=the Ask me card and Settings line (wiring test)
+  const DAY = 24 * 60 * 60_000;
+  const { QUIET_AFTER_MS } = shared;
+  assert.equal(QUIET_AFTER_MS, 7 * DAY);
+  const seen = fakeSeen();
+  seen.setCursor('r1');
+  seen.record([rowFor(msg('e1', 'outbound', DANA, 1000, { origin: 'business_app_echo' }))]);
+  let now = 1000 + 6 * DAY;
+  const quiet = [];
+  const f = fakeFetch([
+    json(200, { data: [], refresh_cursor: 'r1' }),
+    json(200, { data: [], refresh_cursor: 'r1' }),
+    json(200, { data: [msg('e2', 'outbound', LEE, now + DAY + 5, { origin: 'business_app_echo' })], refresh_cursor: 'r2' }),
+    json(503, {})
+  ]);
+  const client = new BirdClient({ key: KEY, region: 'us1', fetchImpl: f });
+  const acct = { id: 'w1', provider: 'bird', region: 'us1', status: 'connected', createdAt: 500, updatedAt: 500 };
+  const svc = new WhatsAppService({
+    account: () => acct, client: () => client, seen, holder: () => 'ana',
+    nudge() {}, noHolder() {}, echo() {}, learnNumber() {}, markStatus() {},
+    quiet: (since) => quiet.push(since), now: () => now, setTimer: () => null, clearTimer: () => {}
+  });
+  await svc.tick();
+  assert.deepEqual(quiet, [null], 'six days is not a week');
+  now = 1000 + 7 * DAY;
+  await svc.tick();
+  assert.deepEqual(quiet, [null, 1000], 'quiet since the last message, the owner\'s own reply counting as one');
+  now += 10;
+  await svc.tick();
+  assert.deepEqual(quiet, [null, 1000, null], 'a reply from the phone clears it');
+  await svc.tick();
+  assert.equal(quiet.length, 3, 'a failed check says nothing either way');
+});
+
+test('a number that never had a message counts from setup', () => {
+  const DAY = 24 * 60 * 60_000;
+  assert.equal(shared.quietSince(null, 500, 500 + 7 * DAY), 500);
+  assert.equal(shared.quietSince(null, 500, 500 + 7 * DAY - 1), null);
+  assert.equal(shared.quietSince(2000, 500, 2000 + 7 * DAY), 2000);
+});
+
+test('main: the quiet card is raised once per quiet stretch and closed by a message or Remove', () => {
+  const main = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'index.ts'), 'utf8');
+  const fn = main.slice(main.indexOf('function markWhatsAppQuiet('), main.indexOf('function closeWhatsAppQuietCard('));
+  assert.match(fn, /if \(!acct \|\| acct\.quietSince === \(since \?\? undefined\)\) return;/, 'nothing again while the stretch is the same');
+  assert.match(fn, /if \(since === null\) \{\n\s*writeConfig\(\{ whatsapp: \{ \.\.\.acct, quietSince: undefined[\s\S]*?closeWhatsAppQuietCard\('Messages are coming in again\.'\);\n\s*return;/);
+  assert.match(fn, /id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked'/);
+  const card = fn.indexOf("id: 'whatsapp-quiet'");
+  assert.ok(card > 0 && card < fn.lastIndexOf('writeConfig({ whatsapp: { ...acct, quietSince: since,'), 'saved only after the card is up, so a failed card is tried again');
+  assert.match(fn, /console\.error\('\[whatsapp\] quiet card:', e\); return; \}/);
+  assert.match(fn, /\|\| hive\.patchTask\('whatsapp-quiet', \{ status: 'blocked', humanQA: \[q\] \}\);\n\s*if \(!up\) return;/, 'a card that could not be written is not counted as up');
+  assert.doesNotMatch(fn, /[–—]| - /, 'no dashes in the card');
+  assert.match(main, /markStatus: markWhatsAppStatus,\n\s*quiet: markWhatsAppQuiet,/);
+  const remove = main.slice(main.indexOf("ipcMain.handle('whatsapp:remove'"), main.indexOf("ipcMain.handle('whatsapp:setCapability'"));
+  assert.match(remove, /closeWhatsAppQuietCard\('WhatsApp was removed in Settings\.'\);/);
+  const settings = fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'src', 'components', 'WhatsAppSettings.tsx'), 'utf8');
+  assert.match(settings, /!needsYou && typeof acct\?\.quietSince === 'number'[\s\S]*t\('whatsapp\.quiet'[\s\S]*<InfoTip label=\{t\('whatsapp\.quietLabel'\)\} text=\{t\('whatsapp\.quietTip'\)\} \/>/);
+  const en = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src', 'renderer', 'src', 'i18n', 'locales', 'en.json'), 'utf8')).whatsapp;
+  for (const k of ['quiet', 'quietLabel', 'quietTip']) assert.doesNotMatch(en[k], /[–—]| - /, `${k} has no dashes`);
+});
+
 test('without an account or key nothing is called', async () => {
   const f = fakeFetch([]);
   const svc = new WhatsAppService({
@@ -504,4 +567,68 @@ test('a Bird failure during a call is said in plain words, not thrown', async ()
   assert.equal(r.status, 502);
   assert.equal(r.body.kind, 'auth');
   assert.match(r.body.error, /Settings/);
+});
+
+// ── Replies that cover every part, on WhatsApp (mixed-topic-messages.md E2) ──
+
+function partsCheck(outcome) {
+  const reqs = [];
+  return { reqs, check: async (req) => { reqs.push(req); return typeof outcome === 'function' ? outcome(req) : outcome; } };
+}
+
+test('suggest_reply is checked with the customer messages since the office last wrote; the card keeps the parts', async () => {
+  // Value: protects=a WhatsApp suggestion covers every ask before the owner sees it; fails_when=the check reads the wrong messages or the parts are lost; why_new=E2, eng E1; seam=fake Bird, fake check
+  const seen = fakeSeen();
+  seen.record([rowFor(msg('m1', 'inbound', DANA, 1000))]);
+  const check = partsCheck({ go: true, parts: [{ label: 'Ship date', wants: true, state: 'answered' }, { label: 'Invoice', wants: true, state: 'acknowledged' }] });
+  const { deps, suggested } = reqDeps({ seen, replyCheck: check, answers: [
+    json(200, { data: [msg('m1', 'inbound', DANA, 1000, { text: 'Old ask' }), msg('m3', 'inbound', DANA, 3000, { text: 'When does it ship?' }), msg('m4', 'inbound', DANA, 4000, { text: 'And the invoice?' })] }),
+    json(200, { data: [msg('m2', 'outbound', DANA, 2000, { text: 'We got your order.' })] })
+  ] });
+  const r = await handleWhatsAppRequest(deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday; invoice by Monday.' });
+  assert.equal(r.status, 200);
+  const req = check.reqs[0];
+  assert.equal(req.channel, 'whatsapp');
+  assert.equal(req.path, 'card');
+  assert.deepEqual(req.collected.messages.map((m) => m.text), ['When does it ship?', 'And the invoice?'], 'only after the newest office message');
+  assert.equal(req.collected.earlier, 'We got your order.');
+  assert.equal(suggested[0].parts.length, 2);
+});
+
+test('a suggestion that skips a part files no card; Bird down files it as not checked (D15)', async () => {
+  // Value: protects=no half reply reaches the owner, and an outage never blocks the owner's card; fails_when=a miss is filed, or Bird down blocks the suggestion; why_new=E2, S14; seam=fake Bird, fake check
+  const seen = fakeSeen();
+  seen.record([rowFor(msg('m1', 'inbound', DANA, 1000))]);
+  const miss = partsCheck({ go: false, held: false, error: 'No suggestion was filed: your reply skips a part of the WhatsApp messages it answers: "Invoice".' });
+  const a = reqDeps({ seen, replyCheck: miss, answers: [json(200, { data: [msg('m3', 'inbound', DANA, 3000, { text: 'Ship? Invoice?' })] }), json(200, { data: [] })] });
+  const r = await handleWhatsAppRequest(a.deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday.' });
+  assert.equal(r.status, 409);
+  assert.match(r.body.error, /"Invoice"/);
+  assert.equal(a.suggested.length, 0);
+  const down = partsCheck((req) => ('unreadable' in req.collected ? { go: true, unchecked: true } : { go: false, error: 'unexpected' }));
+  const b = reqDeps({ seen, replyCheck: down, answers: [json(500, {}), json(500, {})] });
+  const ok = await handleWhatsAppRequest(b.deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday.' });
+  assert.equal(ok.status, 200);
+  assert.equal(b.suggested[0].partsUnchecked, true);
+});
+
+test('a suggestion the check marks is filed with the part not answered, and the member is told (D1)', async () => {
+  // Value: protects=the owner sees the suggestion itself, marked; fails_when=it is refused, filed without its parts, or filed silently; why_new=new outcome; seam=fake Bird, fake check; no_claim=how the card looks
+  const seen = fakeSeen();
+  seen.record([rowFor(msg('m1', 'inbound', DANA, 1000))]);
+  const marked = partsCheck({ go: false, forOwner: true, held: false, error: 'No suggestion was filed.', note: 'The card marks it "Not answered".', parts: [{ label: 'Invoice', wants: true, state: 'no' }], missing: [] });
+  const a = reqDeps({ seen, replyCheck: marked, answers: [json(200, { data: [msg('m3', 'inbound', DANA, 3000, { text: 'Ship? Invoice?' })] }), json(200, { data: [] })] });
+  const r = await handleWhatsAppRequest(a.deps, 'ana', 'suggest_reply', { contact: DANA, text: 'Ships Friday.' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(a.suggested[0].parts, [{ label: 'Invoice', wants: true, state: 'no' }]);
+  assert.match(r.body.next, /The card marks it "Not answered"/);
+});
+
+test('more than five customer messages since the last reply is unreadable, and media is named by kind', async () => {
+  const many = Array.from({ length: 6 }, (_, i) => msg(`n${i}`, 'inbound', DANA, 5000 + i, { text: `ask ${i}` }));
+  const client = { listMessages: async (q) => ({ data: q.direction === 'inbound' ? many : [] }) };
+  assert.deepEqual(await wa.chatSinceLastReply(client, DANA), { unreadable: 'too-many' });
+  const voice = { ...msg('v1', 'inbound', DANA, 9000), text: undefined, audio: { id: 'a1', mime_type: 'audio/ogg' } };
+  const one = await wa.chatSinceLastReply({ listMessages: async (q) => ({ data: q.direction === 'inbound' ? [voice] : [] }) }, DANA);
+  assert.deepEqual(one.messages[0].media, ['voice note']);
 });

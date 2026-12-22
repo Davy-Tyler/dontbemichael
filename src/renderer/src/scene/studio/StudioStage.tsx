@@ -24,7 +24,7 @@ import type { OfficeBreakView } from '@shared/officeBreak';
 import { useMissions } from '@/components/triggers/ScheduleList';
 import { parseTasks } from '@/components/TasksKanban';
 import { missionsFor, nextRunAt } from '@shared/missions';
-import { createBanter, createIdleLines } from '@/scene/office/cafeteriaLines';
+import { createBanter, createIdleLines, createJabs } from '@/scene/office/cafeteriaLines';
 import { browserStorage, markWelcomed, welcomeArmed } from '@/scene/office/peteWelcome';
 import { getNeedsYouFeed, newestAskFor, shownQuestions, useNeedsYou, useNeedsYouCount } from '@/shell/useNeedsYou';
 import { chatCandidates, stillIn } from '@/shell/closingFloor';
@@ -35,9 +35,10 @@ import { P, STAGE_H, STAGE_W, type Pt } from './iso';
 import { AUTHOR_MARK, AUTHOR_TITLE, AUTHOR_URL, PROGRAM_MARK, PROGRAM_TITLE, PROGRAM_URL } from '@shared/appName';
 
 import { family, sceneTokens, type Family } from './theme';
-import { HUB, HUB_CARD, POST_GY, cardRect, channelSpots, departmentOf, planStudio, roleOf, type PodPlan } from './layout';
+import { HUB, HUB_CARD, POST_GY, cardRect, channelSpots, departmentOf, isCornerSlot, planStudio, roleOf, type PodPlan, type Slot } from './layout';
 import { FLIGHT_MS, bendFor, useStudioLife } from './life';
 import { SHOW_MAILBOXES, SHOW_WHATSAPP } from '@shared/buildFeatures';
+import { mailboxNeedsAttention } from '@shared/mailboxes';
 import { whatsappHolder } from '@shared/whatsapp';
 import { ChannelBase, DECOR, Decor, Flow, Hub, MailPost, PhoneStand, Platform, Pod, PodGlow, StudioDefs, plateAt, plateWidth, type DeskState } from './StudioArt';
 
@@ -175,7 +176,37 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
   const toYou = useNeedsYouCount();
   const { missions } = useMissions();
 
-  const plan = useMemo(() => planStudio(agents), [agents]);
+  // Channels at the front edge (docs/designs/floor-channel-posts.md): every
+  // connected mailbox, and WhatsApp when it is connected, each with who watches
+  // it, one spot per holder. A mailbox is gone while SHOW_MAILBOXES is off,
+  // WhatsApp while SHOW_WHATSAPP is, tags and wires too.
+  const mailOwnerOf = (mailboxId: string): Agent | undefined => {
+    const entry = Object.entries(config.agentCapabilities ?? {})
+      .find(([, c]) => c.email?.enabled && c.email.mailboxes?.[0] === mailboxId);
+    return entry ? agents.find((a) => a.id === entry[0]) : undefined;
+  };
+  const wa = SHOW_WHATSAPP ? config.whatsapp : undefined;
+  const waHolder = wa ? whatsappHolder(config.agentCapabilities) : undefined;
+  const channels: ChannelPost[] = [
+    ...(SHOW_MAILBOXES ? config.mailboxes ?? [] : []).map((m): ChannelPost => {
+      const owner = mailOwnerOf(m.id);
+      const status = mailboxNeedsAttention(config, m);
+      return {
+        id: m.id, kind: 'mail', label: `${m.address.split('@')[0]}@`, title: m.address, owner, ownerId: owner?.id,
+        broken: status.needs, reason: status.reason
+      };
+    }),
+    ...(wa ? [{
+      id: WHATSAPP_POST, kind: 'chat' as const, label: t('whatsapp.title'), title: wa.businessNumber ? `${t('whatsapp.title')} ${wa.businessNumber}` : t('whatsapp.title'),
+      owner: waHolder ? agents.find((a) => a.id === waHolder) : undefined, ownerId: waHolder,
+      broken: wa.status === 'needs-attention', reason: wa.statusReason
+    }] : [])
+  ];
+  const spots = channelSpots(channels);
+  const placed = spots.flatMap((s) => s.items);
+  // The first spot's holder sits in the mail corner (docs/designs/mailbox-corner-seat.md).
+  const cornerHolder = spots[0]?.items[0]?.channel.ownerId;
+  const plan = useMemo(() => planStudio(agents, cornerHolder), [agents, cornerHolder]);
   const families = useMemo(() => {
     const out: Record<string, Family> = {};
     for (const d of Object.keys(departments) as DepartmentName[]) out[d] = family(d, dark);
@@ -239,6 +270,42 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
     return () => document.removeEventListener('visibilitychange', on);
   }, []);
   const paused = docHidden || floorView !== 'office';
+
+  // The corner swap slides (docs/designs/mailbox-corner-seat.md, D3): when the
+  // pod in the corner changes while the floor shows, each pod that moved glides
+  // from its old spot over a second, cards and chips with it. The first draw, a
+  // hidden floor and reduced motion show the new spots at once. Done with the
+  // CSS translate property, so no transform a piece already has is touched, and
+  // without re-rendering per frame.
+  const seats = useRef<Map<string, Slot> | null>(null);
+  useLayoutEffect(() => {
+    const before = seats.current;
+    const now = new Map(plan.pods.map((p) => [`${p.dept}-${p.members[0].id}`, p.slot]));
+    seats.current = now;
+    const host = hostRef.current;
+    if (!before || !host || paused) return;
+    const corner = (m: Map<string, Slot>) => [...m].find(([, slot]) => isCornerSlot(slot))?.[0];
+    if (corner(before) === corner(now)) return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    for (const [key, slot] of now) {
+      const was = before.get(key);
+      if (!was || was === slot) continue;
+      for (const el of host.querySelectorAll<HTMLElement | SVGElement>(`[data-seat="${CSS.escape(key)}"]`)) {
+        // Inside the stage's own drawing a unit is a stage pixel; elsewhere it is scaled.
+        const f = el.closest('svg[viewBox]') ? 1 : k;
+        // A slide still running is not kept, so the restore leaves no stale one.
+        const kept = el.style.transition.split(',').map((t) => t.trim()).filter((t) => t && !t.startsWith('translate')).join(', ');
+        el.style.transition = 'none';
+        el.style.translate = `${(was.x - slot.x) * f}px ${(was.y - slot.y) * f}px`;
+        void el.getBoundingClientRect();
+        el.style.transition = [kept, 'translate 1000ms cubic-bezier(0.2, 0, 0, 1)'].filter(Boolean).join(', ');
+        el.style.translate = '';
+        window.setTimeout(() => { el.style.transition = kept; }, 1100);
+      }
+    }
+  // Only a new plan slides; k and paused are read as they are at that moment.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- diff-guard-ok: the slide must fire on a new plan only, never on zoom or pause
+  }, [plan]);
   const svgRef = useRef<SVGSVGElement | null>(null);
   useEffect(() => {
     const svg = svgRef.current;
@@ -253,33 +320,6 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
     return m;
   }, [plan]);
 
-  // Channels at the front edge (docs/designs/floor-channel-posts.md): every
-  // connected mailbox, and WhatsApp when it is connected, each with who watches
-  // it, one spot per holder. A mailbox is gone while SHOW_MAILBOXES is off,
-  // WhatsApp while SHOW_WHATSAPP is, tags and wires too.
-  const mailOwnerOf = (mailboxId: string): Agent | undefined => {
-    const entry = Object.entries(config.agentCapabilities ?? {})
-      .find(([, c]) => c.email?.enabled && c.email.mailboxes?.[0] === mailboxId);
-    return entry ? agents.find((a) => a.id === entry[0]) : undefined;
-  };
-  const wa = SHOW_WHATSAPP ? config.whatsapp : undefined;
-  const waHolder = wa ? whatsappHolder(config.agentCapabilities) : undefined;
-  const channels: ChannelPost[] = [
-    ...(SHOW_MAILBOXES ? config.mailboxes ?? [] : []).map((m): ChannelPost => {
-      const owner = mailOwnerOf(m.id);
-      return {
-        id: m.id, kind: 'mail', label: `${m.address.split('@')[0]}@`, title: m.address, owner, ownerId: owner?.id,
-        broken: m.status === 'needs-attention', reason: m.statusReason
-      };
-    }),
-    ...(wa ? [{
-      id: WHATSAPP_POST, kind: 'chat' as const, label: t('whatsapp.title'), title: wa.businessNumber ? `${t('whatsapp.title')} ${wa.businessNumber}` : t('whatsapp.title'),
-      owner: waHolder ? agents.find((a) => a.id === waHolder) : undefined, ownerId: waHolder,
-      broken: wa.status === 'needs-attention', reason: wa.statusReason
-    }] : [])
-  ];
-  const spots = channelSpots(channels);
-  const placed = spots.flatMap((s) => s.items);
 
   const accentOf = (id: string): string => {
     const a = agents.find((x) => x.id === id);
@@ -294,7 +334,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
   });
   // Closing time first: banter never flies to or from someone gone home.
   const closing = useClosingLights();
-  const quote = useIdleQuote(plan.pods, paused || !!closing?.all, life.throwNote, accentOf, closing?.out ?? NOBODY);
+  const quote = useIdleQuote(plan.pods, paused || !!closing?.all, life.throwNote, accentOf, closing?.out ?? NOBODY, god);
   const godBusy = !!god && ['working', 'thinking', 'looping', 'compacting'].includes(god.status);
   // Opening (DESIGN.md 8.12): a desk's light comes on as its person clocks in,
   // a pod's when the first of its people is in, Michael's office when he is.
@@ -437,7 +477,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
           <StudioDefs T={T} families={families} />
           <Platform T={T} />
           {plan.pods.map((pod) => (
-            <g key={`glow-${pod.dept}-${pod.members[0].id}`} style={dimStyle(dimmed(pod.members.map((a) => a.id)))}>
+            <g key={`glow-${pod.dept}-${pod.members[0].id}`} data-seat={podKey(pod)} style={dimStyle(dimmed(pod.members.map((a) => a.id)))}>
               <PodGlow grid={pod.grid} famKey={pod.dept} desks={pod.members.map((a) => ({ st: deskState(a) }))} />
             </g>
           ))}
@@ -477,7 +517,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
             ...plan.pods.map((pod) => ({
               depth: pod.grid[0] + pod.grid[1],
               node: (
-                <g key={`pod-${pod.dept}-${pod.members[0].id}`} style={dimStyle(dimmed(pod.members.map((a) => a.id)))}>
+                <g key={`pod-${pod.dept}-${pod.members[0].id}`} data-seat={podKey(pod)} style={dimStyle(dimmed(pod.members.map((a) => a.id)))}>
                 <Pod
                   grid={pod.grid}
                   // A person who has gone home at closing time has a dark desk (2A).
@@ -549,7 +589,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
             </defs>
             {plan.pods.filter((pod) => pod.members.some((a) => ACTIVE.has(a.status) && !away.has(a.id)) && !(closing && pod.members.every((a) => closing.out.has(a.id)))).map((pod) => {
               const [x, y] = P(pod.grid[0], pod.grid[1], 30);
-              return <ellipse key={pod.members[0].id} cx={x} cy={y} rx={95} ry={60} fill="url(#st-lamp)" className="cth-st-breathe" />;
+              return <ellipse key={pod.members[0].id} data-seat={podKey(pod)} cx={x} cy={y} rx={95} ry={60} fill="url(#st-lamp)" className="cth-st-breathe" />;
             })}
             {godBusy && !closing?.all && (() => { const [x, y] = P(0, -0.2, 40); return <ellipse cx={x} cy={y} rx={110} ry={70} fill="url(#st-lamp)" />; })()}
           </svg>
@@ -562,7 +602,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
             const r = cardRect(pod.slot, pod.members.length);
             const x = ox + r.stem.x * k;
             return (
-              <g key={`stem-${pod.members[0].id}`} style={dimStyle(dimmed(pod.members.map((a) => a.id)))}>
+              <g key={`stem-${pod.members[0].id}`} data-seat={podKey(pod)} style={dimStyle(dimmed(pod.members.map((a) => a.id)))}>
                 <line x1={x} y1={oy + r.stem.y1 * k} x2={x} y2={oy + r.stem.y2 * k} stroke={T.stem} strokeWidth={1} strokeDasharray="2 3" />
                 <circle cx={x} cy={oy + r.stem.y2 * k} r={2.2} fill={T.stem} />
               </g>
@@ -580,7 +620,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
           if (!present.length) {
             const { x, y } = chipAt(pod);
             return (
-              <div key={`gone-${pod.members[0].id}`} className="cth-st-gone" aria-hidden="true" ref={(el) => el?.setAttribute('inert', '')}
+              <div key={`gone-${pod.members[0].id}`} data-seat={key} className="cth-st-gone" aria-hidden="true" ref={(el) => el?.setAttribute('inert', '')}
                 style={{ position: 'absolute', left: x, top: y, transform: 'translate(-50%, -100%)' }}>
                 <PodChip style={{ position: 'relative' }} dept={pod.dept} members={pod.members} c={families[pod.dept]} snap={snap}
                   onSelect={() => undefined} onEnter={() => undefined} onLeave={() => undefined} quote={null} quoteSpot="up" />
@@ -597,7 +637,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
           // chip's spot.
           if (open?.down) {
             return (
-              <div key={`card-${pod.members[0].id}`} className="cth-st-roll"
+              <div key={`card-${pod.members[0].id}`} className="cth-st-roll" data-seat={key}
                 onMouseEnter={() => openPeek(key)} onMouseLeave={closePeek}
                 style={{ position: 'absolute', left: open.l - ROLL_PAD, top: open.t - ROLL_PAD, padding: `${ROLL_PAD}px ${ROLL_PAD}px 0`, zIndex: 3 }}>
                 <PodCard
@@ -615,6 +655,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
             return (
               <PodCard
                 key={`card-${pod.members[0].id}`}
+                seat={key}
                 // The selected person's card sits above any dimmed neighbour it overlaps.
                 style={{ position: 'absolute', left: open.l, top: open.bottomAt ?? open.t, width: open.r - open.l, transform: open.bottomAt !== undefined ? 'translateY(-100%)' : undefined, zIndex: selected && pod.members.some((a) => a.id === selected) ? 2 : undefined, ...dimStyle(dimmed(pod.members.map((a) => a.id))) }}
                 dept={pod.dept} members={pod.members} c={families[pod.dept]}
@@ -625,6 +666,7 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
           return (
             <PodChip
               key={`chip-${pod.members[0].id}`}
+              seat={key}
               style={{ position: 'absolute', left: chipX, top: chipY, transform: 'translate(-50%, -100%)', ...dimStyle(dimmed(pod.members.map((a) => a.id))) }}
               dept={pod.dept} members={pod.members} c={families[pod.dept]} snap={snap}
               onSelect={select} onEnter={() => openPeek(key)} onLeave={closePeek}
@@ -700,8 +742,8 @@ export const StudioStage = memo(function StudioStage({ config: initialConfig, bl
 
 /* ── Label card (DESIGN.md 7.14) ──────────────────────────────────────────── */
 
-function PodCard({ style, dept, members, c, snap, selected, onSelect, missions, godId, onEnter, onLeave }: {
-  style: CSSProperties; dept: DepartmentName; members: Agent[]; c: Family; snap: TaskSnapshot;
+function PodCard({ style, dept, members, c, snap, selected, onSelect, missions, godId, onEnter, onLeave, seat }: {
+  style: CSSProperties; dept: DepartmentName; members: Agent[]; c: Family; snap: TaskSnapshot; seat?: string;
   selected: string | null; onSelect: (id: string) => void; missions: ReturnType<typeof useMissions>['missions']; godId: string;
   onEnter?: () => void; onLeave?: () => void;
 }) {
@@ -712,7 +754,7 @@ function PodCard({ style, dept, members, c, snap, selected, onSelect, missions, 
   const isSel = members.some((a) => a.id === selected);
   const allIdle = members.every((a) => a.status === 'idle');
   return (
-    <div data-pod={members.map((a) => a.id).join(' ')} onMouseEnter={onEnter} onMouseLeave={onLeave} style={{
+    <div data-pod={members.map((a) => a.id).join(' ')} data-seat={seat} onMouseEnter={onEnter} onMouseLeave={onLeave} style={{
       ...style, borderRadius: 'var(--cth-r-xl)', padding: '12px 10px 0 9px',
       background: `color-mix(in srgb, var(--cth-card) ${allIdle ? 86 : 96}%, transparent)`, backdropFilter: 'blur(6px)',
       boxShadow: isSel ? 'inset 0 0 0 1px var(--cth-ink), var(--cth-ring-select), var(--cth-shadow-md)' : 'inset 0 0 0 1px var(--cth-line), var(--cth-shadow-md)'
@@ -801,8 +843,8 @@ function MemberRow({ a, c, divider, onSelect, missions, godId }: {
  *  that person's panel. */
 type QuoteSpot = 'up' | 'up-end' | 'down';
 
-function PodChip({ style, dept, members, c, snap, onSelect, onEnter, onLeave, quote, quoteSpot }: {
-  style: CSSProperties; dept: DepartmentName; members: Agent[]; c: Family; snap: TaskSnapshot;
+function PodChip({ style, dept, members, c, snap, onSelect, onEnter, onLeave, quote, quoteSpot, seat }: {
+  style: CSSProperties; dept: DepartmentName; members: Agent[]; c: Family; snap: TaskSnapshot; seat?: string;
   onSelect: (id: string) => void; onEnter: () => void; onLeave: () => void;
   /** An idle line someone in this pod is saying, or one thrown to them (DESIGN.md 8.8). */
   quote: Quote | null;
@@ -815,7 +857,7 @@ function PodChip({ style, dept, members, c, snap, onSelect, onEnter, onLeave, qu
   const speaker = speakerAt >= 0 ? members[speakerAt] : null;
   return (
     // data-pod: the first day tour points at the first person's chip.
-    <div data-pod={members.map((a) => a.id).join(' ')} style={style}>
+    <div data-pod={members.map((a) => a.id).join(' ')} data-seat={seat} style={style}>
       {/* The speech bubble belongs to the chip: its tail points at the speaker's avatar. */}
       {quote && speaker && (
         <div key={quote.key} aria-hidden="true"
@@ -1150,14 +1192,16 @@ function useIdleQuote(
   pods: PodPlan<Agent>[], paused: boolean,
   throwNote: (fromId: string, toId: string) => boolean,
   accentOf: (id: string) => string,
-  gone: ReadonlySet<string>
+  gone: ReadonlySet<string>,
+  god?: Agent
 ): Quote | null {
   const [quote, setQuote] = useState<Quote | null>(null);
-  const live = useRef({ pods, throwNote, accentOf, gone });
-  live.current = { pods, throwNote, accentOf, gone };
+  const live = useRef({ pods, throwNote, accentOf, gone, god });
+  live.current = { pods, throwNote, accentOf, gone, god };
   // One deck of lines and one of exchanges, so nothing repeats until it must.
   const [lines] = useState(() => createIdleLines());
   const [banter] = useState(() => createBanter());
+  const [jabs] = useState(() => createJabs());
   const lastSpeaker = useRef('');
   useEffect(() => {
     if (paused || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) { setQuote(null); return; }
@@ -1206,6 +1250,21 @@ function useIdleQuote(
       const pick = banter(a.character, partners.map((x) => x.character));
       if (!pick) return false;
       talk(a, partners[pick.partner], pick.beats);
+      return true;
+    };
+
+    // Michael can't stand Toby (owner, 2026-12-16): while Michael is idle and
+    // in, a jab flies from his office to Toby's desk and shows there under
+    // Michael's name. One way: Toby never answers, so nothing lands on Michael.
+    const jab = (): boolean => {
+      const m = live.current.god;
+      if (!m || m.status !== 'idle' || m.action === ACTION_CLOCKING_IN || live.current.gone.has(m.id)) return false;
+      const toby = quietPeople().find((a) => a.character === 'toby');
+      if (!toby || !live.current.throwNote(m.id, toby.id)) return false;
+      const text = jabs();
+      const hold = Math.min(3600, Math.max(2000, 1200 + text.length * 50));
+      busyUntil = Date.now() + FLIGHT_MS + hold + 3600;
+      later(FLIGHT_MS, () => show({ agentId: toby.id, text, from: { name: m.name, acc: live.current.accentOf(m.id) }, ms: hold + 1600 }));
       return true;
     };
 
@@ -1259,11 +1318,13 @@ function useIdleQuote(
     };
 
     // The first comes soon after the office opens, then every 15 to 30 s:
+    // Michael's jab at Toby about a third of the time when both are idle, else
     // a conversation a little over half the time, when two people are free.
     let first = true;
     const tick = () => {
       if (Date.now() < busyUntil) return;
       if (welcomeChat()) return;
+      if (Math.random() < 0.3 && jab()) return;
       if (Math.random() < 0.55 && chat()) return;
       say();
     };

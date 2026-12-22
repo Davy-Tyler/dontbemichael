@@ -58,6 +58,35 @@ function geminiHooks(injection) {
   return JSON.parse(fs.readFileSync(file, 'utf8')).hooks ?? {};
 }
 
+/** Antigravity's `agy` reads hooks from `<workspace>/.agents/hooks.json`, one
+ *  named group per tool or app (issue #782). Each event under a group is a list
+ *  of hooks, or of `{matcher, hooks}` for the tool events; read here as the
+ *  common `{matcher?, hooks}` shape. */
+function agyHooks(_injection, cwd) {
+  const file = path.join(cwd, '.agents', 'hooks.json');
+  const all = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const hooks = {};
+  for (const group of Object.values(all)) {
+    if (!group || typeof group !== 'object' || group.enabled === false) continue;
+    for (const [event, list] of Object.entries(group)) {
+      if (!Array.isArray(list)) continue;
+      for (const entry of list) (hooks[event] ??= []).push(entry && Array.isArray(entry.hooks) ? entry : { hooks: [entry] });
+    }
+  }
+  return hooks;
+}
+
+/** A Claude shaped tool input as agy's arguments name it (docs: hooks). */
+function agyArgs(input) {
+  const args = {};
+  for (const [k, v] of Object.entries(input ?? {})) {
+    if (k === 'command') args.CommandLine = v;
+    else if (k === 'file_path') args.Path = v;
+    else args[k] = v;
+  }
+  return args;
+}
+
 /** Claude Code's answer contract, which Codex shares (hive.ts installCodexHooks). */
 const claudeAnswer = (out) => ({
   denied: out?.hookSpecificOutput?.permissionDecision === 'deny',
@@ -94,6 +123,34 @@ const ENGINES = {
       context: out?.hookSpecificOutput?.additionalContext,
       halted: out?.continue === false,
       stopReason: out?.stopReason
+    })
+  },
+  antigravity: {
+    hooks: agyHooks,
+    events: { start: 'SessionStart', prompt: 'PreInvocation', preTool: 'PreToolUse', postTool: 'PostToolUse', stop: 'Stop' },
+    shellTool: 'run_command',
+    // The bridge names the shell as Claude's, so every wall applies.
+    reportedShellTool: 'Bash',
+    // agy's PreToolUse can refuse a step but not end the turn; its PreInvocation
+    // can (terminationBehavior). The app's stop holds until lifted, so every
+    // step is refused with its reason and the next prompt is ended.
+    preToolHalts: false,
+    // agy's own camelCase payload.
+    payload: ({ event, toolName, input, prompt, error, sessionId, cwd }) => ({
+      hookEventName: event,
+      conversationId: sessionId,
+      cwd,
+      workspacePaths: [cwd],
+      ...(prompt ? { lastUserInput: prompt } : {}),
+      ...(toolName ? { toolCall: { id: 'call-1', name: toolName, args: agyArgs(input) } } : {}),
+      ...(error ? { error } : {})
+    }),
+    answer: (out) => ({
+      denied: out?.decision === 'deny',
+      reason: out?.reason,
+      context: Array.isArray(out?.injectSteps) ? out.injectSteps.map((s) => s?.systemMessage).filter(Boolean).join('\n\n') : undefined,
+      halted: out?.terminationBehavior === 'terminate',
+      stopReason: undefined
     })
   }
 };
@@ -133,23 +190,29 @@ function run(command, payload, env, cwd) {
 function fakeEngine(engine, injection, { cwd, sessionId = 'fake-session' }) {
   const spec = ENGINES[engine];
   if (!spec) throw new Error(`no fake for ${engine}`);
-  const hooks = spec.hooks(injection);
+  const hooks = spec.hooks(injection, cwd);
   return {
     hooks,
     shellTool: spec.shellTool,
+    /** The tool name the app hears for the shell (the bridge may rename it). */
+    reportedShellTool: spec.reportedShellTool ?? spec.shellTool,
+    /** Whether a tool hook's answer can end the turn (else it only refuses). */
+    preToolHalts: spec.preToolHalts ?? true,
     eventFor: (step) => spec.events[step],
     async step(step, { tool, input = {}, prompt, error, env } = {}) {
       const event = spec.events[step];
       if (!event) throw new Error(`${engine} has no hook for ${step}`);
       const toolName = step === 'preTool' || step === 'postTool' ? (tool ?? spec.shellTool) : undefined;
-      const payload = {
-        session_id: sessionId,
-        cwd,
-        hook_event_name: event,
-        ...(toolName ? { tool_name: toolName, tool_input: input } : {}),
-        ...(prompt ? { prompt } : {}),
-        ...(error ? { error } : {})
-      };
+      const payload = spec.payload
+        ? spec.payload({ event, toolName, input, prompt, error, sessionId, cwd })
+        : {
+            session_id: sessionId,
+            cwd,
+            hook_event_name: event,
+            ...(toolName ? { tool_name: toolName, tool_input: input } : {}),
+            ...(prompt ? { prompt } : {}),
+            ...(error ? { error } : {})
+          };
       const runEnv = { ...process.env, ...injection.env, ...env };
       for (const [k, v] of Object.entries(runEnv)) if (v === undefined) delete runEnv[k];
       const answers = [];

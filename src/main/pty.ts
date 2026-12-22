@@ -2,6 +2,7 @@ import * as pty from 'node-pty';
 import type { WebContents } from 'electron';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { delimiter, join, win32 } from 'node:path';
+import type { PtyLaunch } from '../shared/agentExit';
 import { spawnSync } from 'node:child_process';
 import { ensureKilled, hardKillTree } from './procKill';
 import { expandTilde } from './fs';
@@ -43,7 +44,10 @@ export interface PtyExitInfo {
   cwd?: string;
   /** Epoch ms the terminal started, so a report can say how long it ran. */
   startedAt?: number;
+  /** How the program was started (issue 836), a fixed word for a report. */
+  launch?: PtyLaunch;
 }
+
 
 interface PtySession {
   id: string;
@@ -77,6 +81,8 @@ interface PtySession {
   hasOutput: boolean;
   /** Epoch ms this terminal started. */
   startedAt: number;
+  /** How its program was started (PtyLaunch). */
+  launch: PtyLaunch;
 }
 
 export interface SpawnOptions {
@@ -591,7 +597,8 @@ export class PtyManager {
     }
     // A shell script never runs `command` (it is only recorded for display), so
     // it is not looked up: a miss costs a login shell or `where` per spawn.
-    const resolved = typeof opts.shellScript === 'string' ? opts.command : this.resolveCommand(opts.command).path;
+    const lookup = typeof opts.shellScript === 'string' ? null : this.resolveCommand(opts.command);
+    const resolved = lookup ? lookup.path : opts.command;
     try {
       // Build a user-shell PATH so child can resolve subprocess deps. Cached
       // once the shell answers (shellEnv.userShellPath, fenced against rc-file
@@ -725,7 +732,12 @@ export class PtyManager {
         hasOutput: false,
         tail: '',
         owner,
-        startedAt: Date.now()
+        startedAt: Date.now(),
+        launch: typeof opts.shellScript === 'string' ? 'script'
+          : lookup && !lookup.found ? 'unresolved'
+          : !isWin ? 'direct'
+          : !needsCmd ? 'exe'
+          : shimSpawn ? 'shim' : 'cmd'
       };
       this.sessions.set(opts.id, session);
 
@@ -762,7 +774,8 @@ export class PtyManager {
             tail: session.tail,
             command: session.command,
             cwd: session.cwd,
-            startedAt: session.startedAt
+            startedAt: session.startedAt,
+            launch: session.launch
           });
         } catch { /* never throw out of onExit */ }
       });

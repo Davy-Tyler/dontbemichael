@@ -3,13 +3,15 @@ import { loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve, dirname } from 'node:path';
 import { readFileSync, copyFileSync, mkdirSync, statSync } from 'node:fs';
+import { countKeyForBuild } from './src/shared/officeCount';
 
 // Single source of truth for the displayed app version: package.json.
 const pkg = JSON.parse(readFileSync(resolve(__dirname, 'package.json'), 'utf-8'));
 const define = { __APP_VERSION__: JSON.stringify(pkg.version) };
 
-// A git-ignored .env may hold a developer's own Google key (never committed).
-const googleEnv = loadEnv('', __dirname, 'GOOGLE_');
+// A git-ignored .env may hold a developer's own Google key (never committed),
+// and GMAIL_SIGNIN=on to try Gmail through Sign in with Google.
+const googleEnv = loadEnv('', __dirname, ['GOOGLE_', 'GMAIL_']);
 
 // Main-process only build-time values.
 const defineMain = {
@@ -18,11 +20,20 @@ const defineMain = {
   // can write issues in the private reports repo only. Release CI injects it;
   // local and forked builds get '' and never send.
   __REPORT_KEY__: JSON.stringify(process.env.FAILURE_REPORT_KEY ?? ''),
+  // Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+  // the PostHog project key, write only. The build refuses any other kind of
+  // key, and a tagged release (REQUIRE_OFFICE_COUNT_KEY=1) refuses to build
+  // without one. Local and forked builds get '' and never send.
+  __OFFICE_COUNT_KEY__: JSON.stringify(countKeyForBuild(process.env.OFFICE_COUNT_KEY, process.env.REQUIRE_OFFICE_COUNT_KEY === '1')),
   // Google sign-in (docs/designs/google-workspace.md): the project's desktop
   // Google key. Release CI injects it from repository secrets; a developer may
   // put their own in a git-ignored .env. Without it Google shows as unavailable.
   __GOOGLE_CLIENT_ID__: JSON.stringify(process.env.GOOGLE_CLIENT_ID ?? googleEnv.GOOGLE_CLIENT_ID ?? ''),
-  __GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_CLIENT_SECRET ?? googleEnv.GOOGLE_CLIENT_SECRET ?? '')
+  __GOOGLE_CLIENT_SECRET__: JSON.stringify(process.env.GOOGLE_CLIENT_SECRET ?? googleEnv.GOOGLE_CLIENT_SECRET ?? ''),
+  // Gmail through Sign in with Google (docs/designs/gmail-signin.md, GS-6):
+  // off until Google approves the Gmail scope for the project, because the
+  // project's key already ships. "on" in release CI turns it on.
+  __GMAIL_SIGNIN__: JSON.stringify((process.env.GMAIL_SIGNIN ?? googleEnv.GMAIL_SIGNIN ?? '') === 'on')
 };
 
 // Copy raw .cjs main-process sidecars into out/main after the main bundle is

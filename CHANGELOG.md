@@ -6,6 +6,172 @@ All notable changes to this project are documented here. The format is based on
 
 Don't Be Michael keeps its own version line, starting at 0.0.1.
 
+## [0.7.0] (2026-12-21)
+
+### Added
+- **Claude Opus 5.6 and Sonnet 5.6.** Both lead their groups in every model list, at the same price as the 5.5 models, and a new office starts on Opus 5.6. They need Claude Code 2.1.354 or later. On an older one a member starts on the newest model that version runs.
+- **Michael tells you when a newer model comes.** A card on Needs you, "A newer model is here", lists each team member and the model for new hires, with the model they are on and the one they could move to. Everyone starts ticked. Upgrade first tests the new model once with your Claude account; if your account can't use it, the card says so and nobody is changed. Then each ticked member restarts when free, one at a time, never in the middle of work, and keeps its conversation. Not now, or a row you untick, stays off until a still newer model comes. The card works for future models without an app update.
+- **Don't send can say why.** Pressing Don't send on an email or WhatsApp reply on Ask me now opens a small box: Why not? It is optional. Leave it empty and the team member hears what it heard before. Type a reason, such as "we learned on a call they are not a fit", and the team member gets it as a request with its own draft, so it can act on it, for example by not following up with that person again. Its memory keeps your reason too. The declined email itself can never be sent.
+- **A team member's question comes to you.** Sometimes Claude stops a member to ask "may I run this?", and the member waited in its terminal where nobody saw it. The question is now a card on Needs you, in plain words with what could go wrong and the exact command. Press Allow once, Always allow (for that kind of command and that member only, listed under Capabilities with Remove) or Don't allow, with a reason if you like. The member carries on with other work and hears your answer. A question nobody answers lapses after a day.
+
+### Changed
+- **The business count may show your business on our website.** The info icon beside Business name, TELEMETRY.md and the README now say we may list your business by name, place, website and logo on our site, that we never sell the record, and that an email to hello@dontbemichael.com takes it off the site and out of our list.
+- **Team members always act without asking.** The Autonomy setting is gone from Settings and from setup. An office that had it on Ask first moves to this when its members next start.
+- **Fewer settings to puzzle over.** Settings, Agents no longer has Circuit breaker or Advanced (Max turns per run), and Michael's panel no longer has a token limit for each member. The token count stays. Limits and budgets an office had set no longer apply.
+- **The guard behind the circuit breaker is always on.** It tells a member that repeats itself, keeps failing or gets nowhere, then Michael. It never stops a member.
+- **A shorter last step in setup.** It is now called Reliability, with one plain line for each choice and the rest behind the info icon. The line about staying awake fits a Mac without a battery too.
+
+### Fixed
+- **A good reply is no longer refused for the questions it asks.** The check that a reply covers every part of the message it answers sometimes counted the questions your own reply asks as if the other person had asked them. No rewording could pass, so the email never reached you. The check now counts only what the other person wrote, their subject line included, and a message that asks nothing, such as "Thanks!", passes.
+- **You always get to see the reply.** When an email or WhatsApp reply waits for your approval and the check still finds something it skips after one fix, it now comes to Needs you with that part marked Not answered. You send it, edit it or ask for changes. Before, it was sent back again and then held for Michael.
+- **Pulse's model advice now takes effect.** Apply, Undo and the tip on All clear saved the new model but not the command a team member starts from, so the member kept its old model. All three now change both.
+- **Background checks wait for Claude's whole answer.** Claude sometimes writes a sentence before its answer, and the checks behind replies, hires, standing approvals, file fits, Work style updates, memory tidy, run comparison, case studies and the privacy check took that sentence as the whole answer. A reply was then held for Michael as unreadable. Each check now waits until the text reads as its answer (issue 863). A report about an unreadable answer now says how the answer was laid out, in fixed words.
+- **A member on Claude always starts Claude.** In an office whose engine is not Claude, Pete, any member set to Claude and the app's own checks could start the wrong program and stop at once. A member saved that way is corrected at its next start (issue 866).
+- **Signed out of Claude? The app asks you to sign in.** A member that stopped because Claude said it was signed out sometimes brought no card. It now always does, and the member starts again on its own after you sign in (issue 869).
+- **A message stopped by the loop guard is not lost.** When members reply to each other too many times and the app stops the thread, Michael now gets the message's text, and its sender is told it did not arrive (issue 870).
+
+### How your team behaves differently
+| What | Before | Now |
+|---|---|---|
+| Model of a new office | Opus 5.5 | Opus 5.6 (Opus 5.5 on Claude Code older than 2.1.354) |
+| A newer model comes | Nobody is told; you find it in the model list | Michael's card on Needs you asks once, and you decide for each member |
+| Changing to it | Restart from Michael's panel at once | From the card: when the member is free, one at a time |
+| A reply asks the customer something | Could be refused for not answering its own question | Its own questions never count as skipped parts |
+| A reply for your approval skips a part twice | Sent back again, then held for Michael | Comes to Needs you, the part marked Not answered. The same under a standing approval, where it is not sent |
+| A member who can't read the mailbox skips a part | Told to look at a list it may not have | Told to ask whoever gave it the reply to write |
+| Pulse's cheaper model advice | Names Sonnet 5.5, and did not take effect | Names Sonnet 5.6, and takes effect at the next start |
+| Claude asks a member "may I run this?" | The member waited in its terminal, then was restarted | The app holds it on Needs you and the member carries on; its own messages and the app's own tools never ask |
+| You press Don't allow | Not possible in the app | The member is told, with your reason, and not to get the same result another way |
+| Autonomy set to Ask first | Members asked before most steps | Gone; members always act |
+| A member goes over a turn limit or token budget | Its run was stopped | No limits; the guard sends notes and never stops anyone |
+| The guard switched off or set to Stop at once | Followed your setting | Always on, notes only |
+| A thread between members passes 12 replies | Michael heard the subject only | Michael gets the text and decides; the sender is told not to send it again |
+| Claude says a member is signed out | Sometimes no card | Always a card, and the member restarts after you sign in |
+
+## [0.6.9] (2026-12-21)
+
+### Added
+- **A long card on Needs you opens wide.** An email draft, a WhatsApp reply, a Work style update or a Report card has an Open wide button beside its arrow. It moves that one card to the middle of the window, beside the rest of Needs you, with larger text and its buttons always in view, so a long draft is easy to read and edit. Back to the side, Esc or the row where it was brings it back with your edits. In a small window Needs you folds to its slim strip while the card is wide. If the card is taken back or answered in your chat meanwhile, your edits stay on screen with Copy text.
+- **Speak to Michael instead of typing.** A microphone button in Talk to Michael and in Michael's chat opens your Mac's own Dictation, which types what you say into the box. On Windows it shows the shortcut for Windows voice typing. The app itself never uses the microphone. Thanks to the owner who asked for it (issue 855).
+
+### Changed
+- **Get Featured says why.** The panel beside your case study is now headed Get Featured and lists the reasons: your own story page on our website, seen by thousands of users, a link to your website that helps your search ranking, a chance to be featured by GAACC, and a page and PDF to share. Pressing Send is your permission to publish, so the separate tick is gone. Ask any time and we take it down.
+- **The weekly business count includes your website and the industry you typed.** When no kind of business fitted and you typed your own, that text is counted too, so we can add the kinds owners need. TELEMETRY.md and the info icon beside Business name say so.
+
+### Fixed
+- **A reply to a long message is checked, not held.** A reply to a message with more than 30 parts, or to several messages at once, failed its check every time and was held for Michael. The check now reads up to 200 parts (issue 859).
+
+## [0.6.8] (2026-12-20)
+
+### Changed
+- **Pete can check your own website.** When a question asks Pete to look for a quote, a heading or results figures on a page of your own website (the question links the page), the privacy check now keeps those words as written, so Pete can find them on the live page. Pages on other sites, such as your profile on LinkedIn, are checked as before. When cleaning a question would leave Pete nothing to look for, the check holds it for you instead of sending a question nobody can answer.
+- **Pulse prices a Claude Team seat.** On Claude Team, Pulse reads your own seat from your Claude account (Standard $25 or Premium $125 a month) and splits that price by each member's share of the work. When the plan's price isn't known, Pulse shows no dollar figure and asks you to set the price, instead of showing pay per use value as money spent. It also says when extra usage is on, since that can bill past the plan, and it uses the name Claude gives your plan (issue 847).
+- **Any full path on an Ask me card opens.** A full path a question names is now a file chip whatever its ending. Patches, diffs, logs and code files open as text in an office tab and are never opened in another app.
+
+### Fixed
+- **The check that a reply covers every part reads near misses.** Small differences in how the check's answer is spelled no longer count as a failed check, and when it still can't read an answer, the failure report says what was wrong with it (issue 854).
+
+## [0.6.7] (2026-12-19)
+
+### Added
+- **Team members and Michael can run on Antigravity.** Google's Antigravity CLI is back as an engine, written fresh. Pick it on a member's page, or for Michael in setup, and the team follows Michael's pick. Every office wall still applies: a member stays in its own folder, Antigravity's own sandbox walls its shell, a step the app cannot check is refused, and nothing changes in your own Antigravity settings. Mail works on Antigravity as it does on Claude; other connectors still need Claude. Antigravity reports no token counts, so the token limit is greyed for those members and Pulse shows their cost as Google plan, while the turn limit still holds. It is offered on Mac, on Linux and on Windows 11 24H2 with the August 2026 update; elsewhere it is greyed with the reason. Sign in once in the member's own window the first time it starts. Thanks to the owner who asked for it (issue 782).
+- **Every part of a message gets an answer.** When one email or chat asks several things, Michael hands each part to whoever's job it is, and one member writes the one reply. A quick check reads each reply beside the message it answers, and a reply that skips a part goes back to its writer before it is sent or shown to you. Email and WhatsApp cards list what the sender asked, and cards from the same email point to each other.
+- **The street field says when it is looking up an address.** A line under the field says it is looking, then clears for the list, or says nothing matched or the lookup is not available, so you know to type the rest.
+
+### Changed
+- **Reply cards show the other person's last email.** A follow up card now links what the customer last wrote, and also our last email when ours came after.
+- **The app tells us which businesses run it.** Don't Be Michael is 100% free, so to justify the investment we need to see interest and impact. Once a week each office sends its business name, city, state, country and kind of business to our PostHog account, with no IP address kept. It is the same for every office and there is no switch to stop it. We never share or sell it to anyone. To have your business removed, email hello@dontbemichael.com. The info icon beside Business name, in setup and in Settings, says the same, and TELEMETRY.md lists exactly what is sent.
+
+### Fixed
+- **A plan limit break can be checked now.** After you move to a bigger Claude plan or sign in with another account, Check now on the break card, or the new sign in, lets Michael try again straight away instead of waiting for the old reset. The reset time names the weekday when it is not today (issue 847).
+- **Long answers from the app reach Claude, Gemini and Antigravity whole.** A hook bridge left as soon as it wrote, so on a Mac an answer longer than 8 KB, such as a member's whole protocol at session start, was cut and the engine read it as no answer. Each bridge now leaves only once its answer is written, and gives one answer even when its time limit fires during the write.
+
+## [0.6.6] (2026-12-18)
+
+### Added
+- **An email from a person gets a reply, even when it isn't a question.** When praise, a complaint or an offer comes in and nobody has answered it, Michael asks one team member to reply: Customer Support for a customer, Sales for a lead or partner, or whoever read the email when nobody else covers that person. The reply covers everything in the email: thanks for praise, the next step for a complaint. It goes out in the email's own thread, as that member's Sending setting allows. A team member set to Can send now sends these thank yous and acknowledgments on their own. A reply to an offer always waits for you: the offer comes to Ask me as a decision, with the reply beside it.
+- **Customer Support asks content customers for a testimonial.** At a good moment and in a new Friday job, Support asks customers who are not unhappy for a few words and which uses are fine: their name, their logo, the quote on your website or social posts. It asks again each month, pauses while a customer is unhappy or has an open issue, stops when they say no, leave or ask not to be named, and stops after 3 unanswered asks. It asks at most 10 new customers a week and keeps who was asked in Testimonial asks.csv. A testimonial goes through Michael to whoever keeps the list of customers you may reference; with no one, Michael asks you once who should. Offices that already have Customer Support see it as a Work style update on Ask me. Michael now also passes customer feeling news to the member whose job acts on it, so a complaint another teammate hears pauses the asks.
+- **Refresh your calendar on the Today card.** A Refresh button reads every signed in calendar now, and its tooltip says when it last read. A line that could not be read offers Try again, and says so at once after you press. Opening Needs you or coming back to the app reads anything over a minute old, and closing time reads tomorrow fresh as you leave.
+
+### Changed
+- **Job update cards say what changes in a few lines.** A Work style update on Ask me now opens with a short summary of what the team member will do differently. See exactly what changes shows the exact words, one sentence per row, and opens by itself when the update changes or takes out anything already in the job. An update that brings its own routing sentence now changes What they handle once, with that sentence, instead of rewording it too.
+- **When Claude Code can't start on this computer, the office says so.** If Michael or a team member stops because Claude Code could not be started (it may be updating, or it was moved or removed), their card says that in plain words and offers Check Claude Code, which finds, installs or fixes it. A failure report for it, from a team member or a background check, now also says whether Claude or the Node it needs was missing, and how the app started it, in fixed words only.
+- **The Today card shows only meetings and bookings.** Out of office and focus time are time blocks, not meetings, so they no longer appear on the card, in the next event chip or on the closing time bar.
+
+### Fixed
+- **A forward shows the email it sends.** The card for a proposed forward now names the forwarded email as a link that opens it, and says the full email goes with it, instead of only "Forwards an email."
+- **A report of a stuck team member names what stopped them.** When a team member is still stopped on a permission prompt after the app restarts them, the automatic report now says which of Claude Code's tools the prompt asked for, from a fixed list, so the cause can be found (issue 849). It never carries the prompt's own text.
+- **Close office works while the office is on a break.** When your Claude plan reached its limit, Close office waited for Michael to confirm, which he could not do until the limit reset, so the office never closed. It now closes straight away when nobody is still working. A team member on another engine who keeps working through the break is waited for as before, and you can close anyway. Thanks to the owner who reported it (issue 847).
+- **Job update cards work as the office starts.** A card that opened while the office was starting could say Claude gave no answer, because its team member was not back on the floor yet. It now waits for them.
+- **Job updates read Claude's whole answer.** When Claude wrote a sentence before its answer, the job update card took that sentence as the answer and said a part was missing. The card now waits for the answer itself, and a failed one is reported with how the reply was laid out.
+- **A closed console no longer floods failure reports.** On Linux, when the launcher or terminal that started the app went away, every line the app wrote to its console failed and was reported as a crash. Those writes are now dropped quietly.
+- **Email pictures and hire links also refuse Teredo addresses** (2001::/32), which can carry an address on your own network, and hire links now also refuse local NAT64 addresses (64:ff9b:1::/48), as email pictures already did. Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai), whose report named them.
+
+## [0.6.5] (2026-12-17)
+
+### Changed
+- **A stuck team member's card tells you what happened and what you can do.** It says what the member was trying to do, such as run a command on this computer or sign in to a connected service, and that this is a fault in the app, not something you did. It offers two choices: Try again, which now really restarts the member, and Leave them for now. If the same thing stops them again, Michael tells you once more.
+- **A calmer closing time bar.** Progress is a thin line along the top, the bar says which business it is switching to, Cancel is the one outlined button, and tomorrow's first events sit in a quiet line underneath with times that never break across two lines.
+
+### Fixed
+- **A team member still stuck after the app restarted them is reported automatically,** with fixed details only: what kind of step stopped them and whether the restart ran, never what they were working on.
+
+## [0.6.4] (2026-12-17)
+
+### Added
+- **Today on Needs you.** With a Google account signed in with Calendar, a card at the top of Needs you shows the rest of your day from your own calendar and the shared ones you can edit, and adds tomorrow once fewer than 3 meetings or bookings are left today. It shows 3 events with the rest behind one link, counts down to the next one, has Join for Meet, Zoom, Teams, Webex and GoTo calls from 10 minutes before, opens an event in Google on a click, and says how many cards wait on you about its guests. The app reads your calendars itself about every 15 minutes, keeps them in memory only, and never counts them in Needs you.
+- **A next event chip in the bottom bar,** and tomorrow's first three events on the closing time bar.
+- **Linux ships with every release:** a .deb for Ubuntu and Debian and an AppImage for other distributions, both x86_64, and the app updates itself from either. A Linux build that fails never holds up the Mac release.
+
+### Changed
+- **Needs you opens by itself when the Today card has events,** tomorrow's included, and a click elsewhere no longer closes it while they show. **Nothing needs you** opens it on the card.
+
+### Fixed
+- **A job change no longer fails when Claude's answer leaves out the line that says what kind of answer it is** (#830). A question still reads as a question, and when part of the new job is missing, the failure report says which part.
+
+## [0.6.3] (2026-12-16)
+
+### Added
+- **Michael hears when a team member has gone quiet.** A member idle 20 minutes with mail waiting, or silent 2 hours on a Doing card, shows as gone quiet instead of busy on Michael's roster, and Michael gets one note so he can wake them. If two wake ups don't work, he brings it to you on Needs you.
+- **Find another time on a held calendar change.** When you block the time yourself after a change comes up, the card for a change that asks a new time has a Find another time button that sends the member back to pick another slot.
+- **Failure reports and Report a problem say how much memory the office uses:** the app, the team member sessions and their helpers, and how much memory the computer has. Never program names or what they were started with.
+- **The Windows installer is signed,** so Windows shows Vivek Kumar as its publisher.
+
+### Changed
+- **A team member stops and checks when facts disagree.** When an email, its own notes, a teammate's record or its past work don't agree, a member asks the teammate who keeps that fact, then Michael, before it acts or writes, whatever its Sending setting.
+- **A reply to an email that tried to steer the AI waits for Michael,** even for a member on Can send. One release from Michael covers every email from that sender so far, and the member is told it can send.
+- **Whoever holds the first mailbox sits in the mail corner.** When that changes, the two desk groups slide to swap places.
+- **Michael throws jabs at Toby on paper planes** from his office.
+
+### Fixed
+- **A background check whose prompt was never taken says what Claude's screen showed** in its failure report (#826).
+
+## [0.6.2] (2026-12-14)
+
+### Changed
+- **When a lead becomes a customer, Customer Support takes them over.** Michael now routes each part of a message by where the person stands, not by who has their open card: someone who has bought, booked, signed or started using what you offer goes to whoever looks after customers, with no hold, and Marketing keeps only what is still about winning them. Your business dictionary can say what counts as a customer. Each change is noted on the cards involved.
+- **A routing decision Michael keeps in his memory becomes a job change card.** When a member keeps doing standing work their job doesn't cover, Michael raises one Job change card for it, once per note, so the decision lives in the job.
+- **Closing time no longer waits on a team member stuck on a prompt.** Switching business or quitting finishes once everyone else has saved; the closing bar lists the stuck member as not waited on, and Michael is told whom he is not waiting for.
+
+### Fixed
+- **Two cards that share an id on the board stay apart.** Needs you shows each one, an answer lands on the card you answered, and a move or close waits until Michael gives the new card its own id. An older Done card is never reopened or lost along the way, and the notice about a stuck member asks for a new card.
+- **Email pictures refuse more addresses that point at your own computer or network.** Thanks to Qedix by Qohere (@qedix, https://qedix.qohere.ai) for reporting it.
+- **What waits in a closed business shows under its name** in the business menu and in Settings, Your businesses, instead of crowding the name.
+- **A group email's people list shows who each person is**, and a person's line stays on one line.
+
+## [0.6.1] (2026-12-13)
+
+### Added
+- **A business left closed reminds you what waits in it.** With more than one business, one closed for 4 hours shows on the business button and in its menu row, with how many items wait on Needs you, follow ups that came due and jobs to catch up. A notification comes every 4 hours until you open it, and clicking it opens that business; several due at once share one notification that opens the business menu. Remind me again in Settings, Your businesses pauses it for a day, a week, a month or until you turn it back on. Nothing in a closed business is read or run: the counts come from what was saved while it was open.
+- **A WhatsApp number that goes quiet for a week asks you to check its link.** When Bird passes on no message for 7 days, not even your replies from the phone, a Check the WhatsApp link card and a line in Settings say so, in case the number's link to Bird dropped. Both clear when the next message comes in.
+
+### Changed
+- **Needs you counts again when the window comes back** from being minimized, so its number is current.
+
+### Fixed
+- **A stopped Michael whose engine crashed says so.** The card no longer shows a crash report link as the reason, and says Start again usually fixes it (#814).
+- **A failure report says whether a command or a file was missing**, which need different fixes (#815).
+
 ## [0.6.0] (2026-12-12)
 
 ### Added

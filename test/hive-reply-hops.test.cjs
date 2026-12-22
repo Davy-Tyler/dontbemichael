@@ -89,6 +89,70 @@ test('two agents replying to each other are stopped at the cap, and Michael is t
   );
 });
 
+/** A thread of `act` replies between two agents, up to the one the guard stops. */
+function runToCap({ post, received }, a, b, act, last = {}) {
+  let prev = null;
+  for (let i = 0; i <= HOP_CAP + 1; i++) {
+    const [from, to] = i % 2 ? [b, a] : [a, b];
+    const extra = i > HOP_CAP ? last : {};
+    post(from, { to, act, subject: `invoice ${i}`, body: `total is ${i}00`, ...(prev ? { in_reply_to: prev.id } : {}), ...extra });
+    prev = received(to, `invoice ${i}`) ?? prev;
+  }
+  return prev;
+}
+
+test('the stopped message reaches Michael with its words, and its sender hears it did not arrive (#870)', async (t) => {
+  const f = await floor(t);
+  runToCap(f, 'pam-1', 'jim-1', 'inform');
+  const note = f.received('god-1', 'Dropped a message going in circles: invoice 13');
+  assert.match(note.body, /total is 1300/, 'the words are not lost');
+  assert.match(note.body, /^A message from Jim to Pam was reply number 13/);
+  const told = f.received('jim-1', 'Message not delivered: invoice 13');
+  assert.match(told.body, /Pam did not get it; Michael has its words/);
+  assert.match(told.body, /Do not send it again/);
+  assert.equal(told.hops, 0, 'the note starts no thread of its own');
+  assert.equal(f.received('pam-1', 'Message not delivered: invoice 13'), undefined, 'only the sender');
+  assert.doesNotMatch(note.body + told.body, /[–—]| - /, 'no dashes');
+});
+
+test("a member's stopped answer to Michael still gives him its words, and his own is explained once (#870)", async (t) => {
+  const f = await floor(t);
+  runToCap(f, 'god-1', 'pam-1', 'done');
+  const note = f.received('god-1', 'Dropped a message going in circles: invoice 13');
+  assert.match(note.body, /from Pam to you/);
+  assert.match(note.body, /total is 1300/);
+  assert.match(f.received('pam-1', 'Message not delivered: invoice 13').body, /Michael has its words in a note from the app/);
+
+  const g = await floor(t);
+  runToCap(g, 'pam-1', 'god-1', 'query');
+  const own = g.hive.inbox('god-1').filter((m) => /invoice 13/.test(m.subject));
+  assert.equal(own.length, 1, 'one note, not two');
+  assert.match(own[0].body, /^Your message to Pam .* Pam did not get it/);
+});
+
+test('a file sent with the stopped message is not handed over (#870)', async (t) => {
+  const f = await floor(t);
+  const handed = [];
+  f.hive.fileHandover = (from, to, file) => { handed.push(file); return { path: `/x/${handed.length}` }; };
+  const prev = runToCap(f, 'pam-1', 'jim-1', 'inform', { file: '/tmp/late.pdf' });
+  assert.deepEqual(handed, []);
+  assert.match(f.received('god-1', 'Dropped a message going in circles: invoice 13').body, /A file came with this message\. It was not handed over/);
+  f.post('jim-1', { to: 'pam-1', act: 'query', subject: 'a new thread', body: 'here', file: '/tmp/ok.pdf' });
+  assert.deepEqual(handed, ['/tmp/ok.pdf'], 'any other message still carries its file');
+  assert.ok(prev);
+});
+
+test('the report says who was in the thread and for how long, in fixed words (#870)', async (t) => {
+  const f = await floor(t);
+  runToCap(f, 'pam-1', 'jim-1', 'inform');
+  assert.deepEqual(f.hopDrops()[0].context, { people: '2', michael: 'no', act: 'inform', span: 'under-1m' });
+  const F = loadTs('src/shared/failureReport.ts');
+  const three = F.hopDropContext({ people: ['pam', 'jim', 'god'], godId: 'god', act: 'thanks pam', ms: 20 * 60_000 });
+  assert.deepEqual(three, { people: '3', michael: 'yes', act: 'other', span: '15-60m' });
+  assert.deepEqual(F.cleanContext('loop-messages', three), { act: 'other', michael: 'yes', people: '3', span: '15-60m' }, 'the report keeps every field');
+  assert.deepEqual(F.cleanContext('loop-messages', { people: 'pam-1', act: 'thanks pam' }), {}, 'never a name or free text');
+});
+
 test("Michael's answer to the owner is never dropped, however long the thread behind it", async (t) => {
   const { hive, post, received, hopDrops } = await floor(t);
   let prev = null;

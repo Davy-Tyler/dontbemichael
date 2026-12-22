@@ -21,6 +21,8 @@ import { PixelButton } from './PixelButton';
 import { Icon } from './Icon';
 import { useStore } from '@/store/store';
 import { prerequisiteRows, setupPrompt, type ToolStatus, type ToolKind } from '../../../shared/toolCatalog';
+import { SHOW_DEV_TOOLS } from '../../../shared/buildFeatures';
+import type { AgentProvider } from '../../../shared/agentProvider';
 import { fieldLabel, groupName, hint, panelStyle } from './fieldText';
 
 const SECTIONS: { kind: ToolKind; titleKey: string; blurbKey: string }[] = [
@@ -129,13 +131,16 @@ export function SetupPanel({ onDone }: { onDone?: () => void } = {}) {
   const requestDispatchSeed = useStore((s) => s.requestDispatchSeed);
   const requestCommandCenterTab = useStore((s) => s.requestCommandCenterTab);
 
+  // The engines the team runs on, so another engine's row shows only when used.
+  const enginesKey = useStore((s) => [...new Set(s.agents.map((a) => a.provider ?? 'claude'))].sort().join(','));
   const refresh = useCallback(async () => {
     setBusy(true);
     // Only what this build uses: its engines, uv and MemPalace (SHOW_DEV_TOOLS).
-    try { setTools(prerequisiteRows(await window.cth.toolsStatus())); }
+    const inUse = enginesKey ? (enginesKey.split(',') as AgentProvider[]) : [];
+    try { setTools(prerequisiteRows(await window.cth.toolsStatus(), SHOW_DEV_TOOLS, inUse)); }
     catch { setTools([]); }
     finally { setBusy(false); }
-  }, []);
+  }, [enginesKey]);
   useEffect(() => { void refresh(); }, [refresh]);
 
   // Only ESSENTIALS are handed to Michael. Installing all eight engine CLIs

@@ -38,6 +38,16 @@ test('a dev run drops the host session\'s settings, never the app\'s own', () =>
   assert.equal(e.startedInsideClaudeCode({ CLAUDE_CODE_CHILD_SESSION: '1' }), true);
 });
 
+test('a dev run from the Claude desktop app\'s terminal is a session too (2026-12-17)', () => {
+  // Value: protects=background checks answer with JSON in a dev run, not a plan or a sentence first; fails_when=only CLAUDECODE or CLAUDE_CODE_CHILD_SESSION count as a host session; why_new=the desktop terminal sets neither and the update card failed 2 of 4 tries; seam=pure module
+  const env = { PATH: '/usr/bin', TERM_PROGRAM: 'claude-desktop', CLAUDE_AGENT_SDK_VERSION: '0.3.347', CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS: 'abc', CLAUDE_CONFIG_DIR: '/biz' };
+  assert.equal(e.startedInsideClaudeCode(env), true);
+  assert.equal(e.dropInheritedClaudeVars(env), 2);
+  assert.deepEqual(Object.keys(env).sort(), ['CLAUDE_CONFIG_DIR', 'PATH', 'TERM_PROGRAM']);
+  assert.equal(e.startedInsideClaudeCode({ CLAUDE_AGENT_SDK_VERSION: '1' }), true);
+  assert.equal(e.startedInsideClaudeCode({ CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS: 'abc' }), true);
+});
+
 test('dropped first thing in main', () => {
   const main = fs.readFileSync(path.join(__dirname, '..', 'src/main/index.ts'), 'utf8');
   const at = main.indexOf('dropInheritedClaudeVars(process.env)');

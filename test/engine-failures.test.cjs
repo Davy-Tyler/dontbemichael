@@ -103,8 +103,16 @@ for (const engine of FAKE_ENGINES) {
     await cli.step('start');
     control.halt(AGENT);
     const answers = await cli.step('preTool', { input: { command: 'ls' } });
-    assert.ok(answers.some((a) => a.halted && /Halted/.test(a.stopReason ?? '')),
-      `${engine}: the stop did not reach the CLI as an end of the turn`);
+    if (cli.preToolHalts) {
+      assert.ok(answers.some((a) => a.halted && /Halted/.test(a.stopReason ?? '')),
+        `${engine}: the stop did not reach the CLI as an end of the turn`);
+    } else {
+      // Antigravity (#782): the step is refused with the stop's reason, and the
+      // next prompt ends at once, until the stop is lifted.
+      assert.ok(answers.some((a) => a.denied && /Halted/.test(a.reason ?? '')), `${engine}: the step ran while stopped`);
+      const next = await cli.step('prompt', { prompt: 'Carry on.' });
+      assert.ok(next.some((a) => a.halted), `${engine}: the next prompt was not ended`);
+    }
     assert.ok(events.some((e) => e.event === 'PreToolUse' && e.agentId === AGENT), `${engine}: the window still hears where it stopped`);
   });
 }

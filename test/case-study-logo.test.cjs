@@ -40,7 +40,7 @@ test('only public addresses pass, mapped and NAT64 forms included', () => {
   }
   for (const ip of ['93.184.216.34', '2606:4700::1111', '::ffff:93.184.216.34']) assert.equal(L.isPublicAddress(ip), true, ip);
   // Forms that can wrap a private IPv4 address (ship review).
-  for (const ip of ['::7f00:1', '::a00:1', '2002:7f00:1::1', '2002:c0a8:101::1', '64:ff9b:1::a00:1']) assert.equal(L.isPublicAddress(ip), false, ip);
+  for (const ip of ['::7f00:1', '::a00:1', '2002:7f00:1::1', '2002:c0a8:101::1', '64:ff9b:1::a00:1', '::ffff:0:7f00:1', 'fec0::1', '2001:0:4136:e378:8000:63bf:80ff:fffe']) assert.equal(L.isPublicAddress(ip), false, ip);
 });
 
 test('the socket lookup refuses a name with any private address', async () => {

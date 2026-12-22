@@ -59,6 +59,8 @@ const SLOTS: Slot[] = [
   { x: 615, y: 615, mode: 'above', dx: -40, gap: 60 }     // 8 front, card toward Michael (team)
 ];
 export const MAX_RING_DEPARTMENTS = SLOTS.length;
+/** The slot by the mail corner, where the channel row starts. */
+export const CORNER_SLOT = 6;
 export const MAX_RING_PEOPLE = 28;
 
 /** Each department's preferred slot, so the office looks the same every day. */
@@ -82,7 +84,12 @@ export interface StudioPlan<A extends Seatable> {
   groups: { dept: DepartmentName; members: A[] }[];
 }
 
-export function planStudio<A extends Seatable>(agents: A[]): StudioPlan<A> {
+/**
+ * `cornerHolder` is who holds the first spot in the channel row
+ * (docs/designs/mailbox-corner-seat.md, owner 2026-12-16): their pod sits in the
+ * corner slot, swapping with whichever pod would sit there. Nobody else moves.
+ */
+export function planStudio<A extends Seatable>(agents: A[], cornerHolder?: string): StudioPlan<A> {
   const team = agents.filter((a) => !a.isGod);
   const byDept = new Map<DepartmentName, A[]>();
   for (const a of team) {
@@ -117,7 +124,23 @@ export function planStudio<A extends Seatable>(agents: A[]): StudioPlan<A> {
     const free = SLOTS.findIndex((_, i) => !taken.has(i));
     place(u, free);
   }
+  toCorner(pods, team.find((a) => a.id === cornerHolder));
   return { pods, compact, groups };
+}
+
+/** True for the corner slot, by the start of the channel row. */
+export const isCornerSlot = (slot: Slot): boolean => slot === SLOTS[CORNER_SLOT];
+
+/** The holder's pod takes the corner slot; the pod that sat there, if any,
+ *  takes the holder's. Michael has no pod, so he never moves anyone. */
+function toCorner<A extends Seatable>(pods: PodPlan<A>[], holder: A | undefined): void {
+  const mine = holder ? pods.findIndex((p) => p.members.includes(holder)) : -1;
+  if (mine < 0 || pods[mine].slot === SLOTS[CORNER_SLOT]) return;
+  const from = pods[mine].slot;
+  const there = pods.findIndex((p) => p.slot === SLOTS[CORNER_SLOT]);
+  const at = (slot: Slot) => ({ slot, grid: G(slot.x, slot.y) });
+  if (there >= 0) pods[there] = { ...pods[there], ...at(from) };
+  pods[mine] = { ...pods[mine], ...at(SLOTS[CORNER_SLOT]) };
 }
 
 /* ── Label cards ──────────────────────────────────────────────────────────── */

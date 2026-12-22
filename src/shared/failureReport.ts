@@ -19,8 +19,14 @@ export const FAILURE_KINDS = [
   'main-uncaught', 'main-rejection', 'screen-crash', 'renderer-error', 'agent-exit',
   'router-throw', 'loop-messages', 'loop-agent', 'outbox-bad', 'research-inbox',
   'canary', 'proxy-degraded', 'owner-outbox-unrouted', 'hook-server', 'cmd-fallback',
-  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup'
+  'bridge-install', 'hidden-call-failed', 'trust-check-failed', 'hive-setup', 'agent-stuck',
+  'member-ask-failed'
 ] as const;
+
+/** What a member still stuck after the app's restart was trying to do
+ *  (shared/stuckCause.ts STUCK_TOOLS; kept here as this file imports nothing,
+ *  and a test fails when the two lists differ). */
+export const STUCK_REPORT_TOOLS = ['bash', 'file-write', 'file-read', 'web', 'mcp', 'question', 'other'] as const;
 export type FailureKind = (typeof FAILURE_KINDS)[number];
 
 /** `repo` is reported; `owner` is for the owner or an agent to fix and is
@@ -35,13 +41,17 @@ export const KIND_CLASS: Readonly<Record<FailureKind, FailureClass>> = Object.fr
 /** The engines a report can name. Kept here rather than imported from
  *  agentProvider.ts so this file stays standalone; a test fails when the two
  *  lists differ. */
-export const ENGINES = ['claude', 'codex', 'gemini'] as const;
+export const ENGINES = ['claude', 'codex', 'gemini', 'antigravity'] as const;
 
 /** The background check callers. Each logs the check's error verbatim as
  *  `reason`, so the class comes from that text (eng E-R1). */
 export const HIDDEN_CALL_KINDS = [
   'hire-check-fallback', 'work-style-fallback', 'work-style-revise-failed', 'focus-check-skipped',
-  'standing-check-unread', 'foundation-file-check-unread', 'run-compare-failed'
+  'standing-check-unread', 'foundation-file-check-unread', 'run-compare-failed',
+  // The reply parts check (docs/designs/mixed-topic-messages.md).
+  'reply-check-unread',
+  // The plain words on a member's ask (docs/designs/member-asks-to-run.md).
+  'member-ask-words-unread'
 ] as const;
 
 /** Every literal error a background check can end with, and its code side
@@ -58,6 +68,8 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'unreadable: json': 'answer-not-json',
   // 0.5.8 and earlier sent both as shape (#801).
   'unreadable: shape': 'answer-wrong-shape',
+  // From 0.6.4 no-kind means no key of any asked shape (#830); before, a
+  // question or a job missing its text without a kind reported it too.
   'unreadable: no-kind': 'answer-no-kind',
   'unreadable: other-kind': 'answer-other-kind',
   'unreadable: opening': 'answer-wrong-opening',
@@ -68,6 +80,14 @@ export const HIDDEN_ERRORS: Readonly<Record<string, string | null>> = {
   'unreadable: missing-summary': 'answer-missing-summary',
   'unreadable: question': 'answer-bad-question',
   'unreadable: home': 'answer-unasked-home',
+  // The reply parts check's answer, by what it lacked (issue 854); json and
+  // shape use the words above.
+  'unreadable: empty': 'answer-empty',
+  'unreadable: no-parts': 'answer-no-parts',
+  'unreadable: too-many': 'answer-too-many-parts',
+  'unreadable: state': 'answer-bad-state',
+  'unreadable: wants': 'answer-bad-wants',
+  'unreadable: label': 'answer-bad-label',
   // A Work style change that ended with nothing written, or whose call threw
   // (owner, 2026-11-13): a retry never clears either, so the app hears of it.
   'ended without an answer': 'session-ended',
@@ -116,8 +136,26 @@ export const WINDOWS_STALLS: Readonly<Record<string, string>> = {
   // ...with what its screen showed when time ran out (issue 803).
   'hidden session timed out: overloaded': 'timed-out-overloaded',
   'hidden session timed out: retrying': 'timed-out-retrying',
-  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken'
+  'hidden session never took the prompt (signed out, or a screen is waiting)': 'prompt-not-taken',
+  // ...with what its screen showed when the check gave up (issue 826). A sign
+  // in screen is reported here, unlike at a timeout: these checks borrow the
+  // owner's sign in from their own settings folder, so a sign in screen at
+  // the start can be that borrowing failing, not the owner signed out.
+  'hidden session never took the prompt (signed out, or a screen is waiting): blank': 'prompt-not-taken-blank',
+  'hidden session never took the prompt (signed out, or a screen is waiting): signed-out': 'prompt-not-taken-signed-out',
+  'hidden session never took the prompt (signed out, or a screen is waiting): trust-folder': 'prompt-not-taken-trust-folder',
+  'hidden session never took the prompt (signed out, or a screen is waiting): bypass-warning': 'prompt-not-taken-bypass-warning',
+  'hidden session never took the prompt (signed out, or a screen is waiting): overloaded': 'prompt-not-taken-overloaded',
+  'hidden session never took the prompt (signed out, or a screen is waiting): retrying': 'prompt-not-taken-retrying',
+  'hidden session never took the prompt (signed out, or a screen is waiting): unknown-option': 'prompt-not-taken-unknown-option',
+  'hidden session never took the prompt (signed out, or a screen is waiting): not-found': 'prompt-not-taken-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): command-not-found': 'prompt-not-taken-command-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): file-not-found': 'prompt-not-taken-file-not-found',
+  'hidden session never took the prompt (signed out, or a screen is waiting): engine-crash': 'prompt-not-taken-engine-crash',
+  'hidden session never took the prompt (signed out, or a screen is waiting): stopped': 'prompt-not-taken-stopped'
 };
+
+const NOT_TAKEN = 'hidden session never took the prompt (signed out, or a screen is waiting)';
 
 const TIMED_OUT = 'hidden session timed out';
 /** A limit or a sign in on screen at the timeout is the owner's, never a report. */
@@ -126,9 +164,24 @@ const TIMED_OUT_OWNERS = new Set(['rate-limited', 'signed-out']);
 /** The reason a background check caller logs for a failed call: its error,
  *  and for a timeout what the screen showed, when it named something (issue
  *  803). Every other error is logged exactly as before. */
+/** A failed background call's closed context for its log line (issue 837):
+ *  how Claude was started and, for a missing command, which one. Spread into
+ *  the log event; cleanContext keeps only the closed words. */
+export function hiddenFailContext(result: { ok: boolean; exitContext?: { launch?: string; missing?: string } }): Record<string, string> {
+  if (result.ok || !result.exitContext) return {};
+  const { launch, missing } = result.exitContext;
+  return { ...(launch ? { launch } : {}), ...(missing ? { missing } : {}) };
+}
+
+/** The same as log fields: `context` only when there is something to say. */
+export function hiddenFailLog(result: { ok: boolean; exitContext?: { launch?: string; missing?: string } }): { context?: Record<string, string> } {
+  const context = hiddenFailContext(result);
+  return Object.keys(context).length ? { context } : {};
+}
+
 export function hiddenFailReason(result: { ok: boolean; error?: string; exitCause?: string }): string {
   const error = result.error ?? 'failed';
-  return error === TIMED_OUT && result.exitCause && result.exitCause !== 'other' ? `${TIMED_OUT}: ${result.exitCause}` : error;
+  return (error === TIMED_OUT || error === NOT_TAKEN) && result.exitCause && result.exitCause !== 'other' ? `${error}: ${result.exitCause}` : error;
 }
 
 const CODE_SIDE: readonly string[] = [...new Set([
@@ -142,6 +195,9 @@ export function hiddenErrorClass(reason: unknown, platform?: string): string | n
   // A timeout whose screen named something not listed above still reports as
   // a stall, unless the owner can fix it (issue 803).
   if (platform === 'win32' && reason.startsWith(`${TIMED_OUT}: `)) return TIMED_OUT_OWNERS.has(reason.slice(TIMED_OUT.length + 2)) ? null : 'timed-out';
+  // A usage limit at the start is the owner's; any other word not listed
+  // above still reports as the bare stall (issue 826).
+  if (platform === 'win32' && reason.startsWith(`${NOT_TAKEN}: `)) return reason.slice(NOT_TAKEN.length + 2) === 'rate-limited' ? null : 'prompt-not-taken';
   return Object.prototype.hasOwnProperty.call(HIDDEN_ERRORS, reason) ? HIDDEN_ERRORS[reason] : null;
 }
 
@@ -173,6 +229,9 @@ export const DROP_REASON_CLASS: Readonly<Record<string, FailureClass>> = {
 export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   'agent-exit': 'repo', 'drop': 'repo', 'proxy-degraded': 'repo', 'hook-server-error': 'repo',
   'trust-check-failed': 'repo',
+  // A member's ask the app could not hold (reported as member-ask-failed);
+  // member-asked is the ordinary count of asks and answers.
+  'member-ask-failed': 'repo', 'member-asked': 'none',
   ...Object.fromEntries(HIDDEN_CALL_KINDS.map((k) => [k, 'repo'])),
   // The office break is the owner's account (credit, sign in, limit).
   'office-break': 'owner',
@@ -184,10 +243,18 @@ export const LOG_KIND_CLASS: Readonly<Record<string, FailureClass>> = {
   // A business's own moves: its settings moved, a switch, its first open.
   'office-first-open': 'none', 'office-settings-moved': 'none', 'office-switch': 'none',
   // The case study screen shows its own outcome to the owner (docs/designs/case-study.md).
+  // Which businesses run the office: a failed weekly send just waits for the
+  // next check (which-businesses-run-the-office.md); nothing to report.
+  'office-count': 'none',
   'case-study-draft': 'none', 'case-study-logo': 'none', 'case-study-pdf': 'none', 'case-study-send': 'none', 'case-study-sent': 'none',
   'agent-hold': 'none', 'app-start': 'none', 'archive': 'none', 'card-reopen': 'none', 'clear': 'none',
   'clear-cancelled': 'none', 'clear-handoff-asked': 'none', 'closed-by-owner': 'none', 'compact': 'none',
-  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
+  // The new model card's one test shows its own outcome to the owner.
+  'model-test': 'none',
+  'distinct-check': 'none', 'drain': 'none', 'file-handed-over': 'none', 'files-handed-over': 'none', 'foundations': 'none', 'mail-hold': 'none', 'mail-held': 'none', 'owner-answer-returned': 'none', 'owner-answer-unchecked': 'none', 'restart-request': 'none', 'ontology': 'none', 'member-deleted': 'none', 'job-change-ask-invalid': 'none',
+  // A member gone quiet goes to Michael, who wakes them (memberQuiet.ts); a
+  // turn cut off by sleep or an error is the office's, not a bug of the app.
+  'member-quiet': 'none',
   'memory-read': 'none', 'memory-reset': 'none', 'memory-reset-start': 'none', 'memory-tidy': 'none',
   'memory-tidy-abort': 'none', 'message': 'none', 'message-held-for-trust-layer': 'none',
   'message-held-not-reporting': 'none', 'outbox-repair': 'none', 'owner-reply-unmatched': 'none',
@@ -215,7 +282,18 @@ const DETAIL: Readonly<Record<FailureKind, (d: string) => boolean>> = {
   'renderer-error': (d) => ERROR_CODE.test(d),
   'router-throw': (d) => ERROR_CODE.test(d),
   'hive-setup': (d) => ERROR_CODE.test(d) || d === 'commit-skipped',
+  // A member still stuck: what it was trying to do, and whether the app's
+  // restart ran (restarted) or no window could run it (no-window).
+  'agent-stuck': (d) => {
+    const parts = d.split(':');
+    if (parts.length !== 2) return false;
+    const [tool, how] = parts;
+    return (STUCK_REPORT_TOOLS as readonly string[]).includes(tool) && (how === 'restarted' || how === 'no-window');
+  },
   'bridge-install': (d) => ERROR_CODE.test(d),
+  // A member's "may I run this?" the app could not hold for the owner: its
+  // store could not be saved (docs/designs/member-asks-to-run.md).
+  'member-ask-failed': (d) => d === 'store-unsaved',
   'hook-server': (d) => ERROR_CODE.test(d),
   'agent-exit': (d) => /^(SIG[A-Z0-9]{2,8}|code-([1-9]\d?|1\d\d|2[0-4]\d|25[0-5])|ntstatus-[89A-F][0-9A-F]{7}|other)(:(unknown-option|signed-out|command-not-found|file-not-found|not-found|engine-crash|stopped|other))?$/.test(d),
   'loop-messages': (d) => d === 'hop-cap',
@@ -305,8 +383,8 @@ export function classifyLogEvent(
   return null;
 }
 
-/** The breaker arm a trip reason names, for `loop-agent`; null for the
- *  owner's own caps (token limit, cost cap, token cap), which are not bugs.
+/** The breaker arm a trip reason names, for `loop-agent`; null for any
+ *  other reason.
  *  The reason words are breaker.ts's (plainBreakerReason reads the same). */
 export function breakerArm(reason: unknown): 'repeat' | 'error-storm' | 'velocity' | 'no-progress' | null {
   if (typeof reason !== 'string') return null;
@@ -318,11 +396,11 @@ export function breakerArm(reason: unknown): 'repeat' | 'error-storm' | 'velocit
 }
 
 /** The `loop-agent` detail for one breaker decision, or null: a steer is
- *  only a nudge, and the owner's own caps are not bugs. */
+ *  only a nudge. */
 export function loopAgentDetail(action: string, reason: unknown): string | null {
   const arm = breakerArm(reason);
-  if (!arm || (action !== 'constrain' && action !== 'stop')) return null;
-  return `${arm}:${action === 'stop' ? 'stopped' : 'constrained'}`;
+  if (!arm || action !== 'constrain') return null;
+  return `${arm}:constrained`;
 }
 
 /* ── Context ──────────────────────────────────────────────────────────────── */
@@ -346,8 +424,17 @@ export function agoBucket(ms: number | null | undefined): (typeof AGO)[number] {
  *  which can be the owner's) is only `mcp` or `other`. */
 export const BUILTIN_TOOLS = [
   'Bash', 'Read', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Glob', 'Grep', 'LS', 'WebFetch',
-  'WebSearch', 'Task', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode', 'BashOutput', 'KillShell'
+  'WebSearch', 'Task', 'TodoWrite', 'AskUserQuestion', 'ExitPlanMode', 'BashOutput', 'KillShell',
+  // Claude Code's newer tools (issue 849: a stuck report said only "other").
+  'PowerShell', 'Agent', 'Skill', 'SlashCommand', 'ToolSearch', 'Monitor', 'NotebookRead', 'LSP',
+  'EnterPlanMode', 'EnterWorktree', 'ExitWorktree', 'TaskCreate', 'TaskUpdate', 'TaskList', 'TaskGet',
+  'TaskStop', 'TaskOutput', 'CronCreate', 'CronDelete', 'CronList', 'ListMcpResourcesTool', 'ReadMcpResourceTool'
 ] as const;
+
+/** The tool a stuck member's prompt named, as a fixed word (issue 849). */
+export function askedTool(name: string | null | undefined): string {
+  return name ? toolClass(name) : 'none';
+}
 
 export function toolClass(name: unknown): string {
   if (typeof name !== 'string' || !name) return 'other';
@@ -359,11 +446,22 @@ const oneOf = (...xs: readonly string[]) => (v: string) => xs.includes(v);
 const whole = (max: number) => (v: string) => /^\d{1,8}$/.test(v) && Number(v) <= max;
 const ago = oneOf(...AGO);
 
-/** Keys any kind may carry: which kind of member it was and how long the app
- *  had been running. */
+/** Keys any kind may carry: which kind of member it was, how long the app
+ *  had been running, and how much memory the office used (shared/officeMemory.ts,
+ *  owner 2026-12-16): whole megabytes for the app, the members' sessions (how
+ *  many, together and the largest), helpers and the highest total since
+ *  opening, and the computer's memory in gigabytes. */
+const MB = whole(4_000_000);
 const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
   role: oneOf('michael', 'member', 'research'),
-  uptime: ago
+  uptime: ago,
+  memApp: MB,
+  members: whole(1000),
+  memMembers: MB,
+  memMemberMax: MB,
+  memHelpers: MB,
+  memPeak: MB,
+  ram: whole(65_536)
 };
 
 /** An agent's exit (issue 806: a Research stop in the app's first minute
@@ -372,6 +470,19 @@ const CONTEXT_ANY: Readonly<Record<string, (v: string) => boolean>> = {
  *  at once points outside the member), whether the app was closing, and a
  *  packaged app or a local dev build. */
 export const EXIT_OTHERS = ['0', '1', '2', '3+'] as const;
+/** How the engine was started and which command was missing (issue 836).
+ *  The same words as agentExit.ts's PTY_LAUNCHES and MISSING_COMMANDS, kept
+ *  here because this file imports nothing (a test holds them equal). */
+export const EXIT_LAUNCH = ['exe', 'shim', 'cmd', 'direct', 'unresolved', 'script'] as const;
+export const EXIT_MISSING = ['claude', 'node', 'other'] as const;
+/** Which engine's program ended (issue 866): agentProvider.ts's ENGINE_PROGRAMS,
+ *  kept here for the same reason. */
+export const EXIT_PROGRAM = ['claude', 'codex', 'gemini', 'agy', 'other'] as const;
+/** A signed out exit (issue 869): what the app last knew of the sign in, how
+ *  the team signs in, and agentExit.ts's EXIT_SCREENS, kept here too. */
+export const EXIT_SIGNIN = ['in', 'out', 'unknown'] as const;
+export const EXIT_AUTH = ['account', 'key'] as const;
+export const EXIT_SCREEN = ['full', 'line'] as const;
 export const EXIT_CLOSING = ['no', 'closing-time', 'quitting'] as const;
 export const EXIT_BUILD = ['packaged', 'dev'] as const;
 export const EXIT_OTHERS_WINDOW_MS = 5_000;
@@ -414,21 +525,49 @@ const crashContext: Readonly<Record<string, (v: string) => boolean>> = {
   syscall: oneOf(...SYSCALLS)
 };
 
+export const LOOP_PEOPLE = ['2', '3', '4+'] as const;
+/** hive.ts's MessageAct, and `other` for a word an agent made up. */
+export const LOOP_ACTS = ['request', 'inform', 'propose', 'query', 'agree', 'refuse', 'done', 'other'] as const;
+
+/** The `loop-messages` context for one stopped thread, in fixed words. */
+export function hopDropContext(f: { people: readonly string[]; godId: string; act: string; ms: number }): Record<string, string> {
+  return {
+    people: f.people.length > 3 ? '4+' : f.people.length === 3 ? '3' : '2',
+    michael: f.people.includes(f.godId) ? 'yes' : 'no',
+    act: (LOOP_ACTS as readonly string[]).includes(f.act) ? f.act : 'other',
+    span: agoBucket(f.ms)
+  };
+}
+
 const CONTEXT: Partial<Record<FailureKind, Readonly<Record<string, (v: string) => boolean>>>> = {
-  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD) },
+  // launch and missing (issue 836): how Claude was started, and which command a
+  // "command not found" named, each a fixed word. program (issue 866): which
+  // engine's program ran, since the engine field is only what was recorded.
+  // signin, auth and screen (issue 869): only on a signed out exit.
+  'agent-exit': { term: ago, others: oneOf(...EXIT_OTHERS), closing: oneOf(...EXIT_CLOSING), build: oneOf(...EXIT_BUILD), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), program: oneOf(...EXIT_PROGRAM), signin: oneOf(...EXIT_SIGNIN), auth: oneOf(...EXIT_AUTH), screen: oneOf(...EXIT_SCREEN) },
+  // A thread the loop guard stopped (issue 870): how many were in it, whether
+  // Michael was one, the stopped message's act and how long the thread ran.
+  'loop-messages': { people: oneOf(...LOOP_PEOPLE), michael: oneOf('yes', 'no'), act: oneOf(...LOOP_ACTS), span: ago },
   // Which check a file in Research's inbox failed (issue 807): it could not
   // be read, was not JSON, or was not one the app delivered.
   'research-inbox': { why: oneOf('unreadable', 'not-json', 'not-stamped') },
+  // The tool a stuck member's prompt asked for, by Claude Code's own name from
+  // a fixed list, mcp, other, or none when the prompt named no tool (issue 849).
+  'agent-stuck': { asked: oneOf(...BUILTIN_TOOLS, 'mcp', 'other', 'none') },
   // A trust check that failed: a message to Research (in) or Research's own
   // (out), and how much text it read (issue 808).
-  'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE) },
+  'trust-check-failed': { way: oneOf('in', 'out'), size: oneOf(...TEXT_SIZE), launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING) },
+  // How Claude was started and which command was missing (issue 837).
+  // reply: how an unreadable answer was laid out (2026-12-17), fixed words
+  // that jsonReply.ts replyShape gives.
+  'hidden-call-failed': { launch: oneOf(...EXIT_LAUNCH), missing: oneOf(...EXIT_MISSING), reply: oneOf('empty', 'no-json', 'prose-first', 'json') },
   'main-uncaught': crashContext,
   'main-rejection': crashContext,
   // The component the screen crashed in (componentFromStack).
   'screen-crash': { component: (v) => COMPONENT_RE.test(v) },
   'loop-agent': {
-    // The limit the arm tripped at, and where it came from: `invalid` is a
-    // value Settings kept that the breaker cannot use (0 or below).
+    // The limit the arm tripped at. `limitSet` and `hardStop` came from the
+    // breaker's settings, gone since 2026-12-21: older versions still send them.
     limit: whole(10_000_000),
     limitSet: oneOf('default', 'custom', 'invalid'),
     // What reached the limit: repeats, errors, tokens a minute or quiet beats.
@@ -505,9 +644,7 @@ export function syscallOf(err: unknown): string | null {
  *  Times are epoch ms, 0 when it never happened. */
 export interface BreakerFacts {
   limit: number;
-  limitSet: 'default' | 'custom' | 'invalid';
   hits: number;
-  hardStop: boolean;
   lastDistinctToolAt: number;
   /** The tool a repeat names, as the breaker saw it. */
   tool?: string;
@@ -525,9 +662,7 @@ export function loopAgentContext(arm: string, f: BreakerFacts, now: number): Rec
   const since = (t: number) => agoBucket(t > 0 ? now - t : -1);
   const out: Record<string, string> = {
     limit: String(Math.max(0, Math.round(f.limit))),
-    limitSet: f.limitSet,
     hits: String(Math.max(0, Math.round(f.hits))),
-    hardStop: f.hardStop ? 'on' : 'off',
     sinceTool: since(f.lastDistinctToolAt)
   };
   if (arm === 'repeat') out.tool = toolClass(f.tool);
@@ -565,6 +700,8 @@ export const KIND_SOURCE: Readonly<Record<FailureKind, string>> = {
   'agent-exit': 'src/main/hive.ts (recordAgentExit)',
   'router-throw': 'src/main/hive.ts (routeOnce)',
   'hive-setup': 'src/main/index.ts (bootstrapHiveServices)',
+  'agent-stuck': 'src/main/hooks.ts (escalateStuck), reported from src/main/index.ts',
+  'member-ask-failed': 'src/main/hooks.ts (permissionRequest), reported from src/main/index.ts',
   'loop-messages': 'src/main/hive.ts (hop-cap drop)',
   'loop-agent': 'src/main/breaker.ts (evaluate), reported from src/main/index.ts',
   'outbox-bad': 'src/main/hive.ts (outbox drop)',

@@ -104,11 +104,12 @@ test('offices that hired them are offered the new text, and only in the packs th
   const cards = new Map();
   for (const n of packs) for (const a of pack(n).agents || []) cards.set(`${n}/${a.id}`, a);
   const offered = (businessType, agents) => workStyleOffers(agents, cards, businessType, { name: 'Sunrise Bakery' }, {}).map((o) => [o.agentId, o.whyKey]);
-  assert.deepEqual(offered('saas-consulting', [{ id: 'kelly', goal: 'old' }]), [['kelly', 'askMe.workStyleWhy.sendingSetting']], 'the newest update, whose text holds the older ones');
+  assert.deepEqual(offered('saas-consulting', [{ id: 'kelly', goal: 'old' }]), [['kelly', 'askMe.workStyleWhy.testimonialAsks']], 'the newest update (testimonial asks, 2026-12), whose text holds the older ones');
   // The customer list update (2026-11-07) is the newest for Ryan's and Dwight's
   // cards in every pack, and its text holds the older changes.
   assert.deepEqual(offered('retail-shop', [{ id: 'ryan', goal: 'old' }]), [['ryan', 'askMe.workStyleWhy.customerLists']]);
-  assert.deepEqual(offered('home-services', [{ id: 'kelly', goal: 'mine' }]), [], 'her text there did not change');
+  assert.deepEqual(offered('home-services', [{ id: 'kelly', goal: 'mine' }]), [['kelly', 'askMe.workStyleWhy.testimonialAsks']], 'only the testimonial asks reach her card there');
+  assert.deepEqual(offered('home-services', [{ id: 'kelly', goal: 'mine' }]).length, 1, 'never the saas only Sending setting update');
   assert.deepEqual(offered('saas-consulting', [{ id: 'ryan', goal: 'mine' }]), [['ryan', 'askMe.workStyleWhy.customerLists']]);
   assert.deepEqual(offered('pro-services', [{ id: 'dwight', goal: 'old' }]), [['dwight', 'askMe.workStyleWhy.customerLists']]);
   assert.deepEqual(offered('home-services', [{ id: 'pam', goal: 'old' }]), [['pam', 'askMe.workStyleWhy.sendingSetting']], 'unscoped offers still reach every pack');

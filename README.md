@@ -25,7 +25,7 @@ runs on your computer.
 <p>
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-FF6B6B.svg?style=flat-square&labelColor=1A1320"></a>
   <img alt="Status: early release" src="https://img.shields.io/badge/status-early%20release-FFFDF5.svg?style=flat-square&labelColor=1A1320">
-  <img alt="Platform: macOS and Windows 11" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%2011-FFFDF5.svg?style=flat-square&labelColor=1A1320">
+  <img alt="Platform: macOS, Windows 11 and Linux" src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%2011%20%7C%20Linux-FFFDF5.svg?style=flat-square&labelColor=1A1320">
   <a href="https://dontbemichael.com"><img alt="Website: dontbemichael.com" src="https://img.shields.io/badge/web-dontbemichael.com-FF6B6B.svg?style=flat-square&labelColor=1A1320"></a>
 </p>
 
@@ -43,8 +43,8 @@ runs on your computer.
 > brings you only the calls that need you.
 
 > [!TIP]
-> **New in 0.6.0: email links and To do reminders hold up.** A very long From line no longer
-> stalls an email's link, and a Linux build for Ubuntu and Debian is in testing.
+> **New in 0.7.0: questions come to you.** When a team member needs a yes to run something, you get
+> a card in plain words: Allow once, Always allow or Don't allow.
 
 ## Contents
 
@@ -198,14 +198,14 @@ merges and updates them, so memory gets better instead of piling up.
 ### You stay in charge
 
 Spending money, deleting things and changes of scope come to you. A team member that loops or
-keeps failing is steered, then held, then stopped, and one stuck on a prompt is restarted by the
+keeps failing is told, then held while Michael steps in, and one stuck on a prompt is restarted by the
 app instead of handed to you. Each one works under house rules: state only
 what it can trace to a source, say when it doesn't know, and never make up people, customers or
 quotes.
 
 </td>
 <td width="50%">
-  <img src="./branding/reference/studio/settings-autonomy.png" alt="Settings, Agents: the default model, approvals and the circuit breaker" width="100%">
+  <img src="./branding/reference/studio/settings-autonomy.png" alt="Settings, Agents: the Claude sign in, the default model and the plan" width="100%">
 </td>
 </tr>
 <tr>
@@ -274,7 +274,7 @@ Claude account or Anthropic API key; Codex accepts a ChatGPT account or OpenAI A
 **Also**
 - **Updates.** A new version downloads in the background and arrives as a card from Michael on Needs you, with Later and Restart to update (or Download, for an install that can't update itself). Nothing restarts until you click.
 - **Claude Code updates.** When Claude Code updates itself, team members already running stay on the old version until they restart. A "team upgrade ready" chip and note offer to close the office the safe way (everyone saves first) and reopen on the new version. Nothing restarts until you click.
-- **Two separate businesses.** Each business keeps its own settings, saved passwords and keys, files, history and, if you choose, its own Claude account. The business name in the top bar switches between them, closing the open office properly first, and Add a business sets up another while the open one keeps working. The business you are not in waits until you open it.
+- **Two separate businesses.** Each business keeps its own settings, saved passwords and keys, files, history and, if you choose, its own Claude account. The business name in the top bar switches between them, closing the open office properly first, and Add a business sets up another while the open one keeps working. The business you are not in waits until you open it; once it has been closed 4 hours, the business button shows what waits there and a reminder comes every 4 hours, which Remind me again in Settings pauses for that business.
 - **Backup and restore.** One file holds everything on this computer: every business, its team, memory, tasks, history, knowledge, settings and the team's folders, with saved passwords and keys locked by a backup password. Restore it on a new computer from Settings, General, or from the first setup screen.
 
 <div align="right">(<a href="#what-it-is">↑ back to top</a>)</div>
@@ -301,12 +301,23 @@ Setup takes it from there.
 **On Windows 11**
 
 1. Download the file ending in `-win-x64-setup.exe` from the same [latest release](https://github.com/agentvivekkumar/dontbemichael/releases/latest).
-2. Open it. The first time, Windows says **Windows protected your PC**. Click **More info**, then
-   **Run anyway**.
+2. Open it. The installer is signed by Vivek Kumar. While Windows is still getting to know a new
+   signature, it may say **Windows protected your PC**: click **More info**, check the publisher
+   reads Vivek Kumar, then click **Run anyway**.
 
-You only do step 2 once. Windows asks because this build is not yet signed with a Microsoft
-certificate. It runs on Windows 11 PCs with x64 processors; ARM PCs aren't supported. Linux will
-follow.
+You only do step 2 once. It runs on Windows 11 PCs with x64 processors; ARM PCs aren't supported.
+
+**On Linux**
+
+1. From the same [latest release](https://github.com/agentvivekkumar/dontbemichael/releases/latest),
+   download the file ending in `-linux-x86_64.deb` for Ubuntu or Debian, or the one ending in
+   `-linux-x86_64.AppImage` for other distributions.
+2. Open the `.deb` with your software installer, or run `sudo apt install ./` followed by its file
+   name. For the AppImage, make it executable with `chmod +x`, then run it; some systems need FUSE
+   (`libfuse2`) first.
+
+It needs an x86_64 machine with Ubuntu 24.04, Debian 13 or a system as new. On Ubuntu 23.10 and
+later the AppImage does not start; use the `.deb` there.
 
 ## Your data
 
@@ -319,15 +330,23 @@ follow.
   trust layer that keeps out the kinds of data you mark private in Settings, Research & privacy,
   and their answers are cleaned of instructions before your team reads them. They see none of your
   files, and they are off until you turn them on. On Windows, they can still reach your office files.
-  Two exceptions: when you start your case study, the app reads your logo from your own website, and as
-  you type a street address, the app asks OpenStreetMap (Photon) for matching addresses, sending only
-  what you typed in that field.
+  The app itself reaches the web only for these: when you start your case study, it
+  reads your logo from your own website; as you type a street address, it asks OpenStreetMap (Photon) for matching
+  addresses, sending only what you typed in that field; once a week it sends the record of which
+  businesses run the office (below); and it files failure reports and checks for updates.
 - **A case study, only if you send it.** Pulse can build a case study page of your office for
   our website. It goes out only when you press Send, from your own mailbox, after you agree we may
   publish it and take it down if you ask. See [`TELEMETRY.md`](./TELEMETRY.md#case-studies-you-send-us).
-- **No usage data.** The app sends nothing about how you use it. Failures the developers can fix
-  in code (a crash, a team member stuck in a loop) are reported automatically, as fixed fields with
-  no names, messages or files, so they get fixed. See [`TELEMETRY.md`](./TELEMETRY.md).
+- **Which businesses run the office.** Don't Be Michael is 100% free. To justify the investment we
+  need to see interest and impact, so once a week the app tells us your business name, website,
+  city, state, country and kind of business, and the industry you typed if none fitted. We keep it
+  in our PostHog account and never sell it. We may list your business by name, place, website and logo
+  on dontbemichael.com. To have your business removed, from the site and from our records, email
+  hello@dontbemichael.com. See [`TELEMETRY.md`](./TELEMETRY.md#which-businesses-run-the-office).
+- **No other usage data.** Beyond that record the app sends nothing about how you use it. Failures
+  the developers can fix in code (a crash, a team member stuck in a loop) are reported
+  automatically, as fixed fields with no names, messages or files, so they get fixed. See
+  [`TELEMETRY.md`](./TELEMETRY.md).
 
 ## For developers
 

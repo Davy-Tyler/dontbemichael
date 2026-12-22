@@ -1,5 +1,23 @@
 # TODOS
 
+## Mixed topic emails (deferred from the CEO review of docs/designs/mixed-topic-messages.md, 2026-12-18)
+
+### Catch a part of an incoming email that nobody picked up
+
+**What:** a quick model lists each incoming email's parts once, and Michael is told when a part has no card and no reply after an hour.
+
+**Why:** the reply check (built in this plan) catches a reply that skips a part, but a part that needs work and never gets a reply, like "please update my address", has no net.
+
+**Pros:** an independent reader for every email; a dropped part becomes visible without the owner checking the mailbox.
+
+**Cons:** a model call for every incoming email, paid daily, and a new per email record of parts.
+
+**Context:** Deferred from plan: docs/designs/mixed-topic-messages.md (E3, owner answer "Defer to TODOS.md (recommended)", 2026-12-18). Trigger to revisit: the reply check's miss count (how often a draft goes back for a skipped part) shows parts are being skipped in practice. Count from 0.7.0 on: before it, most misses were the reply's own questions counted by mistake (docs/designs/reply-check-own-questions.md). Start from the reply check's prompt and parse in this plan and `src/main/standingCheck.ts`.
+
+**Effort:** L (human) / M (CC)
+**Priority:** P3
+**Depends on:** the reply coverage check shipping and a few weeks of its miss counts.
+
 ## Group emails (deferred from the CEO review of docs/designs/one-approval-many-recipients.md, 2026-12-10)
 
 ### Pick the people for a group email from a list
@@ -781,7 +799,7 @@ Deferred from plan: `docs/designs/business-mode-office-packs.md` (owner chose "s
 
 **What:** A screen per agent in the order job, limits, connect.
 
-**Why:** Autonomy is one global checkbox; owners cannot give Oscar less freedom than Pam.
+**Why:** Every member acts without asking (the Autonomy switch went on 2026-12-21); owners cannot give Oscar less freedom than Pam.
 
 **Context:** Pairs with the enforcement compiler.
 
@@ -1181,17 +1199,13 @@ A live end-to-end run is required before adding an engine: Gemini has never been
 
 ### Sign the Windows installer
 
-**What:** Choose a Windows signing service (Microsoft Trusted Signing, or a vendor cloud key such as DigiCert KeyLocker or SSL.com eSigner), then wire `release.yml` so the Windows leg signs when its secrets exist and builds unsigned, without failing, when they don't.
+**What:** Open the Microsoft Artifact Signing account (owner picked it 2026-12-16), then set the repository variables in `build/SIGNING.md` (no secrets: the build signs in with GitHub's identity token). The workflow side is built: `release.yml` signs once `WIN_SIGN_ACCOUNT` is set and stays unsigned until then. After the first signed release, change the README's Windows install steps (More info, Run anyway).
 
 **Why:** Unsigned installers show "Windows protected your PC"; people must click More info, then Run anyway. Some small business owners stop there.
 
-**Pros:** Removes or shortens the warning; the publisher name shows in the install prompt.
+**Context:** E1 in `docs/designs/windows-11-installer.md`. Only the owner can create the account, pay ($9.99 a month, Basic) and pass the identity check (individuals: US or Canada). A new signature can still warn until Windows' reputation system trusts it.
 
-**Cons:** A paid account and a one-time identity check; a new signature can still warn until Windows' reputation system trusts it.
-
-**Context:** Accepted as E1 in `docs/designs/windows-11-installer.md` (CEO review 2026-10-04), with wiring deferred by R5 until the owner picks a service at sign up. New certificates must keep their key in hardware or a cloud vault, so a certificate file in CI secrets is not an option. Mirror the Mac notarize step: absent secrets mean an unsigned build and no failure.
-
-**Effort:** human M / CC S
+**Effort:** human M (account and identity check) / CC done
 **Priority:** P2
 **Depends on / blocked by:** the owner choosing a service and passing its identity check.
 

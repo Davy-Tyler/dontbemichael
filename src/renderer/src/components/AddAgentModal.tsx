@@ -79,7 +79,6 @@ Return EXACTLY this shape (omit optional fields you don't need; keep the spec st
   "description": "Job title: what to send this agent",
   "goal": "work style: how the agent does the job",
   "provider": "claude",
-  "tokenCap": 2000000,
   "author": "your name"
 }
 
@@ -126,11 +125,9 @@ interface Binding { scope: string; mailboxId?: string; connectorKey?: string; ot
 export interface AddAgentModalProps {
   onClose: () => void;
   config: HarnessConfig;
-  /** Lift config changes back up to App so the rest of the UI sees them. */
-  onConfigChange?: (config: HarnessConfig) => void;
 }
 
-export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModalProps) {
+export function AddAgentModal({ onClose, config }: AddAgentModalProps) {
   const { t: tr } = useTranslation();
   const godName = useResolvedGodName();
   const addAgent = useStore(s => s.addAgent);
@@ -730,14 +727,6 @@ export function AddAgentModal({ onClose, config, onConfigChange }: AddAgentModal
         updateAgent(mate.id, { description: next });
         void window.cth.hivePatchAgentRole(mate.id, next).catch(() => undefined);
       }
-    }
-    // A hire manifest may carry a per-agent token budget. Await it before
-    // advancing a batch: the next hire reuses this mounted modal.
-    if (hireMeta?.tokenCap) {
-      try {
-        const updated = await window.cth.setAgentTokenCap(id, hireMeta.tokenCap);
-        onConfigChange?.(updated);
-      } catch { /* best-effort */ }
     }
     setBusy(false);
     if (pendingHire) {

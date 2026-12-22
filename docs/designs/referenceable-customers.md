@@ -72,7 +72,7 @@ Decided 2026-11-06.
 - A yes from the owner, or from Michael by the owner's rule, is recorded as that (Decided by: Owner or Michael), never as the customer's consent. It covers naming the customer, their logo, and a case study written from the office's own records.
 - A quote is only ever the customer's own words, copied exactly, with where it was found. Marketing never writes, polishes or paraphrases a quote in a customer's name.
 - When Marketing has no quote for a customer it wants to quote, it asks every teammate in direct contact with that customer, by role: whoever reads the owner's mailbox, Sales, Customer Support, and any other role whose work touches customers, in one round. What they send goes into Marketing's testimonials with its source.
-- When none has one, the story goes without a quote. (Proposed, not yet decided: Marketing may suggest asking the customer for one; that email goes out like any other, under the office's sending setting.)
+- When none has one, the story goes without a quote. (Decided 2026-12-17, superseding the open proposal here: Customer Support asks customers who are not unhappy for a testimonial, monthly until they give one or say no, and sends it through Michael to this list; see testimonial-asks.md.)
 
 ## Decision 4: agents judge sentiment, with a few firm rules
 

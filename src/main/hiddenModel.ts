@@ -1,9 +1,10 @@
 /** Background text checks use Michael's engine, never infer it from a command.
- * Claude keeps its existing runner and models. Codex uses the owner's selected
- * Michael model (or its CLI default), not a model chosen by the app. Other
- * engines fail at once so the callers keep their existing fallbacks. */
+ * Claude keeps its existing runner and models. Codex and Antigravity use the
+ * owner's selected Michael model (or the CLI default), not a model chosen by
+ * the app. Other engines fail at once so the callers keep their existing
+ * fallbacks. */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { runHiddenClaude, type HiddenClaudeOptions, type HiddenClaudeResult } from './hiddenClaude';
@@ -47,13 +48,114 @@ export async function runHiddenModel(prompt: string, opts: HiddenModelOptions): 
   const { engine: _ignoredEngine, engineModel, ...claudeOpts } = opts;
   if (engine === 'claude') return runHiddenClaude(prompt, claudeOpts);
   // Only Claude is shown pictures (its session attaches a pasted path).
-  if (engine !== 'codex' || !opts.noTools || opts.images?.length) {
-    return { ok: false, error: 'engine unavailable' };
+  if (!opts.noTools || opts.images?.length) return { ok: false, error: 'engine unavailable' };
+  if (engine === 'codex') {
+    return runHiddenCodex(prompt, {
+      ...opts,
+      command: hiddenCheckCommand('codex', opts.command),
+      engineModel: codexBackgroundModel(engineModel)
+    });
   }
-  return runHiddenCodex(prompt, {
-    ...opts,
-    command: hiddenCheckCommand('codex', opts.command),
-    engineModel: codexBackgroundModel(engineModel)
+  if (engine === 'antigravity') return runHiddenAgy(prompt, opts);
+  return { ok: false, error: 'engine unavailable' };
+}
+
+/** Settings for an Antigravity background check: every action it could take
+ *  is denied (docs: permissions; Deny beats everything, auto mode included),
+ *  the shell sandbox is on, and nothing outside its empty folder is reachable. */
+export const AGY_CHECK_SETTINGS = {
+  toolPermission: 'strict',
+  enableTerminalSandbox: true,
+  allowNonWorkspaceAccess: false,
+  permissions: {
+    deny: ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)', 'mcp(*)']
+  }
+} as const;
+
+/** The longest prompt an Antigravity check takes on Windows, where it rides
+ *  the command line (32,767 characters there). Longer ones are unavailable
+ *  and the caller keeps its fallback. */
+export const AGY_WINDOWS_PROMPT_MAX = 24_000;
+
+/** `agy -p` for one check: headless, one JSON answer, the walls above. The
+ *  prompt is one argument, never through a shell (spawn with shell off). */
+export function agyCheckArgs(prompt: string, settingsFile: string, model?: string): string[] {
+  return [
+    '-p', prompt,
+    '--output-format', 'json',
+    '--settings', settingsFile,
+    ...(model?.trim() ? ['--model', model.trim()] : [])
+  ];
+}
+
+/** The answer in agy's headless JSON envelope (docs: cli/headless), or null. */
+export function agyAnswer(stdout: string): string | null {
+  try {
+    const env = JSON.parse(stdout.trim()) as { response?: unknown; error?: unknown; status?: unknown };
+    if (env.error || (typeof env.status === 'string' && /error|fail/i.test(env.status))) return null;
+    return typeof env.response === 'string' && env.response.trim() ? env.response.trim() : null;
+  } catch { return null; }
+}
+
+function runHiddenAgy(prompt: string, opts: HiddenModelOptions): Promise<HiddenClaudeResult> {
+  if (!prompt.trim()) return Promise.resolve({ ok: false, error: 'empty prompt' });
+  if (process.platform === 'win32' && prompt.length > AGY_WINDOWS_PROMPT_MAX) return Promise.resolve({ ok: false, error: 'engine unavailable' });
+  return new Promise((resolve) => {
+    let root: string | undefined;
+    let cwd: string;
+    let file: string;
+    const cleanup = () => { if (root) { try { rmSync(root, { recursive: true, force: true }); } catch { /* best-effort */ } } };
+    try {
+      // An empty workspace with no hooks or rules of its own; the settings sit
+      // beside it, outside what the check could reach.
+      root = mkdtempSync(join(tmpdir(), 'dbm-model-'));
+      cwd = join(root, 'workspace');
+      mkdirSync(cwd);
+      const settings = join(root, 'settings.json');
+      writeFileSync(settings, JSON.stringify(AGY_CHECK_SETTINGS), { mode: 0o600 });
+      // The team's default command, when it is agy (a path to it included);
+      // anything else would be another engine's program.
+      const given = tokenizeCommand(opts.command || '')[0] ?? '';
+      const binary = /^agy(\.exe)?$/i.test(given.split(/[\\/]/).pop() ?? '') ? given : 'agy';
+      file = resolveCommand(binary);
+      // A native binary only: never a batch file run through cmd.exe.
+      if (process.platform === 'win32' && !/\.(exe|com)$/i.test(file)) { cleanup(); resolve({ ok: false, error: 'engine unavailable' }); return; }
+      if (opts.signal?.aborted) { cleanup(); resolve({ ok: false, error: 'cancelled' }); return; }
+      const child = spawn(file, agyCheckArgs(prompt, settings, opts.engineModel), {
+        cwd, env: { ...process.env, PATH: userShellPath(), ...opts.env },
+        shell: false, windowsHide: true, detached: process.platform !== 'win32',
+        stdio: ['ignore', 'pipe', 'ignore']
+      });
+      let out = '';
+      let settled = false;
+      const finish = (result: HiddenClaudeResult) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        opts.signal?.removeEventListener('abort', onAbort);
+        if (child.pid && child.exitCode === null && child.signalCode === null) hardKillTree(child.pid);
+        cleanup();
+        resolve(result);
+      };
+      const onAbort = () => finish({ ok: false, error: 'cancelled' });
+      const timer = setTimeout(() => finish({ ok: false, error: 'hidden session timed out' }), opts.timeoutMs ?? 180_000);
+      opts.signal?.addEventListener('abort', onAbort, { once: true });
+      child.stdout?.setEncoding('utf8');
+      child.stdout?.on('data', (d: string) => {
+        out += d;
+        if (out.length > 1_048_576) finish({ ok: false, error: 'background answer too large' });
+      });
+      child.on('error', () => finish({ ok: false, error: 'engine unavailable' }));
+      child.on('close', (code) => {
+        if (settled) return;
+        if (code !== 0) { finish({ ok: false, error: 'background check failed' }); return; }
+        const text = agyAnswer(out);
+        if (!text) { finish({ ok: false, error: 'no assistant response' }); return; }
+        try { opts.onScreenText?.(text); } catch { /* a preview never breaks the call */ }
+        finish({ ok: true, text });
+      });
+      try { opts.onPromptSent?.(); } catch { /* a step never breaks the call */ }
+    } catch { cleanup(); resolve({ ok: false, error: 'engine unavailable' }); }
   });
 }
 

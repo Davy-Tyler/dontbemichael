@@ -345,6 +345,20 @@ export function restoredDoneNote(task: { id: string; title?: string }): { subjec
   };
 }
 
+/** Two or more cards share one id (cardGuards.ts): the board, Needs you and
+ *  every answer find a card by its id, so Michael gives the newer one its own. */
+export function duplicateIdNote(id: string, cards: ReadonlyArray<{ title?: string; status?: string }>): { subject: string; body: string } {
+  const shown = cards.slice(0, 5).map((c) => `- "${cardText(c.title || '(no title)')}"${c.status ? ` (${ownValue(STATUS_WORDS, c.status) ?? cardText(c.status, 20)})` : ''}`);
+  return {
+    subject: `CARDS SHARE AN ID: ${cardText(id, 60)}`,
+    body: [
+      `${cards.length} cards in tasks.json have the id ${cardText(id, 60)}:`,
+      ...shown,
+      'Every card needs an id no other card has, a Done one included: the board, Needs you and the owner\'s answers find a card by its id. Keep the older card as it was, give the newer one a new id, and move its question there if it has one. Never reuse an old card\'s id for new work, even when it is about the same thing.'
+    ].join('\n')
+  };
+}
+
 /** The app moved a card back out of Triage: Triage is only the way a new card
  *  comes in. */
 export function untriagedNote(task: { id: string; title?: string }, to: string): { subject: string; body: string } {
@@ -414,11 +428,14 @@ export function waitingDueNote(
  *  holding an open question the wrong way (`issue`). */
 export interface StuckCard {
   id: string; title: string; assignee?: string;
-  issue?: 'filing' | 'triage' | 'ask-off-blocked' | 'several-asks' | 'bad-next' | 'ask-as-list' | 'gone-quiet' | 'leftovers' | 'no-source' | 'no-search' | 'change-sends';
+  issue?: 'filing' | 'triage' | 'ask-off-blocked' | 'several-asks' | 'bad-next' | 'ask-as-list' | 'gone-quiet' | 'leftovers' | 'no-source' | 'no-search' | 'change-sends' | 'member-quiet';
   /** Leftover questions with no decision, in words (askLeftovers.ts). */
   leftovers?: string;
   /** A Waiting card gone quiet: who it waits on, since when, follow ups done. */
   quiet?: { waitingOn?: string; since: string; followUps: number };
+  /** A member gone quiet (memberQuiet.ts): its id is the member's, and this
+   *  says how long and what they owe, in words. */
+  member?: { silentMin: number; what: string; wakes: number };
 }
 
 const stuckOf = (t: CardLike, issue?: StuckCard['issue']): StuckCard => ({
@@ -708,6 +725,7 @@ export function asksToTidy(tasks: CardLike[], since = Infinity, checksSince = In
 }
 
 const STUCK_HEADS: Record<NonNullable<StuckCard['issue']> | 'nothing-asked', string> = {
+  'member-quiet': 'TEAM MEMBERS GONE QUIET, longest first. Each has done no work for a while yet still owes some: mail waiting in their inbox, or a Doing card. A turn can stop part way (the Mac sleeping, an error), and a message wakes a member only once, so nothing else brings them back. For each one: send them a short message naming what they owe; a new message wakes them. Treat them as quiet, not busy, until they work again. When the app tells you your messages brought no work, hand what they owe to a teammate who can do it, or ask the owner on Needs you.',
   'gone-quiet': 'WAITING CARDS GONE QUIET, oldest first. Their check back time has come and they are still in Waiting. For each one: have its person follow up with who it waits on, then set a new "nextAt" for when to check back (a date they named, else your judgement); move it on if they answered. After two follow ups with no reply, ask the owner on Needs you whether to keep waiting or close it, and move it to "blocked".',
   filing: 'NEW FILINGS TO TRIAGE, oldest first. Team members filed these in the triage folder of the hive with what their work needs; the owner does not see them. Work them in this order, one at a time, against the board as it stands. For each one: answer it from your memory or the board when you can, and tell the team member; fold it into an existing card that covers the same matter; route a question a teammate can answer; drop a duplicate; or make a card for it, "blocked" with its ask rewritten into the Needs you shape, or "waiting" with "waitingOn". Keep one card per source of answers. Then move the file to triage/.done.',
   triage: 'CARDS IN TRIAGE ON THE BOARD. The owner does not see these. Handle each like a new filing, then release it: "blocked" when it asks the owner, "waiting" with "waitingOn" when it waits on someone else, or "done" when it needs nothing more.',
@@ -727,12 +745,14 @@ export function stuckCardsContext(stuck: StuckCard[]): string | null {
   if (!stuck.length) return null;
   const parts: string[] = [];
   const now = Date.now();
-  for (const kind of ['filing', 'triage', 'nothing-asked', 'gone-quiet', 'leftovers', 'ask-off-blocked', 'several-asks', 'ask-as-list', 'no-source', 'no-search', 'change-sends', 'bad-next'] as const) {
+  for (const kind of ['member-quiet', 'filing', 'triage', 'nothing-asked', 'gone-quiet', 'leftovers', 'ask-off-blocked', 'several-asks', 'ask-as-list', 'no-source', 'no-search', 'change-sends', 'bad-next'] as const) {
     const cards = stuck.filter((c) => (c.issue ?? 'nothing-asked') === kind);
     if (!cards.length) continue;
     parts.push([
       STUCK_HEADS[kind],
-      ...cards.slice(0, LIST_MAX).map((c) => kind === 'filing'
+      ...cards.slice(0, LIST_MAX).map((c) => kind === 'member-quiet'
+        ? `- ${cardText(c.title, 60)} (${cardText(c.id, 40)}): no work for ${c.member?.silentMin ?? 0} min; ${cardText(c.member?.what ?? '', 300)}${c.member?.wakes ? `; you sent ${c.member.wakes} message${c.member.wakes === 1 ? '' : 's'} since` : ''}`
+        : kind === 'filing'
         ? `- triage/${cardText(c.id, 80)}: ${cardText(c.title)}${c.assignee ? ` (from ${cardText(c.assignee, 40)})` : ''}`
         : `- card ${cardText(c.id, 60)}: ${cardText(c.title)}${c.assignee ? ` (with ${cardText(c.assignee, 40)})` : ''}${c.quiet
           ? `, waiting on ${c.quiet.waitingOn ? cardText(c.quiet.waitingOn, 60) : 'someone outside the office'} for ${daysAgo(c.quiet.since, now)}, ${c.quiet.followUps} follow up${c.quiet.followUps === 1 ? '' : 's'} done`

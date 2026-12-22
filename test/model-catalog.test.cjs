@@ -11,6 +11,8 @@ const {
   modelsForProviderAtVersion,
   runningAppVersion
 } = loadTs('src/renderer/src/store/config.ts');
+const { CLAUDE_MODEL_CLI_FLOOR } = loadTs('src/shared/modelCliFloor.ts');
+const { knownPrice } = loadTs('src/main/pricing.ts');
 
 /** Exactly what each picker offers, as `[id, label]` pairs — the providers
  *  whose full list no other test pins (provider-config.test.cjs pins
@@ -25,6 +27,7 @@ const {
  *  model-catalog-remote.test.cjs. */
 const SHIPPED = {
   claude: [
+    ["claude-opus-5-6", "Opus 5.6 · 1M"],
     ["claude-opus-5-5", "Opus 5.5 · 1M"],
     ["claude-fable-5-2", "Fable 5.2"],
     ["claude-fable-5-1", "Fable 5.1"],
@@ -32,6 +35,7 @@ const SHIPPED = {
     ["claude-opus-5", "Opus 5 · 1M"],
     ["claude-opus-4-8", "Opus 4.8"],
     ["claude-opus-4-8[1m]", "Opus 4.8 · 1M"],
+    ["claude-sonnet-5-6", "Sonnet 5.6"],
     ["claude-sonnet-5-5", "Sonnet 5.5"],
     ["claude-sonnet-5", "Sonnet 5"],
     ["claude-sonnet-4-6", "Sonnet 4.6"],
@@ -41,9 +45,8 @@ const SHIPPED = {
   ]
 };
 
-/** A stand-in catalog: the real one is deliberately all-unbounded (the port had
- *  to be behaviour-identical), so the version bounds can only be exercised
- *  against models invented here. `modelsForProviderAtVersion` takes the provider
+/** A stand-in catalog, so the version bounds are exercised against models
+ *  invented here and not against whichever real one has a bound this month. `modelsForProviderAtVersion` takes the provider
  *  map as its last argument for exactly this reason — the test drives the real
  *  filter, not a copy of it. */
 const BOUNDED = {
@@ -73,11 +76,40 @@ test('the pickers offer exactly the models the catalog names', () => {
 test('#774: the newest Claude model leads each tier, so advice suggests it', () => {
   // teamAdvice.nextTier takes the first model of a tier as its newest.
   const firstOf = (tier) => catalog.providers.claude.find((m) => m.tier === tier)?.id;
-  assert.equal(firstOf('top'), 'claude-opus-5-5');
-  assert.equal(firstOf('middle'), 'claude-sonnet-5-5');
+  assert.equal(firstOf('top'), 'claude-opus-5-6');
+  assert.equal(firstOf('middle'), 'claude-sonnet-5-6');
   assert.equal(firstOf('small'), 'claude-haiku-5-5');
   const remote = JSON.parse(require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'docs', 'model-catalog.json'), 'utf8'));
   assert.deepEqual(remote.providers, catalog.providers, 'the online list and the built-in one match');
+});
+
+// Value: protects=the new model card never offers a dearer model or another line; fails_when=a list edit points `replaces` at one; why_new=new field (opus-5-6.md, item 5); seam=none; no_claim=that the newer model is better
+test('a model only follows older ones of its own line, never at a higher price', () => {
+  const line = (id) => /^claude-([a-z]+)-/.exec(id)[1];
+  // Fable has no row in the price table; its list prices only went down (10/50 to 8/40).
+  const rows = catalog.providers.claude;
+  for (const m of rows.filter((r) => r.replaces)) {
+    assert.ok(m.minCli, `${m.id} says which Claude Code it needs`);
+    assert.equal(m.minCli, CLAUDE_MODEL_CLI_FLOOR[m.id].min, `${m.id}: the list and the start check agree`);
+    for (const old of m.replaces) {
+      assert.equal(line(old), line(m.id), `${m.id} follows ${old}`);
+      assert.ok(!rows.find((r) => r.id === old)?.replaces?.includes(m.id), 'never both ways');
+      if (knownPrice(m.id)) assert.ok(knownPrice(m.id) <= knownPrice(old), `${m.id} costs more than ${old}`);
+    }
+  }
+  // Every older model in the list can move to the newest of its line.
+  const newest = { opus: 'claude-opus-5-6', sonnet: 'claude-sonnet-5-6', haiku: 'claude-haiku-5-5', fable: 'claude-fable-5-2' };
+  for (const m of rows) {
+    if (m.id !== newest[line(m.id)]) assert.ok(rows.find((r) => r.id === newest[line(m.id)]).replaces.includes(m.id), m.id);
+  }
+});
+
+test('the 5.6 models are offered only by an app that has their version check', () => {
+  const at = (v) => modelsForProviderAtVersion('claude', v).map((m) => m.id);
+  for (const id of ['claude-opus-5-6', 'claude-sonnet-5-6']) {
+    assert.ok(!at('0.6.9').includes(id));
+    assert.ok(at('0.7.0').includes(id));
+  }
 });
 
 test('the Claude list still offers the 1M-context assistant model', () => {
@@ -91,7 +123,7 @@ test('the catalog is the schema config.ts expects', () => {
   assert.equal(catalog.version, 1);
   assert.deepEqual(
     Object.keys(catalog.providers).sort(),
-    ['claude', 'codex', 'gemini'].sort()
+    ['claude', 'codex', 'gemini', 'antigravity'].sort()
   );
 });
 

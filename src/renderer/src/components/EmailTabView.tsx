@@ -9,9 +9,10 @@
  * the mailbox (R1). Main fetches the email on its own connection and answers
  * only this window's page.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
-import { emailHref, type OriginalEmail, type OriginalFailure } from '@shared/emailLink';
+import { cardsByEmail, cardsCiting, emailHref, type EmailRef, type OriginalEmail, type OriginalFailure } from '@shared/emailLink';
+import { parseTasks, type HiveTask } from './hiveTasks';
 import { buildEmailFrame, remotePictureUrls } from '@shared/emailFrame';
 import { useStore } from '@/store/store';
 import type { FileTab } from '@/store/fileTabs';
@@ -36,6 +37,39 @@ export function emailDate(iso: string): string {
   const h = d.getHours();
   const time = `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
   return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}, ${time}`;
+}
+
+/** How many cards the Cards row shows before "and N more" (D20). */
+const CARDS_SHOWN = 5;
+
+/** The cards that cite this email, newest first, each a chip that opens it
+ *  (docs/designs/mixed-topic-messages.md, E1, D20). Read once when the email
+ *  opens; no row when no card cites it. */
+function EmailCardsRow({ email, label, value }: { email: EmailRef; label: CSSProperties; value: CSSProperties }) {
+  const { t } = useTranslation();
+  const openTaskDetail = useStore((s) => s.openTaskDetail);
+  const [cards, setCards] = useState<HiveTask[]>([]);
+  useEffect(() => {
+    let live = true;
+    void window.cth.hiveTasks().then((raw) => { if (live) setCards(parseTasks(raw)); }, () => { /* no row */ });
+    return () => { live = false; };
+  }, [email.mailbox, email.messageId]);
+  const citing = useMemo(() => cardsCiting(cardsByEmail(cards, (c) => JSON.stringify(c)), [email.messageId], null, (c) => c.createdAt), [cards, email.messageId]);
+  if (!citing.length) return null;
+  return (
+    <>
+      <dt style={label}>{t('emailTab.cards')}</dt>
+      <dd data-email-cards style={{ ...value, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4 }}>
+        {citing.slice(0, CARDS_SHOWN).map((c) => (
+          <button key={c.key ?? c.id} type="button" onClick={() => openTaskDetail(c.id)} dir="auto"
+            style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', padding: '1px 8px', border: 0, borderRadius: 999, boxShadow: 'inset 0 0 0 1px var(--cth-line-2)', background: 'var(--cth-card)', cursor: 'pointer', fontFamily: 'var(--cth-font-ui)', fontSize: 12, fontWeight: 500, color: 'var(--cth-indigo-text)' }}>
+            {c.title}
+          </button>
+        ))}
+        {citing.length > CARDS_SHOWN && <span style={{ fontSize: 11.5, color: 'var(--cth-ink-3)' }}>{t('kanban.sameEmailMore', { count: citing.length - CARDS_SHOWN })}</span>}
+      </dd>
+    </>
+  );
 }
 
 export function EmailTabView({ tab }: { tab: FileTab }) {
@@ -129,6 +163,7 @@ export function EmailTabView({ tab }: { tab: FileTab }) {
           <dd dir="auto" style={value}>{e.to}</dd>
           {e.cc && <><dt style={label}>{t('emailTab.cc')}</dt><dd dir="auto" style={value}>{e.cc}</dd></>}
           {e.date && <><dt style={label}>{t('emailTab.date')}</dt><dd style={value}>{emailDate(e.date)}</dd></>}
+          {tab.email && <EmailCardsRow email={tab.email} label={label} value={value} />}
         </dl>
         {(e.large || (hasWebPictures && !(pics.status === 'shown' && pics.failed === 0))) && (
           <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 20px', fontSize: 12, color: 'var(--cth-ink-2)', background: 'var(--cth-card-2)', borderBottom: '1px solid var(--cth-line)' }}>

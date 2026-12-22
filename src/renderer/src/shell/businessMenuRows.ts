@@ -4,12 +4,47 @@
  * test without a page.
  */
 
+import { closedFor, snoozeActive, type Waits } from '@shared/closedBusiness';
+
 export interface BusinessRow {
   id: string;
   home: string;
   name: string | null;
   state: 'open' | 'closed' | 'missing' | 'setup';
   closedAt?: number;
+  /** Closed 4 hours or more and not snoozed (idle-business-reminder.md). */
+  due?: boolean;
+  /** What waits in it, from what was saved while it was open; null when unknown. */
+  waits?: Waits | null;
+  /** Remind me again: until a time, or 'off' until turned back on. */
+  snooze?: number | 'off';
+}
+
+/** The parts of a due business's row line, as copy keys and counts:
+ *  "Closed 6 hours · 1 on Needs you · 2 follow ups · 3 jobs to catch up".
+ *  Parts at zero are left out; unknown counts give the time only. Empty for a
+ *  business that is not due (its row keeps "Closed since"). */
+export function waitParts(row: BusinessRow, now: number = Date.now()): Array<{ key: string; count: number }> {
+  if (!row.due || typeof row.closedAt !== 'number') return [];
+  const c = closedFor(now - row.closedAt);
+  const unit = c.unit === 'minutes' ? 'closedMinutes' : c.unit === 'hours' ? 'closedHours' : 'closedDays';
+  const parts = [{ key: `businessMenu.${unit}`, count: c.n }];
+  const w = row.waits;
+  if (w?.needsYou) parts.push({ key: 'businessMenu.waitsNeedsYou', count: w.needsYou });
+  if (w?.followUps) parts.push({ key: 'businessMenu.waitsFollowUps', count: w.followUps });
+  if (w?.catchUps) parts.push({ key: 'businessMenu.waitsCatchUps', count: w.catchUps });
+  return parts;
+}
+
+/** Whether Remind me again is on for this business now. */
+export function remindersPaused(row: BusinessRow, now: number = Date.now()): boolean {
+  return snoozeActive(row.snooze, now);
+}
+
+/** The snooze times Remind me again offers, from `now`. */
+export function snoozeUntil(choice: 'day' | 'week' | 'month' | 'off', now: number = Date.now()): number | 'off' {
+  const DAY = 86_400_000;
+  return choice === 'off' ? 'off' : now + (choice === 'day' ? DAY : choice === 'week' ? 7 * DAY : 30 * DAY);
 }
 
 /** What choosing a row does. Open: nothing, it is on screen. Closed: switch to

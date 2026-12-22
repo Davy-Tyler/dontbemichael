@@ -26,8 +26,23 @@ export interface WhatsAppAccount {
   status: 'connected' | 'needs-attention';
   /** Plain words for the owner when status is needs-attention. */
   statusReason?: string;
+  /** Set by the poller when Bird has passed on no message for a week: the
+   *  last message's time (or setup's). Cleared when one comes in. */
+  quietSince?: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** A week with no message at all, not even the owner's own replies from the
+ *  phone, is worth a look: the number's link to Bird may have dropped (Bird
+ *  reads a coexistence number only while the Business app stays linked). */
+export const QUIET_AFTER_MS = 7 * 24 * 60 * 60_000;
+
+/** When the number went quiet, or null while messages still come in. */
+export function quietSince(lastAt: number | null, createdAt: number, now: number): number | null {
+  const since = typeof lastAt === 'number' && Number.isFinite(lastAt) ? lastAt : createdAt;
+  if (typeof since !== 'number' || !Number.isFinite(since)) return null;
+  return now - since >= QUIET_AFTER_MS ? since : null;
 }
 
 /** "Can check WhatsApp" on a member's Capabilities. One holder per office. */

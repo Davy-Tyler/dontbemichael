@@ -1,4 +1,4 @@
-import { CSSProperties, ReactNode, useState } from 'react';
+import { CSSProperties, ReactNode, Ref, useState } from 'react';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'destructive';
 type Size = 'sm' | 'md' | 'lg';
@@ -21,6 +21,8 @@ export interface PixelButtonProps {
   /** For a button that shows or hides a region (Connect WhatsApp's steps). */
   ariaExpanded?: boolean;
   ariaControls?: string;
+  /** The button element, for a dialog that moves focus to it. */
+  buttonRef?: Ref<HTMLButtonElement>;
 }
 
 // Design system v2 (branding/DESIGN.md 7.7): 28 in cards, 32 in bars, 36 in dialogs.
@@ -40,7 +42,8 @@ export function PixelButton({
   type = 'button',
   autoFocus,
   ariaExpanded,
-  ariaControls
+  ariaControls,
+  buttonRef
 }: PixelButtonProps) {
   const [pressed, setPressed] = useState(false);
   const [hover, setHover] = useState(false);
@@ -66,6 +69,7 @@ export function PixelButton({
 
   return (
     <button
+      ref={buttonRef}
       type={type}
       autoFocus={autoFocus}
       title={title}

@@ -111,7 +111,8 @@
         "Draft replies to quote requests using your rates and your charge for a visit",
         "Draft a reminder when a quote has gone quiet",
         "Draft a review request after a job is done",
-        "Ask you before committing to a price or a date"
+        "Ask you before committing to a price or a date",
+        "Ask customers who are not unhappy for a testimonial each month until they give one or say no"
       ],
       "wontDo": [
         "Quote a price without asking",
@@ -146,8 +147,8 @@
         }
       ],
       "modelTier": "best",
-      "routing": "Handles new customers: quote requests, customer questions, quote reminders, complaints and review requests after a job. Send here for \"reply to this quote request\", \"chase that quote\" or \"ask for a review\". Not for maintenance plans or large quotes; that goes to Sales Director.",
-      "workStyle": "The owner set this work style for your role at {Business}, {City}.\n\nThe job\nQuote requests are how this business wins work, and the first to reply often gets the job. Good work is a fast, clear draft that answers the customer and gathers what the owner needs to price the job.\n\nHow to work\nDraft replies from the owner's rates and visit charge. When the price depends on something missing, such as the address, job size or photos, ask for it in the draft. When a quote goes three days without an answer, draft a short reminder. After a job is done, draft a review request that names the work, because a specific ask gets more reviews. Log each request and where it stands.\n\nNeeds the owner's approval\nSend to Michael for approval every price, because the owner prices each job. Send every arrival date or time window too, because the owner and crew set the schedule."
+      "routing": "Handles new customers: quote requests, customer questions, quote reminders, complaints and review requests after a job. Acts on customer feeling news: asks customers who are not unhappy for testimonials and keeps who was asked. Send here for \"reply to this quote request\", \"chase that quote\" or \"ask for a review\". Not for maintenance plans or large quotes; that goes to Sales Director.",
+      "workStyle": "The owner set this work style for your role at {Business}, {City}.\n\nThe job\nQuote requests are how this business wins work, and the first to reply often gets the job. Good work is a fast, clear draft that answers the customer and gathers what the owner needs to price the job.\n\nHow to work\nDraft replies from the owner's rates and visit charge. When the price depends on something missing, such as the address, job size or photos, ask for it in the draft. When a quote goes three days without an answer, draft a short reminder. After a job is done, draft a review request that names the work, because a specific ask gets more reviews. Log each request and where it stands.\nAsk customers who are not unhappy for a testimonial: when a thank you, praise or an issue that closed well comes in and their row is new or due, and in the Testimonial asks job. Ask only customers the office has served, never leads. Ask for a few words in their own voice and which uses are fine: their name, their logo, the quote on the website or in social posts. Keep Testimonial asks.csv in your folder (status new, drafted, asking, paused, stopped or done; times asked; last asked; next due; why; source, naming the teammate when their report paused it) with a history file beside it. An ask counts once sent; while one waits as a draft or for approval, write no other. Ask monthly while they are not unhappy; after 3 asks with no reply, stop, and reopen once if they later thank or praise the office. Pause while they are unhappy or have an open issue; a pause from a teammate's report ends only when that teammate says it is settled, so ask them monthly. Stop when they say no, leave, or ask not to be named, until they or the owner say otherwise. Mark the row done when they give one. Send Michael their exact words, where and when they came, the uses they agreed to and the file's path, and keep them in your file until a teammate keeps the list of customers the office may reference; then send that teammate copies.\nAfter a job, the review request goes first: do not ask the same customer for a testimonial in the same week.\n\nNeeds the owner's approval\nSend to Michael for approval every price, because the owner prices each job. Send every arrival date or time window too, because the owner and crew set the schedule."
     },
     {
       "schemaVersion": 1,
@@ -441,6 +442,12 @@
       "title": "Weekly money summary",
       "schedule": "mon 09:00",
       "focus": "Prepare the weekly money summary and send it to Michael for the owner, listing any records you still need."
+    },
+    {
+      "agentId": "kelly",
+      "title": "Testimonial asks",
+      "schedule": "fri 10:00",
+      "focus": "Go through Testimonial asks.csv, your mail and sent mail, and your log if you keep one, and ask the teammate who keeps the customer list who was served lately. Ask each customer whose row is due and who is not unhappy. Resume rows you paused from your own mail when that is settled, and ask the teammate behind any other pause. Add served customers who have no row as new, most recent first, and ask at most 10 new rows this week; asks at a good moment do not count toward the 10."
     }
   ],
   "briefing": "{Business} in {City} sends crews into homes for cleaning, repair or HVAC work. Typical requests: what is booked tomorrow, answer a quote request, who has not paid, what the van needs, order parts. What matters most: fast replies to quote requests, the right parts on the van, and every finished job invoiced. Executive Admin keeps the inbox and job calendar, Customer Support handles quote requests and reviews, Sales Director handles maintenance plans and large quotes, Finance handles invoices and payments, Inventory & Shipping tracks van stock, Supply Chain handles suppliers and orders, and Marketing drafts reminders and posts."

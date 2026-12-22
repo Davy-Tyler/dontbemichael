@@ -500,3 +500,77 @@ test('Waiting for you and the count open on Michael\'s question back, with Reply
   assert.match(bar, /const asked = waiting && target\?\.kind === 'owner' \? waitingQuestion\(dock\.items, target\.id\) : undefined;\n\s*setDock\(true, asked\?\.id \?\? target\?\.id\);/);
   assert.match(bar, /if \(asked && target\?\.kind === 'owner'\) setReplyTo\(\{ inReplyTo: asked\.id, conversation: target\.conversation, text: firstSentence\(asked\.text\) \}\);/);
 });
+
+// ── Michael's answers cover every part of the owner's question (D12) ────────
+// docs/designs/mixed-topic-messages.md. The check is faked: these pin the
+// hold, the return, the notice firing once, and delivery when it can't run.
+
+function ownerCheck(results) {
+  const calls = [];
+  let i = 0;
+  const fn = async (asked, answer, qid) => { calls.push({ asked, answer, qid }); return results[Math.min(i++, results.length - 1)]; };
+  return { calls, fn };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+const ownerReplyLog = (home) => {
+  const dir = path.join(home, 'hive');
+  const files = fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl'));
+  return files.flatMap((f) => fs.readFileSync(path.join(dir, f), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return {}; } }));
+};
+
+test('an answer that skips a part goes back to Michael; the notice fires only for the answer that covers it (D15)', async (t) => {
+  // Value: protects=the owner never gets half an answer, and hears about each answer once; fails_when=a skipping answer is delivered or notifies, or the full one notifies twice; why_new=D12, D15 rows 6 and 7; seam=fake check
+  const { hive, godDir } = await office(t);
+  const q = hive.ownerAsk({ text: 'Did the GCC draft go out, and what came of Brad\'s email?' });
+  hive.ownerDelivered(q.id);
+  const check = ownerCheck([{ go: false, error: 'Not delivered yet: your reply skips a part of the owner\'s message: "Brad\'s email".' }, { go: true }]);
+  hive.setOwnerAnswerCheck(check.fn);
+  const replies = [];
+  hive.onOwnerReply((m) => replies.push(m.body));
+  const name = 'half.json';
+  fs.writeFileSync(path.join(godDir, 'outbox', name), JSON.stringify({ to: 'human', act: 'done', in_reply_to: q.id, subject: 'GCC', body: 'The GCC draft went out.' }));
+  hive.routeOnce();
+  assert.ok(fs.existsSync(path.join(godDir, 'outbox', name)), 'it waits in his outbox while checked');
+  assert.equal(check.calls[0].asked.text, q.body);
+  assert.equal(check.calls[0].qid, q.id);
+  await tick();
+  hive.routeOnce();
+  assert.deepEqual(replies, [], 'never delivered, so no notice');
+  assert.ok(fs.existsSync(path.join(godDir, 'outbox', '.returned', name)));
+  const back = fs.readdirSync(path.join(godDir, 'inbox')).filter((f) => f.endsWith('.json')).map((f) => JSON.parse(fs.readFileSync(path.join(godDir, 'inbox', f), 'utf8')));
+  assert.ok(back.some((m) => m.from === 'system' && /Brad's email/.test(m.body) && /same in_reply_to/.test(m.body)));
+  fs.writeFileSync(path.join(godDir, 'outbox', 'full.json'), JSON.stringify({ to: 'human', act: 'done', in_reply_to: q.id, subject: 'Both', body: 'GCC went out; Brad\'s wording is on review page 63.' }));
+  hive.routeOnce();
+  await tick();
+  hive.routeOnce();
+  assert.deepEqual(replies, ['GCC went out; Brad\'s wording is on review page 63.'], 'one notice, for the full answer');
+});
+
+test('an answer whose check never finishes is delivered unchecked and logged (A4)', async (t) => {
+  // Value: protects=a down check never keeps the owner from Michael's answer; fails_when=the answer waits forever; why_new=A4, D15; seam=fake check that never answers
+  const { hive, godDir, home } = await office(t);
+  const q = hive.ownerAsk({ text: 'Two things: X and Y?' });
+  hive.ownerDelivered(q.id);
+  hive.setOwnerAnswerCheck(() => new Promise(() => {}));
+  const replies = [];
+  hive.onOwnerReply((m) => replies.push(m.act));
+  fs.writeFileSync(path.join(godDir, 'outbox', 'slow.json'), JSON.stringify({ to: 'human', act: 'done', in_reply_to: q.id, subject: 'X', body: 'X and Y: done.' }));
+  hive.routeOnce();
+  assert.deepEqual(replies, []);
+  const real = Date.now;
+  Date.now = () => real() + 3 * 60_000;
+  try { hive.routeOnce(); } finally { Date.now = real; }
+  assert.deepEqual(replies, ['done']);
+  assert.ok(ownerReplyLog(home).some((e) => e.kind === 'owner-answer-unchecked' && e.reason === 'timeout'));
+});
+
+test('no check set (REPLY_CHECK off): Michael\'s answer is delivered at once, as today (D15)', async (t) => {
+  // Value: protects=the rollback restores today's dock; fails_when=answers wait without a check; why_new=D15 flag row; seam=none
+  const { hive, godDir } = await office(t);
+  const q = hive.ownerAsk({ text: 'A and B?' });
+  hive.ownerDelivered(q.id);
+  const replies = [];
+  hive.onOwnerReply((m) => replies.push(m.act));
+  michaelSays(hive, godDir, { to: 'human', act: 'done', in_reply_to: q.id, subject: 'A', body: 'A only.' });
+  assert.deepEqual(replies, ['done']);
+});

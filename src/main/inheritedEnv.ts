@@ -9,15 +9,20 @@
  * connection. An app opened from Finder, the Dock or the Start menu has none
  * of them, so for an owner this changes nothing.
  *
- * Only when the app was started inside a session (CLAUDECODE or
- * CLAUDE_CODE_CHILD_SESSION is set) are they dropped: the Claude Code ones and
+ * Only when the app was started inside a session (CLAUDECODE,
+ * CLAUDE_CODE_CHILD_SESSION, CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS or
+ * CLAUDE_AGENT_SDK_VERSION is set) are they dropped: the Claude Code ones and
  * the Anthropic and MCP connection ones, all the host's. CLAUDE_CONFIG_DIR
  * stays (the app sets its own per business). Pure, so it tests as a module.
  */
 
-/** Started inside a Claude Code session. */
+/** Started inside a Claude Code session. The Claude desktop app's own
+ *  terminal sets neither CLAUDECODE nor CLAUDE_CODE_CHILD_SESSION, only which
+ *  session launched it and its SDK version; kept, they made every background
+ *  check write a plan or a sentence before its answer, and the Work style
+ *  update card read that sentence as the answer (2026-12-17). */
 export function startedInsideClaudeCode(env: Record<string, string | undefined>): boolean {
-  return !!(env.CLAUDECODE || env.CLAUDE_CODE_CHILD_SESSION);
+  return !!(env.CLAUDECODE || env.CLAUDE_CODE_CHILD_SESSION || env.CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS || env.CLAUDE_AGENT_SDK_VERSION);
 }
 
 /** The names to drop from `env`: none unless started inside a session. */

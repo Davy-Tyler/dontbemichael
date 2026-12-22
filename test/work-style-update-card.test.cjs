@@ -62,7 +62,8 @@ test('the role line is a marked change on the card, and never an unmarked paragr
   assert.equal(roleLineChange(before, `  ${before.replace(' leads', '\n leads')} `), null, 'written back the same');
   assert.deepEqual(roleLineChange(before, `${before} And the office's customer list.`), { before, after: `${before} And the office's customer list.` });
   const card = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/WorkStyleUpdateCards.tsx'), 'utf8');
-  assert.match(card, /const role = roleLineChange\(splitAgentRole\(agent\?\.description \?\? ''\)\.roleDescription, ok\.handles\);/);
+  assert.match(card, /const roleBefore = splitAgentRole\(agent\?\.description \?\? ''\)\.roleDescription;/);
+  assert.match(card, /const role = roleLineChange\(roleBefore, ok\.handles\);/);
   assert.match(card, /if \(noLineChanges\(c\) && !role\) return/, 'a role only change keeps Use it');
   assert.match(card, /\{role && <Changed label=\{t\('jobChange\.handles', \{ name \}\)\} pairs=\{\[role\]\} \/>\}/);
   const review = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/JobChangeReview.tsx'), 'utf8');
@@ -147,4 +148,87 @@ test('when the job already covers the update, the card offers Got it, not Keep m
   assert.match(review, /\{!done && \(\n\s*<button type="button" aria-expanded=\{whole\}/, 'no "whole new job" when the job is the same');
   const L = JSON.parse(fs.readFileSync(path.join(__dirname, '../src/renderer/src/i18n/locales/en.json'), 'utf8'));
   assert.equal(L.askMe.gotIt, 'Got it');
+});
+
+// Owner issue 2026-12-17 ("impossible to make sense with so much of text"),
+// docs/designs/testimonial-card-clarity.md D2 and eng review V1 to V8.
+const W = loadTs('src/shared/workStyleText.ts');
+const { WORK_STYLE_UPDATES } = loadTs('src/shared/workStyleUpdates.ts');
+
+test('a long duty reads one sentence per row, and the rows give back the line', () => {
+  // Value: protects=owner D2 2026-12-17 (pieces, not a wall); fails_when=a row is lost or doubled, a quote or apostrophe splits a row, or the testimonial duty stays one block; why_new=new function; seam=pure; no_claim=layout
+  const rows = { 'kelly-testimonial-asks-2026-12': 10, 'kelly-testimonial-asks-food-2026-12': 10, 'kelly-testimonial-asks-pro-2026-12': 11, 'kelly-testimonial-asks-home-2026-12': 11 };
+  for (const [key, n] of Object.entries(rows)) {
+    const duty = WORK_STYLE_UPDATES.find((u) => u.key === key).duty;
+    const r = W.sentences(duty);
+    assert.equal(r.length, n, key);
+    assert.equal(r.join(' '), duty.replace(/\s+/g, ' ').trim(), `${key} rejoins`);
+  }
+  assert.deepEqual(W.sentences('He said "Stop. Now." Then left; Next one. The teammate\'s file. Done'), ['He said "Stop. Now."', 'Then left;', 'Next one.', 'The teammate\'s file.', 'Done']);
+  assert.deepEqual(W.sentences('Ask \u201cAre you happy? Yes.\u201d Then wait.'), ['Ask \u201cAre you happy? Yes.\u201d', 'Then wait.']);
+  assert.deepEqual(W.sentences('One line, no break'), ['One line, no break']);
+});
+
+test('a changed line splits on the new text, and its runs read back whole', () => {
+  // Value: protects=eng review V8; fails_when=a removed quote or full stop moves the rows, or runs are lost; why_new=new function; seam=pure; no_claim=none beyond protects
+  const parts = W.wordDiff('Ask once. Then wait "a bit. Long" here.', 'Ask once a month. Then wait. Stop after 3.');
+  const rows = W.sentenceParts(parts);
+  assert.equal(rows.length, 3);
+  assert.equal(rows.flat().map((p) => p.text).join(''), parts.map((p) => p.text).join(''));
+  assert.ok(rows[1].some((p) => p.kind === 'del' && p.text.includes('"a bit')), 'a removed run stays in its row');
+});
+
+test('the card facts count the current lines an update touches, the role line included', () => {
+  // Value: protects=CEO O5, eng V2 (nothing the owner wrote hides in a closed fold); fails_when=a removed or changed line, or a narrowed role line, is not counted, or a pure addition is; why_new=new function; seam=pure; no_claim=layout
+  const role = 'Answers customers and stays in touch with them. Send here for customer questions.';
+  const routing = 'Acts on customer feeling news: asks customers who are not unhappy for testimonials and keeps who was asked.';
+  const added = W.updateCardFacts(JOB, `${JOB}\nAsk customers who are not unhappy for a testimonial.`, role, `${role} ${routing}`);
+  assert.equal(added.touched, 0, 'a pure addition stays folded');
+  assert.equal(added.lines.added.length, 1);
+  assert.deepEqual(added.rolePhrases, [{ kind: 'add', text: routing }], 'the role line shows only its new sentence');
+  const narrowed = W.updateCardFacts(JOB, JOB, role, 'Answers customers. Send here for customer questions.');
+  assert.equal(narrowed.touched, 1, 'a role line that loses words counts');
+  assert.ok(narrowed.rolePhrases.some((p) => p.kind === 'del'));
+  assert.ok(narrowed.rolePhrases.every((p) => /[a-z]/i.test(p.text)), 'no lone punctuation rows');
+  const dropped = W.updateCardFacts(JOB, JOB.replace('Follow up on every quote within two days.', ''), role, null);
+  assert.equal(dropped.touched, 1, 'a removed line counts');
+  assert.equal(dropped.role, null);
+});
+
+test('only the pack card folds its lines, and the ask card keeps whole lines', () => {
+  // Value: protects=owner D2 2026-12-17, owner 2026-12-17 ("keep only summary part visible") and eng V1 (JobChangeAskCard unchanged); fails_when=the ask card gets rows or a fold, the pack card loses the summary or the fold, or the card opens expanded; why_new=new layout; seam=source; no_claim=layout
+  const card = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/WorkStyleUpdateCards.tsx'), 'utf8');
+  assert.match(card, /jobLinesView\(useStore\.getState\(\)\.agents\.find\(\(a\) => a\.id === offer\.agentId\), ok, name, t, \{ pieces: true \}\)/);
+  assert.match(card, /lines=\{c\.added\.flatMap\(sentences\)\}/);
+  assert.match(card, /<Phrases label=\{t\('jobChange\.handles', \{ name \}\)\} phrases=\{f\.rolePhrases\} \/>/);
+  const ask = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/JobChangeAskCard.tsx'), 'utf8');
+  assert.match(ask, /jobLinesView\(job\.current\(\), ok, name, t\)\}/, 'the ask card passes no options');
+  const review = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/JobChangeReview.tsx'), 'utf8');
+  assert.match(review, /useState\(\(\) => !!changesFold && ok\.summary\.length === 0\)/, 'folded at first, open only with no summary (owner, 2026-12-17)');
+  assert.doesNotMatch(review, /touchedLine/, 'only the summary shows on the folded card');
+  assert.match(review, /\{changes && !changesFold \? changes : \(/, 'the summary leads on the pack card');
+  assert.match(review, /aria-expanded=\{exact\}/);
+});
+
+test('an update with its own role line sentence leaves the role line to the app', () => {
+  // Value: protects=owner issue 2026-12-17 ("cannot change so much") and CEO R2, O1 to O3, eng V3, V7; fails_when=Claude is still told to rewrite handles, the rule leaks into other updates or owner changes, or the field is dropped on the way to main; why_new=new rule; seam=pure + parser; no_claim=the model following it (testimonial-update-eval)
+  const base = { ctx: { name: 'Kelly', title: 'Customer Support', business: { name: 'Sunrise' } }, instructions: JOB, handles: 'Answers customers.', changes: ['Ask customers who are not unhappy for a testimonial.'], update: true };
+  const r2 = toRevisePrompt({ ...base, updateRoleLine: ['Acts on customer feeling news.'] });
+  assert.match(r2, /"handles": null\. The app adds this to the role line itself: Acts on customer feeling news\. Return a role line only when another duty under CHANGES brings requests that sentence does not cover/);
+  assert.doesNotMatch(r2, /Change "handles" only to add/);
+  assert.doesNotMatch(r2, /Only when a duty is added, removed or moved, the new "What Kelly handles" line/);
+  const plain = toRevisePrompt(base);
+  assert.doesNotMatch(plain, /The app adds this to the role line itself/);
+  assert.match(plain, /Change "handles" only to add the requests the duty brings to this person\./);
+  assert.match(plain, /In "summary", name every current line you changed or removed\./);
+  assert.doesNotMatch(toRevisePrompt({ ...base, update: undefined, updateRoleLine: ['Acts on customer feeling news.'] }), /The app adds this to the role line itself|name every current line/, 'an owner\'s own change is unchanged');
+  const electron = require.resolve('electron');
+  require.cache[electron] = { id: electron, filename: electron, loaded: true, exports: {} };
+  const { readReviseRequest } = loadTs('src/main/workStyleConvert.ts');
+  const req = { to: 'revise', ctx: { name: 'Kelly' }, current: { instructions: JOB, handles: '' }, changes: ['Ask for a testimonial.'] };
+  assert.deepEqual(readReviseRequest({ ...req, update: true, updateRoleLine: ['A.', ' ', 'B.'] }).updateRoleLine, ['A.', 'B.']);
+  assert.equal(readReviseRequest({ ...req, updateRoleLine: ['A.'] }).updateRoleLine, undefined, 'only with an update');
+  assert.equal(readReviseRequest({ ...req, update: true, updateRoleLine: Array(12).fill('A.') }).updateRoleLine.length, 8);
+  const cards = fs.readFileSync(path.join(__dirname, '../src/renderer/src/components/WorkStyleUpdateCards.tsx'), 'utf8');
+  assert.match(cards, /\.\.\.\(offer\.routing\?\.length \? \{ updateRoleLine: offer\.routing \} : \{\}\)/, 'only an update that brings a sentence');
 });

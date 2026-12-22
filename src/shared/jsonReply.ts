@@ -61,3 +61,15 @@ export function readObject(text: string): Record<string, unknown> | null {
   }
   return null;
 }
+
+/** A reply's shape in fixed words, for a failure report: no text, no JSON
+ *  object in it, words before the object, or the object first (fences
+ *  allowed). A sentence before the answer was how a Work style update card's
+ *  unreadable answers began (2026-12-17). */
+export type ReplyShape = 'empty' | 'no-json' | 'prose-first' | 'json';
+export function replyShape(text: string): ReplyShape {
+  const t = text.trim();
+  if (!t) return 'empty';
+  if (!readObject(t)) return 'no-json';
+  return t.replace(/^```[a-z]*\s*/i, '').startsWith('{') ? 'json' : 'prose-first';
+}

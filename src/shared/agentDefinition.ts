@@ -40,13 +40,11 @@ import {
   cappedString,
   checkUnknownKeys,
   enumField,
-  intInRange,
   isPlainObject,
   shapedString,
   type FieldErrors,
   type FieldStrictness
 } from './manifestFields';
-import { MAX_AGENT_TOKEN_CAP } from './tokenCaps';
 
 /** Current Agent Definition schema version. Bump only with a migration. */
 export const AGENT_DEFINITION_VERSION = 1;
@@ -121,8 +119,6 @@ export interface AgentDefinitionV2 {
   tools: ToolGrant[];
   /** Friendly model tier; the concrete model id is resolved in main, never shown. */
   modelTier?: 'best' | 'fast';
-  /** Per-agent total-token ceiling. */
-  tokenCap?: number;
   /**
    * Older packs' owner-facing "what this agent does first" line (design review
    * Decision 29). Still accepted from imported packs and shown nowhere; the
@@ -175,6 +171,7 @@ const KNOWN_KEYS: readonly string[] = [
   'connections',
   'tools',
   'modelTier',
+  // Accepted from older packs and ignored: token budgets are gone (2026-12-21).
   'tokenCap',
   'firstAction',
   'firstTask',
@@ -259,7 +256,6 @@ export function validateAgentDefinition(
   const summary = cappedString(o.summary, 200, 'summary', out, true);
   const character = cappedString(o.character, 24, 'character', out)?.toLowerCase();
   const modelTier = enumField(o.modelTier, ['best', 'fast'] as const, 'modelTier', out);
-  const tokenCap = intInRange(o.tokenCap, 1, MAX_AGENT_TOKEN_CAP, 'tokenCap', out);
   const firstAction = cappedString(o.firstAction, 200, 'firstAction', out);
   let firstTask: { title: string; ask: string } | undefined;
   if (o.firstTask !== undefined) {
@@ -333,7 +329,6 @@ export function validateAgentDefinition(
       tools,
       ...(character ? { character } : {}),
       ...(modelTier ? { modelTier } : {}),
-      ...(tokenCap ? { tokenCap } : {}),
       ...(firstAction ? { firstAction } : {}),
       ...(firstTask ? { firstTask } : {}),
       ...(folder ? { folder } : {}),

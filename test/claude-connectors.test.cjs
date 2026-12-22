@@ -486,10 +486,10 @@ test('a Task subagent is checked as its team member, and its finish is not the a
 // Value: protects=a Claude team member whose hive settings did not reach it (set up threw, the settings file was not written, or the hive is off) never starts without its hook, deny rules, folder walls and shell network wall (D8; owner 2026-11-09, Michael included); fails_when=the spawn path goes on after ensureAgent throws, counts an injection without --settings as applied, or refuses only Research; why_new=PR 694 review: the start went ahead with none of the walls and a member can make its own set up throw; seam=source pin for the spawn path
 test('a Claude team member whose hive settings did not reach it does not start', () => {
   const main = read('src/main/index.ts');
-  assert.match(main, /opts\.args = \[\.\.\.\(opts\.args \?\? \[\]\), \.\.\.inj\.args\];(?:\s*\/\/[^\n]*)*\s*if \(isResearch\) opts\.args = \[\.\.\.opts\.args, '--setting-sources', ''\];(?:\s*\/\/[^\n]*)*\s*settingsApplied = !claudeProvider \|\| inj\.args\.includes\('--settings'\);\s*researchWalled = isResearch && settingsApplied;/, 'only the settings file on the command counts as applied');
+  assert.match(main, /opts\.args = \[\.\.\.\(opts\.args \?\? \[\]\), \.\.\.inj\.args\];(?:\s*\/\/[^\n]*)*\s*if \(isResearch\) opts\.args = \[\.\.\.opts\.args, '--setting-sources', ''\];(?:\s*\/\/[^\n]*)*\s*settingsApplied = provider === 'antigravity'[\s\S]{0,200}?: !claudeProvider \|\| inj\.args\.includes\('--settings'\);\s*researchWalled = isResearch && settingsApplied;/, 'only the settings file on the command counts as applied');
   const failed = main.indexOf("console.error('[hive] ensureAgent failed:', e);");
   const research = main.indexOf("console.error('[research] walls not in place; Research did not start');");
-  const refuse = main.indexOf('if (opts.hive && (claudeProvider ? !settingsApplied : setupFailed)) {');
+  const refuse = main.indexOf("if (opts.hive && (claudeProvider || provider === 'antigravity' ? !settingsApplied : setupFailed)) {");
   const spawn = main.indexOf('const res = ptyManager.spawn(opts, owner);');
   assert.ok(failed > 0 && research > failed && refuse > research && spawn > refuse, 'after a failed set up and Research\'s refusal, before the terminal starts');
   assert.match(main.slice(refuse, refuse + 400), /return \{ ok: false, error: `\$\{opts\.hive\.name\?\.trim\(\) \|\| 'This team member'\} could not be set up safely, so they did not start\. Try again\.` \};/);

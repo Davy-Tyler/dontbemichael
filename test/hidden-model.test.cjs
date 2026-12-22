@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const childProcess = require('node:child_process');
 const loadTs = require('./load-ts.cjs');
-const { windowsOnly } = require('./platform.cjs');
+const { windowsOnly, posixOnly } = require('./platform.cjs');
 
 const ptyPath = require.resolve('node-pty');
 require.cache[ptyPath] = { id: ptyPath, filename: ptyPath, loaded: true, exports: { spawn() { throw new Error('no real pty in tests'); } } };
@@ -180,4 +180,114 @@ test('Windows npm shim launches Node directly with the script and argv intact', 
   assert.deepEqual(launch, { file: process.execPath, args: [script, ...args] });
   fs.writeFileSync(shim, '@ECHO off\r\necho unknown batch file\r\n');
   assert.equal(HM.codexCheckLaunch(shim, args, 'win32', (p) => p), null);
+});
+
+// ── Antigravity background checks (issue #782) ────────────────────────────────
+
+test('an Antigravity check reads only a real answer from agy\'s JSON, and passes the prompt as one argument', () => {
+  // Value: protects=a background check on Antigravity never treats an error, a failed status or garbage as the model's answer, and the prompt never splits into flags; fails_when=agyAnswer returns text from an error envelope, a failed status, a blank or non string response, or non JSON, or agyCheckArgs drops --settings, splits the prompt or passes a blank model; why_new=#782, agyAnswer and agyCheckArgs had no test; seam=none; no_claim=the real agy envelope beyond its docs
+  assert.equal(HM.agyAnswer('{"response":"  FITS  "}\n'), 'FITS');
+  assert.equal(HM.agyAnswer('{"response":"FITS","status":"success"}'), 'FITS');
+  for (const out of [
+    '{"response":"FITS","error":{"message":"quota"}}',
+    '{"response":"FITS","status":"error"}',
+    '{"response":"FITS","status":"FAILED"}',
+    '{"response":"   "}',
+    '{"response":{"text":"FITS"}}',
+    '{}',
+    'FITS',
+    '',
+    'Loading...\n{"response":"FITS"}'
+  ]) assert.equal(HM.agyAnswer(out), null, out);
+
+  const prompt = '--model evil -p "x" $(touch stolen)\nsecond line';
+  const args = HM.agyCheckArgs(prompt, '/tmp/s.json', '  gemini-pro  ');
+  assert.deepEqual(args, ['-p', prompt, '--output-format', 'json', '--settings', '/tmp/s.json', '--model', 'gemini-pro']);
+  assert.ok(!HM.agyCheckArgs(prompt, '/tmp/s.json', '   ').includes('--model'), 'a blank owner model leaves the CLI default');
+  assert.ok(!HM.agyCheckArgs(prompt, '/tmp/s.json').includes('--model'));
+
+  // Every action class agy can take is denied, under strict permissions.
+  assert.equal(HM.AGY_CHECK_SETTINGS.toolPermission, 'strict');
+  assert.equal(HM.AGY_CHECK_SETTINGS.enableTerminalSandbox, true);
+  assert.equal(HM.AGY_CHECK_SETTINGS.allowNonWorkspaceAccess, false);
+  for (const rule of ['read_file(*)', 'write_file(*)', 'command(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)', 'mcp(*)']) {
+    assert.ok(HM.AGY_CHECK_SETTINGS.permissions.deny.includes(rule), rule);
+  }
+});
+
+test('Michael on Antigravity runs a check through agy with every action denied, and any failure is unavailable', posixOnly('the stand-in agy is a node script launched by path'), async (t) => {
+  // Value: protects=background checks work for an office whose Michael is on Antigravity, inside an empty folder with deny-all settings, and a failed or erroring run never counts as an answer; fails_when=runHiddenModel stops routing antigravity, the settings file or empty workspace goes, the team's codex command is run instead of agy, a non zero exit or error envelope is read as an answer, or the temp folder is left behind; why_new=#782, runHiddenAgy had no test; seam=none; no_claim=the real agy honoring the settings
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy check '));
+  const oldTmpdir = os.tmpdir;
+  os.tmpdir = () => temp;
+  const fakeSpawn = childProcess.spawn;
+  const realResolve = shell.resolveCommand;
+  t.after(() => { os.tmpdir = oldTmpdir; childProcess.spawn = fakeSpawn; shell.resolveCommand = realResolve; fs.rmSync(temp, { recursive: true, force: true }); });
+  // A stand-in agy: echoes what it was given as its JSON answer.
+  const fake = path.join(temp, 'fake-agy.cjs');
+  fs.writeFileSync(fake, [
+    "const fs = require('node:fs');",
+    'const a = process.argv.slice(2);',
+    "const at = (f) => a.indexOf(f) >= 0 ? a[a.indexOf(f) + 1] : null;",
+    'const mode = process.env.DBM_FAKE_AGY;',
+    "const seen = { prompt: at('-p'), model: at('--model'), format: at('--output-format'), settings: JSON.parse(fs.readFileSync(at('--settings'), 'utf8')), cwd: process.cwd(), files: fs.readdirSync(process.cwd()) };",
+    "if (mode === 'error') { process.stdout.write(JSON.stringify({ error: { message: 'quota' }, response: 'partial' })); }",
+    "else { process.stdout.write(JSON.stringify({ response: JSON.stringify(seen) })); if (mode === 'fail') process.exitCode = 1; }"
+  ].join('\n'));
+  const resolved = [];
+  shell.resolveCommand = (name) => { resolved.push(name); return process.execPath; };
+  const launches = [];
+  childProcess.spawn = (file, args, opts) => { launches.push({ file, args, opts }); return real.spawn(process.execPath, [fake, ...args], opts); };
+  const agy = { ...base, engine: 'antigravity', command: 'codex --model gpt' };
+
+  let preview;
+  const r = await HM.runHiddenModel('Does this fit?', { ...agy, engineModel: 'gemini-pro', onScreenText: (x) => { preview = x; } });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const seen = JSON.parse(r.text);
+  assert.equal(preview, r.text);
+  assert.equal(seen.prompt, 'Does this fit?');
+  assert.equal(seen.model, 'gemini-pro');
+  assert.equal(seen.format, 'json');
+  assert.deepEqual(seen.settings, JSON.parse(JSON.stringify(HM.AGY_CHECK_SETTINGS)), 'the deny-all settings reach agy');
+  assert.deepEqual(seen.files, [], 'it runs in an empty folder');
+  assert.deepEqual(resolved, ['agy'], "the team's codex command is never run for an Antigravity check");
+  const launch = launches.at(-1);
+  assert.equal(launch.opts.shell, false);
+  assert.ok(seen.cwd.startsWith(fs.realpathSync(temp)) || seen.cwd.startsWith(temp), 'inside its own temporary folder');
+  assert.deepEqual(fs.readdirSync(temp).filter((f) => f !== 'fake-agy.cjs'), [], 'the temporary folder and settings are removed');
+
+  // A path to agy as the team's command is kept.
+  await HM.runHiddenModel('x', { ...agy, command: '/opt/agy/bin/agy -i' });
+  assert.equal(resolved.at(-1), '/opt/agy/bin/agy');
+
+  for (const [mode, error] of [['fail', 'background check failed'], ['error', 'no assistant response']]) {
+    assert.deepEqual(await HM.runHiddenModel('x', { ...agy, env: { DBM_FAKE_AGY: mode } }), { ok: false, error }, mode);
+  }
+  assert.deepEqual(fs.readdirSync(temp).filter((f) => f !== 'fake-agy.cjs'), []);
+
+  // Tools or pictures are never asked of it, and an empty prompt never starts it.
+  const before = launches.length;
+  assert.deepEqual(await HM.runHiddenModel('x', { ...agy, noTools: false }), { ok: false, error: 'engine unavailable' });
+  assert.deepEqual(await HM.runHiddenModel('x', { ...agy, images: ['/a.png'] }), { ok: false, error: 'engine unavailable' });
+  assert.deepEqual(await HM.runHiddenModel('   ', agy), { ok: false, error: 'empty prompt' });
+  assert.equal(launches.length, before);
+});
+
+test('on Windows an Antigravity check too long for the command line, or one that is not a native program, is unavailable before it starts', async (t) => {
+  // Value: protects=a prompt past the Windows command line limit, or an agy.cmd run through cmd.exe, never launches and the caller keeps its fallback; fails_when=the length guard or the .exe check goes; why_new=#782; seam=process.platform set for the call; no_claim=a real Windows launch
+  const fakeSpawn = childProcess.spawn;
+  const realResolve = shell.resolveCommand;
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform');
+  t.after(() => { childProcess.spawn = fakeSpawn; shell.resolveCommand = realResolve; Object.defineProperty(process, 'platform', platform); });
+  let launched = 0;
+  childProcess.spawn = () => { launched++; throw new Error('must not launch'); };
+  shell.resolveCommand = () => 'C:\\Users\\o\\AppData\\Roaming\\npm\\agy.cmd';
+  Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
+  const agy = { ...base, engine: 'antigravity', command: 'agy' };
+  try {
+    assert.deepEqual(await HM.runHiddenModel('x'.repeat(HM.AGY_WINDOWS_PROMPT_MAX + 1), agy), { ok: false, error: 'engine unavailable' });
+    assert.deepEqual(await HM.runHiddenModel('short', agy), { ok: false, error: 'engine unavailable' });
+  } finally { Object.defineProperty(process, 'platform', platform); }
+  assert.equal(launched, 0);
+  assert.ok(HM.AGY_WINDOWS_PROMPT_MAX < 32_767);
 });

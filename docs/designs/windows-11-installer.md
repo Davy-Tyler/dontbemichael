@@ -171,9 +171,12 @@ Mode: SELECTIVE EXPANSION (D2 answer A, 2026-10-04). Approved: A1, E1 to E5, R1 
    Owner, 2026-10-05: `WINDOWS_RELEASE` is on before this check, so every clean release
    carries Windows (v0.1.1 got its installer after release). The check still runs to
    confirm it works (TODOS.md).
-5. **Signing (E1, R5):** deferred. TODOS.md entry: pick Microsoft Trusted Signing or a
-   vendor cloud HSM (DigiCert KeyLocker, SSL.com eSigner), then wire release.yml so
-   absent secrets mean an unsigned build and no failure.
+5. **Signing (E1, R5):** owner 2026-12-16 picked Microsoft Artifact Signing (formerly
+   Trusted Signing). release.yml signs the Windows leg once the repository variable
+   `WIN_SIGN_ACCOUNT` is set, and builds unsigned without failing until then. Once it
+   is set, missing values or an installer not signed by the publisher fail the
+   Windows leg, since a signed install refuses unsigned updates. Runbook:
+   build/SIGNING.md.
 6. **Two known Windows bugs (E2):** secrets rename retry, `claude.cmd` status check.
 7. **Git for Windows check in onboarding (E3),** only if step 0 shows it is required.
 8. **Beta pill and Report a problem, every build (E4):** extend the existing Settings

@@ -47,15 +47,15 @@ test('the rerouted message tells Michael who asked whom', () => {
 });
 
 test('a dropped runaway message is reported to Michael, with no dashes', () => {
-  const n = R.hopDropNotice({ from: 'pam', to: 'erin', subject: 'Loop', hops: 13 }, agents);
-  assert.match(n.body, /Pam to Erin passed between agents 13 times/);
+  const n = R.hopDropNotice({ from: 'pam', to: 'erin', subject: 'Loop', hops: 13, body: 'can you check again?' }, agents);
+  assert.match(n.body, /^A message from Pam to Erin was reply number 13 in one thread/);
   assert.doesNotMatch(n.subject + n.body, /[–—]| - /);
 });
 
 test('the router applies the rule and tells Michael about hop drops; instructions say so', () => {
   const hive = fs.readFileSync(path.resolve(__dirname, '..', 'src/main/hive.ts'), 'utf8');
   assert.match(hive, /if \(isPeerAssignment\(msg, reg\.agents, godId, resolveTo\(msg\.to\)\)\) \{[\s\S]{0,900}msg = rerouteToMichael\(msg, reg\.agents, godId\);/);
-  assert.match(hive, /hopDropNotice\(msg, r\.agents\)/);
+  assert.match(hive, /hopDropNotice\(stopped, reg\.agents\)/);
   assert.match(hive, /`Only \$\{michael\} assigns work\./);
   assert.match(hive, /You are the only one who assigns work/);
   assert.match(hive, /Only Michael assigns work: a \\`request\\` from one team member to another is delivered to Michael/);

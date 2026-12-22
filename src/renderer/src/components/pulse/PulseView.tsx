@@ -25,6 +25,7 @@ import { heldCause, notesPreview, HELD_TO_MEMORY, type HeldRow } from '@shared/h
 import { changesInContext, showAsMarks, withHidden, wordChanges, type ChangePart, type CheckedList, type CheckedRow } from '@shared/checkedRecord';
 import { OFFICE_OPEN_SUBJECT } from '@shared/officeOpen';
 import { useStore } from '@/store/store';
+import { setMemberModel } from '@/store/memberModel';
 import { useAppTheme } from '@/design/theme';
 import { family } from '@/scene/studio/theme';
 import { departmentOf, roleOf } from '@/scene/studio/layout';
@@ -223,7 +224,6 @@ function WhoBar({ by, colorOf, nameOf, height = 10, aria, onPick, pickLabel }: {
 export function PulseView() {
   const { t, i18n } = useTranslation();
   const agents = useStore((s) => s.agents);
-  const updateAgent = useStore((s) => s.updateAgent);
   const dark = useAppTheme() === 'dark';
   const { missions } = useMissions();
   const host = useRef<HTMLDivElement | null>(null);
@@ -355,7 +355,7 @@ export function PulseView() {
       if (r.kind === 'schedule' && a.change.kind === 'interval') text = t('pulse.appliedSchedule', { name: nameOf(a.agentId), job: jobOf(a.missionId), to: every(a.change.toMs, t) });
       if (r.kind === 'schedule' && a.change.kind === 'when') text = t('pulse.appliedWhen', { name: nameOf(a.agentId), job: jobOf(a.missionId), to: whenText(a.change.to, t) });
       if (r.kind === 'model') {
-        updateAgent(r.agentId, { model: r.to });
+        setMemberModel(r.agentId, r.to);
         appliedId = await window.cth.pulseModelApplied(a.id, r.agentId, r.from, r.to);
         text = t('pulse.appliedModel', { name: nameOf(r.agentId), model: a.change.kind === 'model' ? a.change.toLabel : r.to });
       }
@@ -369,7 +369,7 @@ export function PulseView() {
   const undo = async (appliedId: number): Promise<void> => {
     const r = await window.cth.pulseUndo(appliedId);
     if (!r.ok) { setNotice(t('pulse.staleUndo')); return; }
-    if (r.kind === 'model') updateAgent(r.agentId, { model: r.to ?? undefined });
+    if (r.kind === 'model') setMemberModel(r.agentId, r.to ?? undefined);
     setApplied((list) => list.filter((x) => x.appliedId !== appliedId));
     setNotice(t('pulse.undone'));
     await load();
@@ -435,7 +435,11 @@ export function PulseView() {
     // On a plan or an API key the dollars are a real cost; otherwise a pay per use value.
     const costWord = view.plan || view.billing === 'apiKey' ? 'pulse.work.cost' : 'pulse.work.value';
     // While the plan's rate is learned, no member dollars either (see the Spent tile).
-    const memberMoney = view.planLearning ? (): string => t('pulse.measuring') : money;
+    // An Antigravity member bills the owner's Google plan and reports no
+    // tokens, so it has no dollar figure (#782).
+    // On a plan with no price, no member dollars either: they'd be pay per use value (issue 847).
+    const planMoney = view.planLearning ? (): string => t('pulse.measuring') : view.planUnpriced ? (): string => '…' : money;
+    const memberMoney = (usd: number, agentId?: string): string => agentId && byId.get(agentId)?.provider === 'antigravity' ? t('pulse.googlePlan') : planMoney(usd);
     // Emails sent names how many went out approved without edits, only once any were sent (owner, 2026-10-19).
     const outcomeLabel = (o: Outcome): string => t(o.kind === 'sent' && o.total === 0 ? 'pulse.outcome.sentNone' : `pulse.outcome.${o.kind}`, { sub: o.sub ?? 0 });
     const outcomeAria = (o: Outcome): string => `${outcomeLabel(o)}: ${o.by.map((b) => `${nameOf(b.agentId)} ${b.count}`).join(', ')}`;
@@ -528,17 +532,20 @@ export function PulseView() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
               <div style={label}>
                 {t('pulse.whereMoneyWent')}
-                <InfoTip text={view.plan ? t('pulse.plan.tip', { monthly: dollars(view.plan.monthly), payPerUse: money(view.plan.payPerUse) }) : view.planLearning ? t('pulse.plan.learningTip', { payPerUse: money(s.totalUsd) }) : t('pulse.valueTip')} />
+                <InfoTip text={[
+                  view.plan ? t('pulse.plan.tip', { monthly: dollars(view.plan.monthly), payPerUse: money(view.plan.payPerUse) }) : view.planLearning ? t('pulse.plan.learningTip', { payPerUse: money(s.totalUsd) }) : view.planUnpriced ? t('pulse.plan.unpricedTip', { payPerUse: money(s.totalUsd) }) : t('pulse.valueTip'),
+                  view.extraUsage ? t('pulse.plan.extraUsage') : ''
+                ].filter(Boolean).join(' ')} />
               </div>
               {/* While the plan's rate is learned, no dollar figure: pay per use value would read as what the office spent. */}
-              <div style={{ ...mono, fontSize: 24, fontWeight: 600, lineHeight: '26px' }}>{view.planLearning ? t('pulse.measuring') : money(s.totalUsd)}</div>
+              <div style={{ ...mono, fontSize: 24, fontWeight: 600, lineHeight: '26px' }}>{view.planLearning ? t('pulse.measuring') : view.planUnpriced ? t('pulse.plan.setPrice') : money(s.totalUsd)}</div>
               <div style={{ fontSize: 11, color: 'var(--cth-ink-3)', lineHeight: '15px' }}>
                 {view.plan
                   ? t('pulse.plan.ofPlan', { plan: view.plan.label ?? t('pulse.plan.yourPlan'), monthly: dollars(view.plan.monthly) })
-                  : t(view.planLearning ? 'pulse.plan.learning' : view.billing === 'apiKey' ? 'pulse.spentApiKey' : 'pulse.plan.noPrice')}
+                  : t(view.planLearning ? 'pulse.plan.learning' : view.billing === 'apiKey' ? 'pulse.spentApiKey' : view.planUnpriced ? 'pulse.plan.unpriced' : 'pulse.plan.noPrice')}
               </div>
             </div>
-            {pv && !view.planLearning && pair(pv.totalUsd, s.totalUsd, t('pulse.whereMoneyWent'), 'var(--cth-ink-2)', (v) => `$${Math.round(v)}`)}
+            {pv && !view.planLearning && !view.planUnpriced && pair(pv.totalUsd, s.totalUsd, t('pulse.whereMoneyWent'), 'var(--cth-ink-2)', (v) => `$${Math.round(v)}`)}
             {view.headroom && (
               <div role="img" aria-label={t('pulse.planAria', { pct: Math.round(view.headroom.usedPct) })} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -619,8 +626,8 @@ export function PulseView() {
       return (
         <div key={m.agentId} role="listitem"><button type="button" onClick={() => setDetail(m.agentId)}
           aria-label={fm && fm.answered < fm.total
-            ? t('pulse.work.rowAriaFoundations', { row: t('pulse.work.rowAria', { name: nameOf(m.agentId), time: duration(m.busyMs, t), value: memberMoney(m.usd) }), foundations: t('pulse.foundations.count', { answered: fm.answered, total: fm.total }) })
-            : t('pulse.work.rowAria', { name: nameOf(m.agentId), time: duration(m.busyMs, t), value: memberMoney(m.usd) })}
+            ? t('pulse.work.rowAriaFoundations', { row: t('pulse.work.rowAria', { name: nameOf(m.agentId), time: duration(m.busyMs, t), value: memberMoney(m.usd, m.agentId) }), foundations: t('pulse.foundations.count', { answered: fm.answered, total: fm.total }) })
+            : t('pulse.work.rowAria', { name: nameOf(m.agentId), time: duration(m.busyMs, t), value: memberMoney(m.usd, m.agentId) })}
           style={{ ...workGrid, width: '100%', minHeight: 44, border: 'none', borderTop: '1px solid var(--cth-line)', background: 'none', cursor: 'pointer', textAlign: 'start', fontFamily: 'var(--cth-font-ui)', color: 'var(--cth-ink)', padding: 0 }}>
           <span style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0, opacity: quiet ? 0.7 : 1 }}>
             <span style={{ borderRadius: '50%', boxShadow: `0 0 0 1.5px ${color}`, display: 'inline-flex', flex: 'none' }}><AgentAvatar id={m.agentId} name={nameOf(m.agentId)} size={24} /></span>
@@ -641,7 +648,7 @@ export function PulseView() {
             {chip && <span style={{ position: 'absolute', insetInlineEnd: 0, top: -3 }}><WorkChipView chip={chip} /></span>}
           </span>
           <span style={{ ...mono, fontSize: 13, fontWeight: 600, opacity: quiet ? 0.7 : 1 }}>{duration(m.busyMs, t)}</span>
-          <span style={{ ...mono, fontSize: 13, fontWeight: 600, textAlign: 'end' }}>{memberMoney(m.usd)}</span>
+          <span style={{ ...mono, fontSize: 13, fontWeight: 600, textAlign: 'end' }}>{memberMoney(m.usd, m.agentId)}</span>
         </button></div>
       );
     };
@@ -796,7 +803,7 @@ export function PulseView() {
               : <div style={{ fontSize: 13, color: 'var(--cth-ink-2)', lineHeight: '19px' }}>
                 {work.topTwo && <b style={{ color: 'var(--cth-ink)' }}>{t('pulse.work.headTop', { a: nameOf(work.topTwo.ids[0]), b: nameOf(work.topTwo.ids[1]), pct: pct(work.topTwo.share) })}</b>}
                 {work.quiet.length > 0 && <> {t(work.quiet.length === 1 ? 'pulse.work.headQuietOne' : 'pulse.work.headQuiet', { names: listNames(work.quiet.map(nameOf)) })}</>}
-                {work.costliest && !view.planLearning && <> {t('pulse.work.headCostly', { name: nameOf(work.costliest.agentId), usd: money(work.costliest.usd), time: duration(work.costliest.busyMs, t) })}</>}
+                {work.costliest && !view.planLearning && !view.planUnpriced && <> {t('pulse.work.headCostly', { name: nameOf(work.costliest.agentId), usd: money(work.costliest.usd), time: duration(work.costliest.busyMs, t) })}</>}
               </div>}
             {rows.length > 0 && (
               <div role="list" aria-label={t('pulse.work.title')} style={{ marginTop: 6 }}>
@@ -893,7 +900,7 @@ export function PulseView() {
       )}
       <div aria-live="polite" style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)' }}>{notice}</div>
       {body}
-      {detail && view && <MemberDetail id={detail} data={view} name={nameOf(detail)} onClose={() => setDetail(null)} money={view.planLearning ? (): string => t('pulse.measuring') : money} />}
+      {detail && view && <MemberDetail id={detail} data={view} name={nameOf(detail)} onClose={() => setDetail(null)} money={view.planLearning ? (): string => t('pulse.measuring') : view.planUnpriced ? (): string => '…' : money} />}
       {checkedOpen && view && (() => {
         const k = view.keptSafe ?? keptSafe([]);
         const counts = checkedOpen === 'in'
@@ -1460,6 +1467,7 @@ function MemberDetail({ id, data, name, onClose, money }: { id: string; data: Pu
   useDialog(ref, onClose);
   const backdrop = useBackdropClose(onClose);
   const m = data.snapshot.members.find((x) => x.agentId === id);
+  const agy = useStore((s) => s.agents.find((a) => a.id === id)?.provider === 'antigravity');
   const trend = data.trend[id] ?? [0, 0, 0, 0];
   const max = Math.max(...trend, 0.0001);
   const fact = (lbl: string, v: string, d: string, tip?: string): ReactNode => (
@@ -1479,8 +1487,8 @@ function MemberDetail({ id, data, name, onClose, money }: { id: string; data: Pu
         </div>
         {m && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12 }}>
-            {fact(t(data.plan || data.billing === 'apiKey' ? 'pulse.work.cost' : 'pulse.value'), money(m.usd), t('pulse.shareOfOffice', { pct: Math.round(m.share * 100) }), t(data.plan ? 'pulse.plan.memberTip' : 'pulse.valueTip'))}
-            {fact(t('pulse.perPiece'), m.costForWork.perPiece !== null && !data.planLearning ? `$${m.costForWork.perPiece.toFixed(2)}` : '…', m.costForWork.kind ? t(`pulse.per.${m.costForWork.kind}`) : t('pulse.tooFew'), t('pulse.perPieceTip'))}
+            {fact(t(data.plan || data.billing === 'apiKey' ? 'pulse.work.cost' : 'pulse.value'), agy ? t('pulse.googlePlan') : money(m.usd), t('pulse.shareOfOffice', { pct: Math.round(m.share * 100) }), t(data.plan ? 'pulse.plan.memberTip' : 'pulse.valueTip'))}
+            {fact(t('pulse.perPiece'), m.costForWork.perPiece !== null && !data.planLearning && !data.planUnpriced ? `$${m.costForWork.perPiece.toFixed(2)}` : '…', m.costForWork.kind ? t(`pulse.per.${m.costForWork.kind}`) : t('pulse.tooFew'), t('pulse.perPieceTip'))}
             {fact(t('pulse.yourTime'), t('pulse.asksCount', { count: m.asks }), m.askWaitMs !== null ? t('pulse.waited', { time: duration(m.askWaitMs, t) }) : '', t('pulse.yourTimeTip'))}
             {fact(t('pulse.keptAsIs'), m.kept.share !== null ? `${Math.round(m.kept.share * 100)}%` : `${m.kept.kept}/${m.kept.decisions}`, t('pulse.keptLine', { kept: m.kept.kept, decisions: m.kept.decisions }), t('pulse.keptTip'))}
             {fact(t('pulse.speed'), m.speedMs !== null ? duration(m.speedMs, t) : '…', t('pulse.speedLine'), t('pulse.speedTip'))}

@@ -17,7 +17,7 @@ import { FileText, useAskFileChecks } from './FileChip';
 import { SourceRow } from './SourceRow';
 import { blockedWithNothingAsked, michaelCardState, type WorkHours } from '@shared/ownerRequests';
 import { askAsText, isAnswered, isWithdrawn, readAskShape } from '@shared/askMeRouting';
-import { linkBareEmails } from '@shared/emailLink';
+import { cardsByEmail, cardsCiting, emailIdsIn, linkBareEmails } from '@shared/emailLink';
 
 type Status = TaskStatus;
 
@@ -268,7 +268,7 @@ export function TasksKanban() {
                     ? <GroupHeading key={`g-${group}`} group={group} first={i === 0} /> : null;
                   return [heading, (
                   <TaskCard
-                    key={x.id}
+                    key={x.key ?? x.id}
                     task={x}
                     accent={col.accent}
                     done={col.key === 'done'}
@@ -659,6 +659,8 @@ export function TaskDetail({ task, all, assigneeName, onMove, onReopen, onAssign
               </div>
             </div>
           )}
+          {/* Other cards from the same email (E1, D20): one click to each. */}
+          <SameEmailRows task={task} all={all} heading={label(t('kanban.sameEmail'))} />
         </div>
         {/* Footer: hand it to Michael, or close */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 20px', borderTop: '1px solid var(--cth-line)' }}>
@@ -670,6 +672,47 @@ export function TaskDetail({ task, all, assigneeName, onMove, onReopen, onAssign
             <kbd style={{ marginInlineStart: 4, padding: '0 5px', borderRadius: 4, boxShadow: 'inset 0 0 0 1px var(--cth-line-2)', fontFamily: 'var(--cth-font-mono)', fontSize: 10, color: 'var(--cth-ink-3)' }}>Esc</kbd>
           </PixelButton>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/** How many other cards from one email show before "and N more" (D20). */
+export const SAME_EMAIL_SHOWN = 5;
+
+/** Cards that cite the same email as `task`, newest first; Done ones stay
+ *  listed as Done (docs/designs/mixed-topic-messages.md, E1, D20). */
+export function SameEmailRows({ task, all, heading }: { task: HiveTask; all: HiveTask[]; heading: React.ReactNode }) {
+  const { t } = useTranslation();
+  const agents = useStore((s) => s.agents);
+  const openTaskDetail = useStore((s) => s.openTaskDetail);
+  const index = useMemo(() => cardsByEmail(all, (c) => JSON.stringify(c)), [all]);
+  const self = all.find((c) => c === task) ?? null;
+  const others = useMemo(() => cardsCiting(index, emailIdsIn(JSON.stringify(task)), self, (c) => c.createdAt)
+    .filter((c) => (c.key ?? c.id) !== (task.key ?? task.id)), [index, task, self]);
+  if (!others.length) return null;
+  const nameOf = (id?: string) => (id ? agents.find((a) => a.id === id)?.name ?? id : '');
+  return (
+    <div data-same-email>{heading}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+        {others.slice(0, SAME_EMAIL_SHOWN).map((d) => {
+          const dc = COLUMNS.find((c) => c.key === d.status) ?? COLUMNS[0];
+          const who = nameOf(d.assignee);
+          const status = t(dc.labelKey);
+          return (
+            <button
+              key={d.key ?? d.id} type="button" onClick={() => openTaskDetail(d.id)}
+              aria-label={[d.title, who, status].filter(Boolean).join(', ')}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: 0, borderRadius: 'var(--cth-r-md)', boxShadow: 'inset 0 0 0 1px var(--cth-line)', background: 'transparent', cursor: 'pointer', textAlign: 'start', fontFamily: 'var(--cth-font-ui)', fontSize: 12.5, color: 'var(--cth-ink-2)' }}
+            >
+              <i style={{ width: 7, height: 7, borderRadius: 2, background: dc.accent, display: 'block', flexShrink: 0 }} />
+              <span dir="auto" style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 600, color: 'var(--cth-ink)' }}>{d.title}</span>
+              {who && <span style={{ fontSize: 11.5, color: 'var(--cth-ink-3)', flexShrink: 0 }}>{who}</span>}
+              <span style={{ fontSize: 11, fontWeight: 600, color: dc.text, flexShrink: 0 }}>{status}</span>
+            </button>
+          );
+        })}
+        {others.length > SAME_EMAIL_SHOWN && <span style={{ fontSize: 11.5, color: 'var(--cth-ink-3)' }}>{t('kanban.sameEmailMore', { count: others.length - SAME_EMAIL_SHOWN })}</span>}
       </div>
     </div>
   );

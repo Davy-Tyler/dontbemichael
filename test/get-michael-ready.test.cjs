@@ -132,7 +132,7 @@ test('Ask me holds one card, counted, until Michael can start, and Claude turnin
 test('the setup terminals are not agents: their exit only tells the step to look again', () => {
   const main = read('src/main/index.ts');
   const at = main.indexOf('ptyManager.setExitHandler((id, exitCode, info) => {');
-  const head = main.slice(at, at + 1200);
+  const head = main.slice(at, at + 1400);
   assert.match(head, /if \(isEngineSetupPty\(id\)\) \{[\s\S]*?send\('engineSetup:changed'[\s\S]*?return;/);
   assert.equal(setup.isEngineSetupPty('engine-setup-install'), true);
   assert.equal(setup.isEngineSetupPty('engine-setup-signin'), true);
@@ -169,7 +169,7 @@ test('an API key instead of a Claude account: checked with Anthropic, kept write
   const signIn = main.slice(main.indexOf("ipcMain.handle('engineSetup:signIn'"));
   assert.match(signIn.slice(0, signIn.indexOf('\n});')), /accountSignInFromKey = readConfig\(\)\.claudeAuth === 'apiKey';/);
   assert.doesNotMatch(signIn.slice(0, signIn.indexOf('\n});')), /writeConfig/, 'clicking Sign in never moves the team off its key');
-  assert.match(main, /const path = id === ENGINE_SIGNIN_PTY && accountSignInFromKey \? claudePathFast\(\) : null;/);
+  assert.match(main, /const path = id === ENGINE_SIGNIN_PTY && \(accountSignInFromKey \|\| limitWaiting\(\)\) \? claudePathFast\(\) : null;/);
   assert.match(main, /if \(s\?\.signedIn && readConfig\(\)\.claudeAuth === 'apiKey'\) \{\s*accountSignInFromKey = false;\s*writeConfig\(\{ claudeAuth: 'account' \}\);\s*claudeAuthChanged\(\);/);
   const ready = read('src/renderer/src/components/GetMichaelReady.tsx');
   assert.match(ready, /type="password" autoComplete="off"/);

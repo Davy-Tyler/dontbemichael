@@ -42,6 +42,14 @@ export interface HumanQA {
 
 export interface HiveTask {
   id: string;
+  /** The card's key in a list: its id, or the id and a count for a later card
+   *  with the same id. Michael writes tasks.json by hand and once added a card
+   *  under an old card's id: the two shared a React key, and the copy that left
+   *  stayed on Needs you until the window reloaded (2026-12-14). */
+  key?: string;
+  /** Which card with this id it is, counting from 0 in board order, so an
+   *  answer lands on the card it was given on. Absent for the first. */
+  nth?: number;
   title: string;
   description?: string;
   /** When a To do card's one off next step is due (ISO). Cards carry no running
@@ -106,9 +114,11 @@ export function parseTasks(raw: unknown): HiveTask[] {
   const list = (raw && typeof raw === 'object' && Array.isArray((raw as { tasks?: unknown }).tasks))
     ? (raw as { tasks: unknown[] }).tasks
     : [];
+  const seen = new Map<string, number>();
+  const used = new Set<string>();
   return list
     .filter((t): t is Record<string, unknown> => !!t && typeof t === 'object')
-    .map((t, i) => ({
+    .map((t, i): HiveTask => ({
       id: typeof t.id === 'string' && t.id
         ? t.id
         : stableId(`${typeof t.title === 'string' ? t.title : ''}|${typeof t.createdAt === 'string' ? t.createdAt : ''}|${i}`),
@@ -149,7 +159,17 @@ export function parseTasks(raw: unknown): HiveTask[] {
       closedBy: t.closedBy === 'owner' ? 'owner' as const : undefined,
       closedReason: typeof t.closedReason === 'string' ? t.closedReason : undefined,
       result: typeof t.result === 'string' && t.result.trim() ? t.result : undefined
-    }));
+    }))
+    .map((t): HiveTask => {
+      const n = seen.get(t.id) ?? 0;
+      seen.set(t.id, n + 1);
+      // A made up key can match another card's real id ("a", "a", "a~1"):
+      // count on until it is a key no card has (ship review, 2026-12-15).
+      let key = n === 0 ? t.id : `${t.id}~${n}`;
+      for (let k = n; used.has(key);) key = `${t.id}~${++k}`;
+      used.add(key);
+      return { ...t, key, ...(n > 0 ? { nth: n } : {}) };
+    });
 }
 
 /** House rule 8 asks for an ISO date and time with its offset (isNextAt).

@@ -109,7 +109,7 @@ test('a session that starts on the sign-in screen is given up on before anything
     model: 'haiku', cwd, command: bin, noTools: true, promptTakenMs: 20_000, timeoutMs: 60_000,
     env: { FAKE_MODE: 'signin', FAKE_INPUT: input }
   });
-  assert.deepEqual(r, { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)', exitCause: 'signed-out' });
+  assert.deepEqual(r, { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)', exitCause: 'signed-out', exitContext: { launch: 'direct' } });
   assert.ok(Date.now() - t0 < 8_000, `gave up after ${Date.now() - t0} ms, not at promptTakenMs`);
   assert.equal(fs.existsSync(input), false, 'nothing was typed into the sign in screen');
 });
@@ -121,7 +121,7 @@ test('a screen the app does not know is still given up on at promptTakenMs', { s
     model: 'haiku', cwd, command: bin, noTools: true, promptTakenMs: 3000, timeoutMs: 60_000,
     env: { FAKE_MODE: 'unknown' }
   });
-  assert.deepEqual(r, { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)' });
+  assert.deepEqual(r, { ok: false, error: 'hidden session never took the prompt (signed out, or a screen is waiting)', exitContext: { launch: 'direct' } });
   const took = Date.now() - t0;
   assert.ok(took >= 3000 && took < 15_000, `gave up after ${took} ms`);
 });
@@ -149,7 +149,7 @@ test('a check that times out says what its screen showed (issue 803)', { skip: !
     model: 'haiku', cwd, command: bin, noTools: true, promptTakenMs: 3000, timeoutMs: 4000,
     env: { FAKE_MODE: 'overloaded', FAKE_PROJECT_DIR: projectDir(cwd) }
   });
-  assert.deepEqual(r, { ok: false, error: 'hidden session timed out', exitCause: 'overloaded' });
+  assert.deepEqual(r, { ok: false, error: 'hidden session timed out', exitCause: 'overloaded', exitContext: { launch: 'direct' } });
 });
 
 test('while Claude thinks, its seconds are read off the screen (issue 804)', { skip: !POSIX }, async () => {

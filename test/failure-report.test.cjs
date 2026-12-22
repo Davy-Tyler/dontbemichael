@@ -533,5 +533,5 @@ test('a failed trust check says which way it ran and how much it read (issue 808
   assert.equal(rows.length, 1);
   assert.equal(rows[0].detail, 'trust-check-failed:timed-out');
   assert.deepEqual(rows[0].context, { size: '2-10k', way: 'in' });
-  assert.match(read('src/main/index.ts'), /context: \{ \.\.\.\(info\?\.way \? \{ way: info\.way \} : \{\}\), size: textSizeBucket\(prompt\.length\) \}/, 'the trust check sends them');
+  assert.match(read('src/main/index.ts'), /context: \{ \.\.\.\(info\?\.way \? \{ way: info\.way \} : \{\}\), size: textSizeBucket\(prompt\.length\), \.\.\.hiddenFailContext\(r\) \}/, 'the trust check sends them');
 });

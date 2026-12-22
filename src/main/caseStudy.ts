@@ -43,7 +43,8 @@ export interface CaseStudyDeps {
    *  by the Access tab's rules; never an address (D28). */
   tools: (agentId: string) => string[];
   figures: (r: DayRange) => { snapshot: PulseSnapshot; days: Array<{ day: string; ms: number; awayMs: number }> } | null;
-  runModel: (prompt: string) => Promise<{ ok: boolean; text?: string; error?: string }>;
+  /** `ready` says when a text is the whole answer (issue 863). */
+  runModel: (prompt: string, ready?: (text: string) => boolean) => Promise<{ ok: boolean; text?: string; error?: string }>;
   /** The kept logo and its colour, from the office's private folder. */
   readLogo: () => { png: Buffer; colour: string | null } | null;
   writeLogo: (png: Buffer, colour: string | null) => void;
@@ -186,7 +187,10 @@ export class CaseStudyService {
     if (!facts || !hasWork(facts.figures)) return { ok: false, reason: 'no-work' };
     const prompt = draftPrompt(facts);
     const once = async (): Promise<CaseDraft | null> => {
-      const r = await this.d.runModel(prompt).catch(() => null);
+      // Taken early only once it drafts something: a sentence written first
+      // is not the draft (issue 863).
+      const drafted = (text: string): boolean => { const d = parseDraft(text, facts); return Object.keys(d.headlines).length + Object.keys(d.team).length > 0; };
+      const r = await this.d.runModel(prompt, drafted).catch(() => null);
       return r?.ok && r.text ? parseDraft(r.text, facts) : null;
     };
     const first = await once();
@@ -293,13 +297,13 @@ export class CaseStudyService {
 
   /**
    * Sends the page to us as the owner's own action (D1, D9): from the chosen
-   * mailbox, to the fixed address, with the publish permission ticked. Not a
+   * mailbox, to the fixed address. Pressing Send is the consent (owner,
+   * 2026-12-21, get-featured-panel.md A1); the email states it. Not a
    * member's send: it never counts in Pulse, and the office log gets its own
    * kind (eng A2). A timeout or an interrupted earlier send may have gone out,
    * and says so in the screen's words, never the mail text that names Michael.
    */
-  async send(input: CaseInput, mailbox: unknown, permission: unknown): Promise<CaseSendOutcome> {
-    if (permission !== true) return { ok: false, kind: 'no-permission' };
+  async send(input: CaseInput, mailbox: unknown): Promise<CaseSendOutcome> {
     const box = this.d.senders().find((s) => s.id === mailbox && s.canSend);
     if (!box) return { ok: false, kind: 'no-mailbox' };
     const page = await this.pdf(input);

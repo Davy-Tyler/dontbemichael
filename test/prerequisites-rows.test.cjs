@@ -21,6 +21,14 @@ test('the page shows this build\'s engines, uv and MemPalace, nothing else', () 
   assert.deepEqual(ids, ['engine:codex', 'mempalace', 'uv']);
 });
 
+test('engines this build does not offer stay off the prerequisites list', () => {
+  // Codex-only BUILD_ENGINES always shows codex; Claude/Antigravity rows stay hidden.
+  assert.deepEqual(
+    prerequisiteRows(toolCatalog(), false, ['claude', 'antigravity']).map((t) => t.id).sort(),
+    ['engine:codex', 'mempalace', 'uv']
+  );
+});
+
 test('the switch brings every row back, and the catalog itself is untouched', () => {
   const all = toolCatalog();
   assert.equal(prerequisiteRows(all, true).length, all.length);
@@ -29,7 +37,7 @@ test('the switch brings every row back, and the catalog itself is untouched', ()
 
 test('the panel filters what it shows, not what main reports', () => {
   const panel = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/components/SetupPanel.tsx'), 'utf8');
-  assert.match(panel, /setTools\(prerequisiteRows\(await window\.cth\.toolsStatus\(\)\)\)/);
+  assert.match(panel, /setTools\(prerequisiteRows\(await window\.cth\.toolsStatus\(\), SHOW_DEV_TOOLS, inUse\)\)/);
   const main = fs.readFileSync(path.resolve(__dirname, '../src/main/index.ts'), 'utf8');
   assert.match(main, /return toolCatalog\(\)\.map\(/, 'tools:status keeps the full catalog');
 });
@@ -42,24 +50,24 @@ test('Agents & Models has no API keys panel: no kept engine reads one', () => {
   assert.equal(fs.existsSync(path.resolve(__dirname, '../src/renderer/src/components/AiEnginesSettings.tsx')), false);
   const modal = fs.readFileSync(path.resolve(__dirname, '../src/renderer/src/components/SettingsModal.tsx'), 'utf8');
   assert.doesNotMatch(modal, /AiEnginesSettings|showByokSettings/);
-  assert.match(modal, /settings\.agentsModels\.maxTurns/, 'Max turns stays (owner, 2026-09-25)');
 });
 
 test('Agents & Models and Autonomy & Budgets are one Agents tab (owner, 2026-10-01)', () => {
   const modal = fs.readFileSync(path.resolve(__dirname, '..', 'src/renderer/src/components/SettingsModal.tsx'), 'utf8');
   assert.match(modal, /const VISIBLE_SECTIONS: Section\[\] = \['General', 'Company profile', 'Prerequisites', 'Agents', 'Connections', 'Research & privacy', 'Memory & Knowledge'\];/);
   assert.doesNotMatch(modal, /'Autonomy & Budgets'|'Agents & Models'/);
-  // One tab, in this order: the model, autonomy, the circuit breaker, then max turns.
+  // One tab: how the team signs in, the model and the plan. The Autonomy switch,
+  // the circuit breaker's settings and Max turns are gone (owner, 2026-12-21).
   const tab = modal.slice(modal.indexOf("{activeSection === 'Agents' && ("), modal.indexOf("{/* MEMORY & KNOWLEDGE */}"));
   const at = (k) => { const i = tab.indexOf(k); assert.ok(i > 0, k); return i; };
-  assert.ok(at("t('settings.agentsModels.godModel'") < at("t('settings.autonomy.autonomy')"), 'god model picker before autonomy');
+  assert.ok(at("t('settings.agentsModels.godModel'") < at("t('settings.agentsModels.planPrice')"), 'god model picker before plan price');
   const defaultModelPos = Math.min(
     tab.includes("t('settings.agentsModels.defaultModel')") ? at("t('settings.agentsModels.defaultModel')") : Infinity,
+    tab.includes("t('settings.agentsModels.codexOnlyDefaultModelDesc')") ? at("t('settings.agentsModels.codexOnlyDefaultModelDesc')") : Infinity,
     tab.includes("t('settings.agentsModels.codexDefaultModel')") ? at("t('settings.agentsModels.codexDefaultModel')") : Infinity
   );
-  assert.ok(defaultModelPos < at("t('settings.autonomy.autonomy')"), 'worker default model picker before autonomy');
-  assert.ok(at("t('settings.autonomy.autonomy')") < at("t('settings.autonomy.breaker')"));
-  assert.ok(at("t('settings.autonomy.breaker')") < at("t('settings.agentsModels.maxTurns')"));
+  assert.ok(defaultModelPos < at("t('settings.agentsModels.planPrice')"), 'worker default model picker before plan price');
+  assert.doesNotMatch(modal, /circuitBreaker|maxTurns|costCap|settings\.autonomy\./);
   for (const loc of ['en']) {
     const nav = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', `src/renderer/src/i18n/locales/${loc}.json`), 'utf8')).settings.nav;
     assert.ok(nav.agents, `${loc}: Agents label`);

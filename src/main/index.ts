@@ -13,7 +13,8 @@ import {
 import { promises as fsPromises } from 'node:fs';
 import { randomBytes, createHash } from 'node:crypto';
 import { join, resolve, sep, basename, dirname, isAbsolute } from 'node:path';
-import { homedir, tmpdir, constants as osConstants } from 'node:os';
+import { homedir, release as osRelease, tmpdir, totalmem, constants as osConstants } from 'node:os';
+import { agySandboxSupport, mergedMcpFile, ownerEntriesOnly, readAgyObject } from '../shared/agyBridge';
 import { PtyManager, type ProcessLaunch, type PtyExitInfo, type SpawnOptions } from './pty';
 import { resolveCommand as resolveCliCommand, userShellPath, userShellDoNotTrack } from './shellEnv';
 import { buildPtyEnv } from './ptyEnv';
@@ -29,6 +30,7 @@ import { KnowledgeEdits } from './knowledgeEdits';
 import { FOUNDATION_JOBS, FOUNDATION_QUESTIONS, holdsSystem, isFoundationId, jobOf, jobsAsking, knowledgeNoticeDue, michaelFoundations, namedFolders, readFoldersFor, sectionFor, settledAnswers, type FoundationId, type FoundationJob } from '../shared/foundations';
 import type { DepartmentSource } from '../shared/officeRoles';
 import {
+  antigravityNoSandboxScript,
   apiKeyShapeOk, checkAnthropicKey, claudeInstallScript, claudeMissingScript, ENGINE_INSTALL_PTY, ENGINE_SIGNIN_PTY,
   CODEX_ENGINE_INSTALL_PTY, CODEX_ENGINE_SIGNIN_PTY, codexLoginStatusCommand, parseCodexLoginStatus,
   claudeAuthStatusCommand, findClaudeFast, findCodexFast, isEngineSetupPty, makeClaudeAuthReader, makeNoticeCoalescer, readEngineSetupStatus, readCodexSetupStatus,
@@ -43,7 +45,7 @@ import { decodeCaseLogo, drawCaseSvg } from './caseLogoImage';
 import { RESEARCH_DESK_DIR, RESEARCH_ID, RESEARCH_NAME, RESEARCH_WORK_STYLE } from '../shared/research';
 import { initAutoUpdater, abortPendingRestart } from './updater';
 import {
-  readConfig, readStoredConfig, officeDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, setAgentTokenCap, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
+  readConfig, readStoredConfig, officeDataPath, businessDataPath, openOfficeId, forgetOffice, damagedConfigCopy, writeConfig, resetConfig, onConfigWritten, ensureHarnessHome, ensureClaudePermissionsAccepted, approveClaudeApiKey,
   modelForRole, OPS_STANDUP_MISSION, OPS_STANDUP_BUILT_IN_BODIES, OPS_STANDUP_FOCUS, OPS_STANDUP_BUILT_IN_FOCUSES, HEARTBEAT_MISSION, heartbeatMessage, FOUNDATIONS_CHECK_MISSION, FOUNDATIONS_CHECK_BUILT_IN_FOCUSES, FOUNDATIONS_CHECK_FOCUS, type HarnessConfig, type ScheduledMission
 } from './config';
 import { terminalLaunches } from './terminalAtFolder';
@@ -74,7 +76,7 @@ import { linkWorktreeDeps } from './worktreeDeps';
 import { HiveManager, type AgentMeta, type HiveMessage, type HiveTask } from './hive';
 import { HookServer, type PlanSignal } from './hooks';
 import { OfficeBreak, type OfficeBreakState } from './officeBreak';
-import { countsTowardErrorStorm, heldByBreak, stopNeedsOwner, type OfficeStopReason } from '../shared/officeBreak';
+import { breakTimeLabel, countsTowardErrorStorm, heldByBreak, type OfficeStopReason } from '../shared/officeBreak';
 import { loadBundledPacks, packsResourceDir } from './packs';
 import { businessFolderRoot, ensureFolder, safeFolderName } from './agentFolders';
 import { CircuitBreaker, breakerMessages, type BreakerInput } from './breaker';
@@ -94,14 +96,16 @@ import { PulseHealth } from '../shared/pulseHealth';
 import { PulseService } from './pulse';
 import { knownPrice } from './pricing';
 import bakedModelCatalog from '../shared/modelCatalog.json';
-import { parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
+import { listsModel, offeredAtVersion, parseModelCatalog, type ModelCatalog } from '../shared/modelCatalogPayload';
+import type { NewModelContext } from '../shared/newModels';
+import { tokenizeCommand } from '../shared/commandLine';
 import { isPeriod } from '../shared/teamPerformance';
 import { makeResearchGoal } from './researchGoal';
 import { ownResearchDir } from './researchNotes';
 import { backfilled, runBackfill, SENT_LOG_KINDS } from './pulseBackfill';
 import { readTeamMemory } from './teamMemory';
-import { readClaudePlan } from './claudeAccount';
-import { planPrice, PLAN_LABELS, PLAN_PRICES } from '../shared/claudePlan';
+import { readClaudeAccount } from './claudeAccount';
+import { detectedPlanView, planPrice } from '../shared/claudePlan';
 import { claudeProjectsRoot, projectDir, projectDirs, readContextTokens, seedSessionTranscript, resolveSessionCwd } from './transcript';
 import { listIssues } from './github';
 import { AUTO_COMPACT_WINDOW_TOKENS } from '../shared/triggers';
@@ -109,6 +113,7 @@ import { TelemetryCollector } from './telemetry';
 import { CostLedgerTotals } from './costLifetime';
 import { RUN_COMPARE_MODEL, RUN_COMPARE_TIMEOUT_MS, RunCompare } from './runCompare';
 import { runHiddenModel } from './hiddenModel';
+import { testModel, type ModelTestResult } from './modelTest';
 import { CASE_DRAFT_TIMEOUT_MS, CaseStudyService, caseInput, savePaths } from './caseStudy';
 import { readSiteLogo } from './siteLogo';
 import type { CaseFont } from '../shared/caseStudy';
@@ -118,22 +123,37 @@ import { backupFileName, checkBackupPassword, inspectBackup, restoreBackup, writ
 import { MIN_BACKUP_PASSWORD } from './backupSecrets';
 import { photonQueryUrl, readPhoton, type AddressSuggestion } from '../shared/photon';
 import { dntSet } from './doNotTrack';
+import { MailHoldStore } from './mailHolds';
+import { readRelease } from '../shared/mailHolds';
+import { createMemorySampler } from './memorySampler';
 import { createFailureReporter, FLUSH_MS } from './failureReport';
-import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
+import { quietConsoleStreams } from './consoleStreams';
+import { agoBucket, breakerArm, crashContextFor, EXIT_OTHERS_WINDOW_MS, exitOthers, hiddenFailContext, hiddenFailReason, loopAgentContext, loopAgentDetail, textSizeBucket } from '../shared/failureReport';
 import { createFailureSender, SEND_EVERY_MS } from './failureSender';
+import { createOfficeCountSender } from './officeCount';
 
 /** The failure reports key (docs/designs/auto-report-failures.md): injected by
  *  release CI from FAILURE_REPORT_KEY, '' in every other build. */
 declare const __REPORT_KEY__: string;
+/** Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+ *  the PostHog project key, injected by release CI from OFFICE_COUNT_KEY, '' in
+ *  every other build. */
+declare const __OFFICE_COUNT_KEY__: string;
 declare const __GOOGLE_CLIENT_ID__: string;
+/** Gmail through Sign in with Google (docs/designs/gmail-signin.md, GS-6). */
+declare const __GMAIL_SIGNIN__: boolean;
 declare const __GOOGLE_CLIENT_SECRET__: string;
 /** The build's Google key (docs/designs/google-workspace.md); null in forks
  *  and source builds without one, where Google shows as unavailable. */
 const googleClient = SHOW_GOOGLE ? googleClientFrom(__GOOGLE_CLIENT_ID__, __GOOGLE_CLIENT_SECRET__) : null;
+/** Whether a Gmail mailbox can be signed in with Google in this build. Off
+ *  until Google approves the Gmail scope; a mailbox already signed in keeps
+ *  working either way (GS-7). */
+const GMAIL_SIGNIN = SHOW_GOOGLE && __GMAIL_SIGNIN__ && !!googleClient;
 import { writeFileAtomic } from './atomicFile';
 import { IntegrationBroker } from './integrationBroker';
 import * as integrations from './integrations';
-import { MailService, handleMailRequest, saveMailbox, removeMailbox, setMailboxKeep, setAgentCapabilities, setSendOnly, cannotStoreReason, classifyMailError, type AddMailboxInput } from './mail';
+import { MailService, MailError, GoogleAccountMailError, GOOGLE_MAIL_REFUSED, handleMailRequest, saveGmailSignIn, saveMailbox, removeMailbox, setMailboxKeep, setAgentCapabilities, setSendOnly, cannotStoreReason, classifyMailError, type AddMailboxInput } from './mail';
 import { EMAIL_IPC, gmailMessageUrl, parseEmailHref, type OpenAttachmentResult, type OriginalFailure, type OriginalResult } from '../shared/emailLink';
 import { fetchableUrl, frameNavigationAllowed, remotePictureUrls } from '../shared/emailFrame';
 import { fetchPictures } from './emailPictures';
@@ -142,9 +162,12 @@ import { openExternalGuarded } from './openExternal';
 import { standingFitCheck } from './standingCheck';
 import { fileFitCheck } from './fileFitCheck';
 import { terminalOverflowEvent } from '../shared/terminalOverflow';
-import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
+import { PROVIDER_PRESETS, grantPaused, hasMailTools, mailAccess, mailboxAddress, mailboxNeedsAttention, secretRefForMailbox, sendOnlyGrant, sendingFor, sendingMode, sendingWords, type SendingMode } from '../shared/mailboxes';
 import { levelFor } from '../shared/agentDefinition';
 import { claudeBinFor, readClaudeMcpList } from './claudeMcpList';
+import { MemberAskStore } from './memberAsks';
+import { plainWordsCheck } from './memberAskWords';
+import { toolKind } from '../shared/stuckCause';
 import { GIT_MCP_SERVER, GOOGLE_MCP_SERVER, INTEGRATIONS_MCP_SERVER, WHATSAPP_MCP_SERVER, connectorCarryOver, emailCalendarAllowed, isEmailCalendarKey, isMailConnectorKey, isQuickBooksKey, renamedKeys, spawnConnectorPlan, usableConnectors, type SpawnConnectorPlan } from '../shared/claudeConnectors';
 import { quickbooksAccessToSave } from '../shared/quickbooks';
 import { cleanGitHubCapability, githubAccess, isGitHubConnectorUrl, normalizeRepo, reposFromListing } from '../shared/github';
@@ -159,9 +182,12 @@ import { ControlRegistry } from './control';
 import { WorkerWakeWatchdog, type WorkerWakeFacts } from './workerWake';
 import { inboxNudgeText } from '../shared/hiveNudge';
 import { resolveGodName } from '../shared/godIdentity';
-import { SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
-import { GOOGLE_SERVICES, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
-import { OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, makeHeldCalendarChange, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps, type GoogleRequestDeps } from './google';
+import { REPLY_CHECK, SHOW_DELIVERY_SWITCH, SHOW_GOOGLE, SHOW_LOCAL_GIT, SHOW_MAILBOXES, SHOW_WHATSAPP } from '../shared/buildFeatures';
+import { ReplyChecker } from './replyCheck';
+import { GMAIL_SCOPE, GOOGLE_SERVICES, gmailScopes, hasGoogleTools, scopesFor, secretRefForGoogle, type GoogleAccount, type GoogleLevel, type GoogleService } from '../shared/google';
+import { TodayCalendar } from './todayCalendar';
+import { todayGetArgs } from '../shared/todayEvents';
+import { KEY_REFUSED_REASON, OTHER_BUILD_REASON, checkKeyFingerprints, handleGoogleRequest, readTodayEvents, makeHeldCalendarChange, markGoogleNeedsAttention, removeGoogleAccount, saveGoogleSignIn, setGoogleCapability, type GoogleAdminDeps, type GoogleRequestDeps } from './google';
 import { CalendarHeldStore } from './calendarHeld';
 import { GoogleAuthError, GoogleTokens, googleClientFrom, keyFingerprint, revokeToken, signIn as googleSignIn } from './googleAuth';
 import { hasWhatsAppTools, secretRefForWhatsApp, whatsappChatLink, whatsappHolder, windowOpen } from '../shared/whatsapp';
@@ -174,9 +200,10 @@ import { SilentWatch, type WatchMember } from './silentWatch';
 import { mailFor, noticeForOpened, transcriptSince, waitingOnClaude, TRANSCRIPT_TAIL_BYTES, type SilentEpisode } from '../shared/silentEngine';
 import {
   argsWithAutoModeFlag,
-  argsWithTurnCap,
   bridgeOf,
+  claudeProgram,
   DEFAULT_OFFICE_ENGINE,
+  engineProgram,
   inferAgentProvider,
   isAgentProvider,
   isClaudeProvider,
@@ -192,12 +219,14 @@ import { detectNodeVersion, nodeIsUsable, resolveNodeInstaller } from './nodeIns
 import { toolCatalog, type ToolStatus } from '../shared/toolCatalog';
 import { loadHero } from './hero';
 import { loadModelCatalog } from './modelCatalog';
-import { exitCause, exitLine, type StoppedMember } from '../shared/agentExit';
+import { claudeSaidSignedOut, exitCause, exitLine, exitScreen, missingCommand, type StoppedMember } from '../shared/agentExit';
+import { saidSignedOut, type ClaudeBlocked } from '../shared/engineSetup';
 import { claudeCliFlags, claudeCliVersion, lastClaudeCliVersion } from './claudeCliVersion';
 import { AUTO_FAILURE_REPORTS } from '../shared/buildFeatures';
 import { APP_NAME, APP_DATA_DIR, APP_URL_SCHEME } from '../shared/appName';
 import { copyOfficeData, homeFolderStatus, homeReadyAtLaunch } from './homeFolder';
 import { backfillOfficeRecord, credentialFiles, findOffice, folderLayoutFor, isUsableTeamFolder, officeSwitchGuard, readOfficeRecord, syncOfficeRecord } from './officeFile';
+import { CLOSED_WAITS_FILE, createClosedBusinessReminder } from './closedBusinessReminder';
 import { addBusiness, adoptOpenOffice, businessDraft, businessNameAt, currentOfficeId, listBusinesses, migrateToOfficeSettings, neverOpenedBusiness, noteOfficeClosed, officeClaudeDir, officesAfterMove, relocateBusiness, removeMissingBusiness, removeUnfinishedBusiness, saveBusinessDraft } from './officeSettings';
 import { folderPolicy, AGENT_TMP_DIR, agentTmpName, researchFolderPolicy, withAgentTmpWall, withGitMirrorWall, withMemberWall, RESEARCH_TMP_DIR, shellTempWalls, withResearchWall, type AgentFolderPolicy, type FolderLayout } from '../shared/folderAccess';
 import { sandboxNetwork } from '../shared/webAccess';
@@ -299,6 +328,8 @@ const failures = createFailureReporter({
   engineVersionFor: (agentId) => (failureEngineFor(agentId) === 'claude' ? lastClaudeCliVersion() : null),
   roleFor: (agentId) => (agentId === RESEARCH_ID ? 'research' : agentId === (hive.registry().godId ?? 'god') ? 'michael' : 'member'),
   uptimeMs: () => Date.now() - appStartedAt,
+  // Declared below the reporter: a failure before then reports without it.
+  memory: () => memorySampler.context(),
   officeBreakActive: () => { try { return officeBreak.current() !== null; } catch { return false; } },
   doNotTrack: () => dntSet() || shellDnt === true,
   // Nothing is sent until the shell has been read: an opt out never fails open.
@@ -332,6 +363,8 @@ if (AUTO_FAILURE_REPORTS && __REPORT_KEY__ && !dntSet()) {
 // rather than letting the default handler exit the process.
 // (Restored during the #71 merge — the PR's rebase dropped these handlers.)
 // Each one is also an automatic failure report (docs/designs/auto-report-failures.md).
+// A closed console first: its failed writes are dropped, never uncaught (issue 838).
+quietConsoleStreams([process.stdout, process.stderr]);
 process.on('uncaughtException', (err) => {
   console.error('[main] uncaughtException (kept alive):', err);
   failures.reportFailure('main-uncaught', err, { context: crashContextFor(err) });
@@ -343,6 +376,22 @@ process.on('unhandledRejection', (reason) => {
 });
 
 const ptyManager = new PtyManager();
+
+// How much memory the office uses, for failure reports and Report a problem
+// (shared/officeMemory.ts, owner 2026-12-16): sampled a minute after start,
+// then every five minutes.
+const memorySampler = createMemorySampler({
+  platform: process.platform,
+  mainPid: process.pid,
+  ramBytes: totalmem,
+  appMetrics: () => app.getAppMetrics().map((m) => ({ pid: m.pid, kb: m.memory.workingSetSize })),
+  memberPids: () => ptyManager.list().map((p) => p.pid),
+  run: (file, args, timeoutMs) => new Promise((resolve, reject) => {
+    execFile(file, args, { timeout: timeoutMs, windowsHide: true }, (err, out) => (err ? reject(err) : resolve(String(out ?? ''))));
+  }),
+  warn: (what, e) => console.warn(`[memory] ${what} failed:`, e)
+});
+memorySampler.start();
 ptyManager.onFailure = (kind, detail) => failures.reportFailure(kind, undefined, { detail });
 
 function runCodexDaemonCommand(
@@ -538,13 +587,9 @@ const telemetry = new TelemetryCollector({
 // untouched; telemetry has a transcript fallback built in, so it works before any
 // live OTel arrives.
 const usageProvider: UsageProvider = telemetry;
-// Circuit breaker (Lane A #6.6b) — the REAL policy (replaces Lane C's interim
-// glue). POLICY only; the heartbeat beat feeds it signals (via usageProvider) +
-// enforces its decisions. Config read live so a settings change applies next beat.
-const breaker = new CircuitBreaker(() => {
-  const c = readConfig();
-  return { ...(c.circuitBreaker ?? {}), costCapUsd: c.costCapUsd, costCapTokens: c.costCapTokens, agentTokenCaps: c.agentTokenCaps };
-});
+// Circuit breaker: POLICY only; the beat below feeds it signals (via usageProvider)
+// and sends what it decides. Always on, at fixed limits (owner, 2026-12-21).
+const breaker = new CircuitBreaker();
 // Always-on beats (decoupled from the optional heartbeat): the live fleet snapshot
 // Michael reads + the breaker beat, so guardrails + monitoring work even when the
 // heartbeat mission is disabled (it ships off).
@@ -626,6 +671,12 @@ const promptSubmits = new PromptSubmits();
 let silentWatch: SilentWatch | null = null;
 /** Closing time, once built further down: the silent watch refreshes its rows. */
 let closingTimeRef: ClosingTimeController | null = null;
+/** Each member's last sign of work, for the gone quiet watch (shared/memberQuiet.ts).
+ *  Only events that mean work: a Claude status tick also comes while idle. A
+ *  member with none since launch counts from launch, so a restart never flags. */
+const QUIET_WORK_EVENTS = new Set(['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'Stop', 'SubagentStop', 'PreCompact', 'PostCompact']);
+const lastQuietWorkAt = new Map<string, number>();
+const quietWatchFrom = Date.now();
 const hookServer = new HookServer(
   hive,
   () => liveWebContents(),
@@ -645,6 +696,7 @@ const hookServer = new HookServer(
     // the event name tells it when a long tool call starts and ends.
     silentWatch?.noteHook(agentId, event);
     clearStopped(agentId);
+    if (agentId && QUIET_WORK_EVENTS.has(event)) lastQuietWorkAt.set(agentId, Date.now());
     // Compactions in the log, so a member that stops taking mail after one
     // (Claude Code's idle compaction, 2026-11-26) can be traced.
     if (agentId && !subagent && (event === 'PreCompact' || event === 'PostCompact')) console.log(`[compact] ${agentId} ${event === 'PreCompact' ? 'started' : 'finished'}`);
@@ -904,6 +956,16 @@ function silentBeat(): void {
 }
 // Its mail: held for Michael, or by terminal when kept (SD12).
 hive.memberMail = (agentId) => mailFor(silentWatch?.episode(agentId));
+// The gone quiet watch (shared/memberQuiet.ts): a member counts only while its
+// engine runs and nothing else covers it, so Michael never hears twice.
+hive.memberLiveness = (agentId) => {
+  const ptyId = ptyForAgent(agentId);
+  const running = !!ptyId && ptyManager.list().some((s) => s.id === ptyId);
+  const covered = !running || !!silentWatch?.episode(agentId) || hookServer.isStuck(agentId)
+    || control.shouldHalt(agentId) || control.isAutoDeliveryPaused(agentId) || control.toolDecision(agentId, '').deny;
+  return { lastActiveAt: lastQuietWorkAt.get(agentId) ?? quietWatchFrom, covered };
+};
+hive.officePaused = () => officeStopped() || closingTimeRef?.isActive() === true;
 ipcMain.handle('silent:list', () => silentWatch?.list() ?? []);
 ipcMain.handle('silent:restart', (_evt, ids: unknown) => { if (Array.isArray(ids)) silentWatch?.restart(ids.filter((x): x is string => typeof x === 'string')); });
 ipcMain.handle('silent:keep', (_evt, ids: unknown) => { if (Array.isArray(ids)) silentWatch?.keep(ids.filter((x): x is string => typeof x === 'string')); });
@@ -1088,15 +1150,19 @@ function pulseBackfillOnce(office: string): void {
     .catch((e) => console.error('[pulse] backfill:', e))
     .finally(() => { if (pulseBackfilling === office) pulseBackfilling = null; });
 }
-/** The model ladder: the remote catalog when cached and valid, else the baked one. */
-function pulseLadder(): Array<{ provider: string; id: string; label: string; tier?: 'top' | 'middle' | 'small' }> {
-  let cat: ModelCatalog = bakedModelCatalog as ModelCatalog;
+/** The online model list as last saved, or null. */
+function savedModelCatalog(): ModelCatalog | null {
   try {
     const cached = JSON.parse(readFileSync(MODEL_CATALOG_CACHE(), 'utf8')) as { catalog?: unknown };
-    const parsed = parseModelCatalog(cached?.catalog);
-    if (parsed) cat = parsed;
-  } catch { /* the baked catalog */ }
-  return Object.entries(cat.providers).flatMap(([provider, rows]) => rows.filter((r) => r.id).map((r) => ({ provider, id: r.id!, label: r.label, ...(r.tier ? { tier: r.tier } : {}) })));
+    return parseModelCatalog(cached?.catalog);
+  } catch { return null; }
+}
+/** The model ladder: the remote catalog when cached and valid, else the baked
+ *  one. Only models this app version offers, as the pickers do, so advice never
+ *  names one an owner can't pick. */
+function pulseLadder(): Array<{ provider: string; id: string; label: string; tier?: 'top' | 'middle' | 'small' }> {
+  const cat = savedModelCatalog() ?? (bakedModelCatalog as ModelCatalog);
+  return Object.entries(cat.providers).flatMap(([provider, rows]) => rows.filter((r) => r.id && offeredAtVersion(r, app.getVersion())).map((r) => ({ provider, id: r.id!, label: r.label, ...(r.tier ? { tier: r.tier } : {}) })));
 }
 /** Each member's provider and model, from the roster the renderer saves. */
 function pulseModels(): Array<{ agentId: string; provider: string; model: string | null }> {
@@ -1129,7 +1195,8 @@ const pulse = new PulseService({
   priceOf: (m) => knownPrice(m),
   applyMissions: (change) => applyMissions(change),
   billing: () => (readConfig().claudeAuth === 'apiKey' ? 'apiKey' : 'account'),
-  plan: () => planPrice(readClaudePlan(), readConfig().planPriceMonthly),
+  plan: () => { const a = readClaudeAccount(); return planPrice(a.plan, readConfig().planPriceMonthly, a); },
+  extraUsage: () => readClaudeAccount().extraUsage,
   memory: () => { const root = hive.root(); return root ? readTeamMemory(root, Object.keys(hive.registry().agents ?? {})) : { notes: [], procedures: {} }; },
   readHeld: () => {
     const home = readConfig().harnessHome;
@@ -1179,6 +1246,24 @@ if (AUTO_FAILURE_REPORTS && __REPORT_KEY__) {
   setTimeout(() => { void failureSender.tick(); }, 60_000 + Math.floor(Math.random() * 4 * 60_000)).unref();
   setInterval(() => { void failureSender.tick(); }, SEND_EVERY_MS).unref();
 }
+// Which businesses run the office (docs/designs/which-businesses-run-the-office.md):
+// the open office's name, place and kind, once a week, to the developer's
+// PostHog project. Every office is counted and nothing stops it (owner D1, D2);
+// builds without the key (development, CI, source) never send.
+const officeCount = createOfficeCountSender({
+  key: __OFFICE_COUNT_KEY__,
+  readConfig: () => readConfig(),
+  officeId: () => currentOfficeId(),
+  statePath: () => officeDataPath('office-count.json'),
+  readFile: (path) => { try { return readFileSync(path, 'utf8'); } catch { return null; } },
+  writeFile: (path, data) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, data); },
+  fetch: (url, init) => fetch(url, init),
+  now: () => Date.now(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  timeout: (ms) => AbortSignal.timeout(ms)
+});
+officeCount.start();
+onConfigWritten((next) => officeCount.configWritten(next));
 // The office log kinds Pulse counts, and the board each tick reads. Every
 // event also goes to the failure reporter first, which classifies it and
 // never throws (docs/designs/auto-report-failures.md, eng E-R2).
@@ -1229,6 +1314,14 @@ const worktreeOrigins = new Map<string, string>();
 const mailService = new MailService({
   getConfig: () => readConfig(),
   getPassword: (id) => integrations.getSecret(secretRefForMailbox(id)),
+  // A Gmail mailbox signed in with Google (docs/designs/gmail-signin.md) logs
+  // in with its Google account's token. Read at call time: googleTokens and
+  // googleClient are set up below.
+  getAccessToken: (id, minValidMs) => mailboxAccessToken(id, minValidMs),
+  forgetAccessToken: (id) => {
+    const acct = (readConfig().mailboxes ?? []).find((m) => m.id === id)?.googleAccountId;
+    if (acct) googleTokens.forget(acct);
+  },
   markStatus: (id, status, reason) => markMailboxStatus(id, status, reason),
   journalPath: officeDataPath('mail-send-journal.json'),
   // Keep mail in the inbox (docs/designs/keep-mail-in-inbox.md). Read at call
@@ -1236,6 +1329,29 @@ const mailService = new MailService({
   handled: new MailHandledStore(() => persist.database(), () => pulseOffice()),
   log: (line) => console.log(line)
 });
+
+/** A signed in mailbox's access token, through its Google account. The
+ *  account's own status comes first (mailboxNeedsAttention): a removed,
+ *  refused or Gmail-less account is the account's problem, shown on both
+ *  rows, so it is a GoogleAccountMailError and the mailbox is not marked too. */
+async function mailboxAccessToken(id: string, minValidMs: number): Promise<{ token: string; expiresAt: number }> {
+  const cfg = readConfig();
+  const rec = (cfg.mailboxes ?? []).find((m) => m.id === id);
+  if (!rec?.googleAccountId) throw new MailError('auth', GOOGLE_MAIL_REFUSED);
+  const status = mailboxNeedsAttention(cfg, { ...rec, status: 'connected', statusReason: undefined });
+  if (status.needs) throw new GoogleAccountMailError('auth', status.reason ?? GOOGLE_MAIL_REFUSED);
+  if (!googleClient) throw new GoogleAccountMailError('auth', 'This build has no Google sign in. The official download includes it.');
+  try {
+    return await googleTokens.getFresh(rec.googleAccountId, minValidMs);
+  } catch (e) {
+    if (e instanceof GoogleAuthError) {
+      // Google refused the account's sign in: googleTokens marked the account.
+      if (e.kind === 'invalid_grant' || e.kind === 'invalid_client') throw new GoogleAccountMailError('auth', e.kind === 'invalid_client' ? KEY_REFUSED_REASON : GOOGLE_MAIL_REFUSED);
+      throw new GoogleAccountMailError('network', "Couldn't reach Google to sign in to the mailbox. Try again in a moment.");
+    }
+    throw e;
+  }
+}
 
 /** MB-7: a mailbox that stops accepting its password is marked "needs you" in
  *  Settings and raises one Ask me card; a later success clears both. */
@@ -1247,7 +1363,7 @@ function markMailboxStatus(id: string, status: 'connected' | 'needs-attention', 
   writeConfig({ mailboxes: list.map((m) => (m.id === id ? { ...m, status, statusReason: status === 'needs-attention' ? reason : undefined, updatedAt: Date.now() } : m)) });
   try {
     if (status === 'needs-attention') {
-      if (!raiseMailboxCard(id, rec.address, reason)) owedMailboxCards.add(id);
+      if (!raiseMailboxCard(id, rec.address, reason, rec.auth === 'google')) owedMailboxCards.add(id);
     } else {
       owedMailboxCards.delete(id);
       if (rec.status === 'needs-attention') closeMailboxCard(id, `${rec.address} is connected again.`);
@@ -1261,8 +1377,10 @@ function markMailboxStatus(id: string, status: 'connected' | 'needs-attention', 
 const owedMailboxCards = new Set<string>();
 
 /** Raise a mailbox's "needs you" Ask me card, or bring an old one back. False
- *  when it could not be written. */
-function raiseMailboxCard(id: string, address: string, reason?: string): boolean {
+ *  when it could not be written. A mailbox signed in with Google has no app
+ *  password: its row offers Sign in again. */
+function raiseMailboxCard(id: string, address: string, reason?: string, signedIn = false): boolean {
+  const next = signedIn ? 'choose Sign in again' : 'choose Fix to enter a new app password';
   const cardId = `mailbox-attention-${id}`;
   const card = {
     id: cardId,
@@ -1271,7 +1389,7 @@ function raiseMailboxCard(id: string, address: string, reason?: string): boolean
     dependsOn: [],
     priority: 1,
     createdAt: new Date().toISOString(),
-    humanQA: [{ q: `**${address} stopped working: ${reason ?? 'the mail server refused the password'}**\n\nOpen [Settings, Connections, Mailboxes](dbm:settings/connections/mailboxes) and choose Fix to enter a new app password.`, askedAt: new Date().toISOString(), raisedBy: 'god' }]
+    humanQA: [{ q: `**${address} stopped working: ${reason ?? 'the mail server refused the password'}**\n\nOpen [Settings, Connections, Mailboxes](dbm:settings/connections/mailboxes) and ${next}.`, askedAt: new Date().toISOString(), raisedBy: 'god' }]
   };
   return hive.addTask(card) || hive.patchTask(cardId, { status: 'blocked', humanQA: card.humanQA });
 }
@@ -1280,7 +1398,7 @@ function retryMailboxCards(): void {
   for (const id of owedMailboxCards) {
     const rec = (readConfig().mailboxes ?? []).find((m) => m.id === id);
     try {
-      if (rec?.status !== 'needs-attention' || raiseMailboxCard(id, rec.address, rec.statusReason)) owedMailboxCards.delete(id);
+      if (rec?.status !== 'needs-attention' || raiseMailboxCard(id, rec.address, rec.statusReason, rec.auth === 'google')) owedMailboxCards.delete(id);
     } catch (e) { console.error('[mail] ask me card:', e); }
   }
 }
@@ -1406,6 +1524,35 @@ function closeWhatsAppCard(result: string): void {
   } catch (e) { console.error('[whatsapp] ask me card:', e); }
 }
 
+/** A week with no WhatsApp message at all: one Ask me card per quiet stretch,
+ *  and a line in Settings, both gone when the next message comes in. */
+function markWhatsAppQuiet(since: number | null): void {
+  const acct = readConfig().whatsapp;
+  if (!acct || acct.quietSince === (since ?? undefined)) return;
+  if (since === null) {
+    writeConfig({ whatsapp: { ...acct, quietSince: undefined, updatedAt: Date.now() } });
+    closeWhatsAppQuietCard('Messages are coming in again.');
+    return;
+  }
+  // The card first: saved only once it is up, so a failed card is tried again
+  // on the next check instead of being lost for the whole quiet stretch.
+  try {
+    const day = new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
+    const q = { q: `**WhatsApp has been quiet since ${day}**\n\nBird has passed on no WhatsApp messages for a week, not even your replies from the phone. If people wrote in that time, your number's link to Bird may have dropped. Check that WhatsApp still shows as connected in Bird, and that Bird is still under Linked devices in WhatsApp Business.\n\nIf it was just a quiet week, nothing needs doing. This closes when the next message comes in.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
+    const up = hive.addTask({ id: 'whatsapp-quiet', title: 'Check the WhatsApp link', status: 'blocked', dependsOn: [], priority: 2, createdAt: new Date().toISOString(), humanQA: [q] })
+      || hive.patchTask('whatsapp-quiet', { status: 'blocked', humanQA: [q] });
+    if (!up) return;
+  } catch (e) { console.error('[whatsapp] quiet card:', e); return; }
+  writeConfig({ whatsapp: { ...acct, quietSince: since, updatedAt: Date.now() } });
+}
+
+function closeWhatsAppQuietCard(result: string): void {
+  try {
+    const ledger = hive.tasks() as { tasks?: HiveTask[] };
+    if ((Array.isArray(ledger?.tasks) ? ledger.tasks : []).some((t) => t?.id === 'whatsapp-quiet' && t.status !== 'done')) hive.patchTask('whatsapp-quiet', { status: 'done', result });
+  } catch (e) { console.error('[whatsapp] quiet card:', e); }
+}
+
 /** Customers wrote and nobody holds WhatsApp: one card for the owner until someone does. */
 function raiseNoWhatsAppHolderCard(count: number): void {
   try {
@@ -1424,6 +1571,7 @@ const whatsappService = new WhatsAppService({
   echo: (contact, at) => { mailApprovals.whatsappEcho(contact, at); },
   learnNumber: (e164) => { const acct = readConfig().whatsapp; if (acct && !acct.businessNumber) writeConfig({ whatsapp: { ...acct, businessNumber: e164, updatedAt: Date.now() } }); },
   markStatus: markWhatsAppStatus,
+  quiet: markWhatsAppQuiet,
   log: (line) => console.log(line)
 });
 
@@ -1470,7 +1618,7 @@ const googleTokens = new GoogleTokens({
   },
   refused: (id, kind) => {
     markGoogleStatus(id, kind === 'invalid_client'
-      ? 'Google refused this build\'s Google key. Signing in again will not help; update the app from dontbemichael.com.'
+      ? KEY_REFUSED_REASON
       : 'Google no longer accepts this sign in. Sign in again.');
   }
 });
@@ -1489,6 +1637,20 @@ function raiseGoogleCard(acct: GoogleAccount, reason: string): void {
     const q = { q: `**${acct.email} stopped working with Google: ${reason}**\n\nOpen [Settings, Connections, Google](dbm:settings/connections/google) and choose Sign in again.`, askedAt: new Date().toISOString(), raisedBy: 'god' };
     if (!hive.addTask({ id: cardId, title: `${acct.email} needs you`, status: 'blocked', dependsOn: [], priority: 1, createdAt: new Date().toISOString(), humanQA: [q] })) hive.patchTask(cardId, { status: 'blocked', humanQA: [q] });
   } catch (e) { console.error('[google] ask me card:', e); }
+}
+
+/** A Google account signed in again: its signed in mailboxes open new
+ *  connections. Only a mailbox marked for Google's refusal is cleared, and only
+ *  when the new grant has Gmail: a failure of its own (IMAP turned off) stays
+ *  until the next mail call decides (ship review). */
+function googleSignedInAgain(accountId: string): void {
+  const cfg = readConfig();
+  const hasMail = (cfg.google ?? []).some((a) => a.id === accountId && a.mail === true);
+  for (const m of cfg.mailboxes ?? []) {
+    if (m.auth !== 'google' || m.googleAccountId !== accountId) continue;
+    mailService.close(m.id);
+    if (hasMail && m.status === 'needs-attention' && m.statusReason === GOOGLE_MAIL_REFUSED) markMailboxStatus(m.id, 'connected');
+  }
 }
 
 function closeGoogleCard(id: string, result: string): void {
@@ -1519,12 +1681,37 @@ if (SHOW_GOOGLE) {
 const repoVisibility = new RepoVisibilityCache({
   changed: () => { try { liveWebContents()?.send('github:visibility'); } catch { /* window gone */ } }
 });
+// Replies held for an email that tried to steer an AI, until Michael
+// releases it (shared/mailHolds.ts, owner 2026-12-16).
+const mailHolds = new MailHoldStore({
+  path: officeDataPath('mail-holds.json'),
+  tell: (to, subject, body) => { try { if (hive.enabled()) hive.send({ to, act: 'inform', subject, body }, 'mail-hold'); } catch (e) { console.error('[mail] hold tell', e); } },
+  michael: () => foundationsNameOf(hive.registry().godId ?? 'god')
+});
 const githubHeld = new GitHubHeldStore({
   path: officeDataPath('github-held.json'),
   tell: (to, subject, body) => { try { if (hive.enabled()) hive.send({ to, act: 'inform', subject, body }, 'system'); } catch (e) { console.error('[github] tell', e); } },
   changed: () => { try { liveWebContents()?.send('githubHeld:updated'); } catch { /* window gone */ } }
 });
 hookServer.github = { visibility: (repo) => repoVisibility.get(repo), held: githubHeld };
+// A member's "may I run this?" on Needs you (docs/designs/member-asks-to-run.md,
+// owner 2026-12-21): the hook holds it here, the owner answers on a card.
+const memberAsks = new MemberAskStore({
+  path: officeDataPath('member-asks.json'),
+  // The owner's answer is the owner's own message; a lapse is the app's notice.
+  tell: (to, msg, fromOwner) => { if (hive.enabled()) hive.send({ to, ...msg }, fromOwner ? 'human' : 'system', undefined, fromOwner); },
+  changed: () => { try { liveWebContents()?.send('memberAsks:updated'); } catch { /* window gone */ } },
+  filed: (ask) => {
+    void askWords({ key: ask.key, tool: ask.tool, command: ask.command, says: ask.says, name: foundationsNameOf(ask.agentId) })
+      .then((w) => { if (w) memberAsks.setWords(ask.id, w.plain, w.risk); })
+      .catch(() => { /* the card keeps Claude's words */ });
+  },
+  count: (agentId, tool, outcome) => {
+    console.log(`[asks] ${outcome} ${agentId} ${toolKind(tool)}`);
+    try { hive.appendLog({ kind: 'member-asked', agentId, tool: toolKind(tool), outcome }); } catch { /* best effort */ }
+  }
+});
+hookServer.memberAsks = memberAsks;
 
 /** What the md-google tools run with. */
 function googleRequestDeps(): GoogleRequestDeps {
@@ -1537,6 +1724,14 @@ function googleRequestDeps(): GoogleRequestDeps {
     audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
   };
 }
+// The owner's Today card (docs/designs/today-calendar.md): the app reads the
+// owner's own calendars itself, in memory only, when the window asks.
+const todayCalendar = new TodayCalendar({
+  accounts: () => (SHOW_GOOGLE && googleClient ? readConfig().google ?? [] : []),
+  read: (account, opts) => readTodayEvents(googleRequestDeps(), account, opts),
+  signInHelps: (account) => account.statusReason !== KEY_REFUSED_REASON,
+  log: (line) => console.log(`[google] ${line}`)
+});
 // Calendar changes that reach people outside the business, held for the
 // owner; Approve makes them (owner, 2026-12-11).
 const calendarHeld = new CalendarHeldStore({
@@ -1594,6 +1789,7 @@ setInterval(() => {
   try { repoVisibility.refreshAll(listedRepos()); } catch (e) { console.error('[github] refresh', e); }
   try { githubHeld.sweep(); } catch (e) { console.error('[github] sweep', e); }
   try { calendarHeld.sweep(); } catch (e) { console.error('[calendar] sweep', e); }
+  try { memberAsks.sweep(); } catch (e) { console.error('[asks] sweep', e); }
 }, VISIBILITY_REFRESH_MS).unref?.();
 setTimeout(() => { try { repoVisibility.refreshAll(listedRepos()); githubHeld.sweep(); } catch { /* next tick */ } }, 15_000).unref?.();
 
@@ -1630,6 +1826,29 @@ const standingFit = standingFitCheck({
   log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
 });
 
+/** Replies that cover every part (docs/designs/mixed-topic-messages.md): the
+ *  app's check of each reply to an email, a WhatsApp message or the owner,
+ *  in the standing check's folder, with its command and engine. */
+const replyChecker = REPLY_CHECK ? new ReplyChecker({
+  cwd: () => {
+    const dir = officeDataPath(STANDING_CHECK_DIR);
+    mkdirSync(dir, { recursive: true });
+    try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails closed */ }
+    return dir;
+  },
+  command: () => readConfig().defaultCommand ?? 'claude',
+  modelEngine: () => {
+    const cfg = readConfig();
+    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
+  },
+  env: () => memory.env(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } },
+  tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail-hold'); },
+  michaelName: () => foundationsNameOf(hiveGodId()),
+  agentName: (id) => foundationsNameOf(id)
+}) : null;
+
 /** The fit check for a file added on a foundation card: the standing check's
  *  folder, command and engine (D3, D10). */
 const fileFit = fileFitCheck({
@@ -1643,6 +1862,24 @@ const fileFit = fileFitCheck({
   modelEngine: () => {
     const cfg = readConfig();
     return { engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE, engineModel: cfg.godModel };
+  },
+  env: () => memory.env(),
+  log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
+});
+
+/** The plain words on a member's ask (D1): the same folder, runner and engine
+ *  as the file check above. */
+const askWords = plainWordsCheck({
+  cwd: () => {
+    const dir = officeDataPath(STANDING_CHECK_DIR);
+    mkdirSync(dir, { recursive: true });
+    try { ensureClaudePermissionsAccepted(dir); } catch { /* the check fails, the card keeps Claude's words */ }
+    return dir;
+  },
+  command: () => readConfig().defaultCommand ?? 'claude',
+  modelEngine: () => {
+    const cfg = readConfig();
+    return { engine: cfg.godProvider ?? 'claude', engineModel: cfg.godModel };
   },
   env: () => memory.env(),
   log: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }
@@ -1683,6 +1920,7 @@ const trustLayer = makeTrustLayer({
     // disableAllHooks from --settings stops hooks from settings files).
     const cmd = readConfig().defaultCommand;
     const r = await runHiddenClaude(prompt, {
+      ...(info?.ready ? { answerReady: info.ready } : {}),
       model: TRUST_MODEL,
       cwd: dir,
       command: cmd && isClaudeProvider(inferAgentProvider(cmd)) ? cmd : 'claude',
@@ -1701,7 +1939,7 @@ const trustLayer = makeTrustLayer({
         hive.appendLog({
           kind: 'trust-check-failed',
           error: r.error ? hiddenFailReason(r) : 'unknown',
-          context: { ...(info?.way ? { way: info.way } : {}), size: textSizeBucket(prompt.length) }
+          context: { ...(info?.way ? { way: info.way } : {}), size: textSizeBucket(prompt.length), ...hiddenFailContext(r) }
         });
       } catch { /* best-effort */ }
     }
@@ -1803,6 +2041,7 @@ const integrationBroker = new IntegrationBroker({
     client: whatsappClient,
     seen: whatsappSeen,
     suggest: (input) => mailApprovals.fileWhatsApp(input).id,
+    ...(replyChecker ? { replyCheck: replyChecker } : {}),
     memberFolder: attachmentFolder,
     documentText: attachmentText,
     tellMichael: (subject, text) => { whatsappTell(hiveGodId(), 'inform', subject, text); },
@@ -1810,7 +2049,7 @@ const integrationBroker = new IntegrationBroker({
     log: (line) => console.log(line)
   }, agentId, op, body) : undefined,
   google: SHOW_GOOGLE ? (agentId, op, body) => handleGoogleRequest(googleRequestDeps(), agentId, op, body) : undefined,
-  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); } }, agentId, op, body) : undefined
+  mail: SHOW_MAILBOXES ? (agentId, op, body) => handleMailRequest(mailService, { outgoing: outgoingFiles, memberFolder: attachmentFolder, documentText: attachmentText, getConfig: () => readConfig(), audit: (event) => { try { hive.appendLog(event); } catch { /* best-effort */ } }, organized: (moved) => hive.recordOrganized(moved), proposals: mailApprovals, fitCheck: standingFit, ...(replyChecker ? { replyCheck: replyChecker } : {}), present: memberPresent, log: (line) => console.log(line), tellMichael: (subject, text) => { if (hive.enabled()) hive.send({ to: hiveGodId(), act: 'inform', subject, body: text }, 'mail'); }, holds: mailHolds, isMichael: (id) => id === hiveGodId() || id === 'god', michaelName: () => foundationsNameOf(hiveGodId()), agentName: (id) => foundationsNameOf(id) }, agentId, op, body) : undefined
 });
 
 /** Absolute path to the bundled md-git MCP server (same place as md-mail's). */
@@ -1840,10 +2079,50 @@ function mdIntegrationsScriptPath(): string {
   return app.isPackaged ? join(process.resourcesPath, 'md-integrations-mcp.cjs') : join(app.getAppPath(), 'resources', 'md-integrations-mcp.cjs');
 }
 
+/** Antigravity members' workspaces that hold the app's md-mail server, by
+ *  agent id, so teardown takes the token back out. */
+const agyMailWorkspaces = new Map<string, string>();
+
+/** Put (or with `server` null, take out) the app's md-mail server in an
+ *  Antigravity workspace's `.agents/mcp_config.json`, keeping the owner's own
+ *  servers. Owner read and write only: it holds a broker token. */
+function writeAgyMailServer(workspace: string, server: Record<string, unknown> | null): void {
+  const file = join(workspace, '.agents', 'mcp_config.json');
+  let existing: string | null = null;
+  try { existing = readFileSync(file, 'utf8'); } catch { /* none yet */ }
+  if (!server && existing === null) return;
+  // A file that is not plain JSON is the owner's, left as it is: no mail for
+  // this member rather than a lost config (#782 review).
+  const current = readAgyObject(existing);
+  if (!current) throw new Error('the workspace MCP file is not plain JSON, left as it is');
+  // Only the owner's own servers from before the app first wrote here stay: a
+  // member can write its folder, and agy starts a server outside its sandbox.
+  const servers = current.mcpServers && typeof current.mcpServers === 'object' && !Array.isArray(current.mcpServers)
+    ? current.mcpServers as Record<string, unknown> : {};
+  const baselineFile = hive.agyBaselinePath(workspace, 'mcp');
+  let baseline: Record<string, unknown> | null = null;
+  try { baseline = readAgyObject(readFileSync(baselineFile, 'utf8')); } catch { /* first time here */ }
+  const owner = ownerEntriesOnly(servers, baseline, ['md-mail']);
+  if (!baseline) { mkdirSync(dirname(baselineFile), { recursive: true }); writeFileSync(baselineFile, JSON.stringify(owner.baseline, null, 2), { mode: 0o600 }); }
+  mkdirSync(dirname(file), { recursive: true });
+  const next = mergedMcpFile(JSON.stringify({ ...current, mcpServers: owner.kept }), server ? { 'md-mail': server } : {}, server ? [] : ['md-mail']);
+  // It holds a broker token: a new file, owner only, renamed over the old, so
+  // an existing file's wider mode never carries the token.
+  const tmp = `${file}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(next, null, 2), { mode: 0o600 });
+  try { chmodSync(tmp, 0o600); } catch { /* Windows */ }
+  renameSync(tmp, file);
+}
+
 /** Delete this agent's md-mail MCP file from the private dir and the legacy
  *  hive path (#63). Best-effort; missing files are fine. */
 function removeMdMailMcp(agentId: string | undefined): void {
   if (!agentId || !/^[\w.-]+$/.test(agentId)) return;
+  const agyWorkspace = agyMailWorkspaces.get(agentId);
+  if (agyWorkspace) {
+    agyMailWorkspaces.delete(agentId);
+    try { writeAgyMailServer(agyWorkspace, null); } catch { /* best-effort */ }
+  }
   const home = readConfig().harnessHome ? expandTilde(readConfig().harnessHome!) : null;
   const root = hive.root();
   if (home) {
@@ -2046,13 +2325,23 @@ function agentExitContext(exitCode: number | undefined, info: PtyExitInfo | unde
   while (recentAbnormalExits.length && now - recentAbnormalExits[0] > EXIT_OTHERS_WINDOW_MS) recentAbnormalExits.shift();
   const others = exitOthers(recentAbnormalExits.length);
   if (abnormal) recentAbnormalExits.push(now);
+  const cause = exitCause(info?.tail);
+  const missing = cause === 'command-not-found' ? missingCommand(info?.tail) : null;
   let closing: string = 'no';
   try { closing = closingTime.isActive() ? 'closing-time' : allowQuit || pendingSwitch ? 'quitting' : 'no'; } catch { /* before closing time exists */ }
   return {
     term: agoBucket(typeof info?.startedAt === 'number' ? now - info.startedAt : null),
     others,
     closing,
-    build: app.isPackaged ? 'packaged' : 'dev'
+    build: app.isPackaged ? 'packaged' : 'dev',
+    // Issue 836: how Claude was started, and for a missing command which one.
+    ...(info?.launch ? { launch: info.launch as string } : {}),
+    // Issue 866: which engine's program ended, which the member's engine cannot say.
+    ...(info?.command ? { program: engineProgram(info.command) as string } : {}),
+    ...(missing ? { missing: missing as string } : {}),
+    // Issue 869: what the app believed about the sign in when Claude said it is
+    // signed out, how the team signs in, and whether Claude's screen was open.
+    ...(cause === 'signed-out' ? { ...signInFacts(), screen: exitScreen(info?.tail) as string } : {})
   };
 }
 
@@ -2063,16 +2352,23 @@ ptyManager.setExitHandler((id, exitCode, info) => {
     // The next Claude sign-in read starts after this, never joining an older one.
     if (id === ENGINE_INSTALL_PTY || id === ENGINE_SIGNIN_PTY) claudeAuth.invalidate();
     const changed = (): void => {
+      // A sign in that finished settles what Claude said before it (#869).
+      if (id === ENGINE_SIGNIN_PTY && exitCode === 0) settleSaidSignedOut();
       try { liveWebContents()?.send('engineSetup:changed', { id, exitCode: exitCode ?? null }); } catch { /* window gone */ }
     };
     // A sign in started on an API key office: the team moves to the account
     // only once it is signed in, so a sign in left half done keeps the key.
-    const path = id === ENGINE_SIGNIN_PTY && accountSignInFromKey ? claudePathFast() : null;
+    // A sign in during a plan limit break may be another account or a bigger
+    // plan (issue 847): once signed in, the team restarts on it and checks.
+    const limitWaiting = (): boolean => { const b = officeBreak.view(); return !!b && b.reason === 'limit' && !b.checking; };
+    const path = id === ENGINE_SIGNIN_PTY && (accountSignInFromKey || limitWaiting()) ? claudePathFast() : null;
     if (!path) { changed(); return; }
     void claudeAuth.read(path).catch(() => null).then((s) => {
       if (s?.signedIn && readConfig().claudeAuth === 'apiKey') {
         accountSignInFromKey = false;
         writeConfig({ claudeAuth: 'account' });
+        claudeAuthChanged();
+      } else if (s?.signedIn && limitWaiting()) {
         claudeAuthChanged();
       }
       changed();
@@ -2108,6 +2404,14 @@ ptyManager.setExitHandler((id, exitCode, info) => {
           line: exitLine(info?.tail), cause: exitCause(info?.tail), at: Date.now()
         });
         publishStopped();
+      }
+      // Claude quit saying it is signed out (#869): read the sign in again, ask
+      // the owner on Needs you whatever that says, and start this member once
+      // they signed in. Only its own words count, on a member that runs Claude.
+      if (abnormal && onClaudePlan(dyingAgent) && claudeSaidSignedOut(info?.tail)) {
+        claudeAuth.invalidate();
+        claudeBlocked.set(id, { god: isMichael, said: true });
+        noticeEngineSetup(id);
       }
     }
   } catch (e) { console.error('[pty] stopped member:', e); }
@@ -2710,6 +3014,73 @@ function ownerToast(title: string, body: string): void {
   catch { /* unsupported platform */ }
 }
 
+// A notice whose click opens something is kept until clicked or closed: one
+// collected early loses its click (Electron).
+const liveNotices = new Set<Notification>();
+/** An app warning like ownerToast that opens something when clicked; on macOS
+ *  it also offers Open it (shown when the owner has alerts on for the app). */
+function openableNotice(title: string, body: string, onOpen: () => void): void {
+  if (!readConfig().notifications) return;
+  try {
+    if (!Notification.isSupported()) return;
+    const n = new Notification({ title, body, ...(process.platform === 'darwin' ? { actions: [{ type: 'button' as const, text: 'Open it' }] } : {}) });
+    const done = (): void => { liveNotices.delete(n); };
+    n.on('click', () => { done(); onOpen(); });
+    n.on('action', () => { done(); onOpen(); });
+    n.on('close', done);
+    liveNotices.add(n);
+    n.show();
+  } catch { /* unsupported platform */ }
+}
+
+/** Bring the window forward (a notice was clicked). */
+function showWindow(): void {
+  const w = mainWindow && !mainWindow.isDestroyed() ? mainWindow : [...allWindows].find((x) => !x.isDestroyed()) ?? null;
+  if (!w) return;
+  if (w.isMinimized()) w.restore();
+  w.show();
+  w.focus();
+}
+
+/** Bring the window forward with the business menu open. */
+function openBusinessMenu(): void {
+  showWindow();
+  try { liveWebContents()?.send('businessMenu:open'); } catch { /* window torn down */ }
+}
+
+// The closed business reminder (docs/designs/idle-business-reminder.md): it
+// gets the open office's board and schedules only, and opens a business the
+// way its row in the business menu does.
+const closedReminder = createClosedBusinessReminder({
+  store: {
+    openId: currentOfficeId,
+    // The check runs every 15 minutes: it never looks at a closed business's folder.
+    list: () => listBusinesses({ folders: false }),
+    offices: () => readStoredConfig().offices ?? {},
+    saveOffices: (offices) => { writeConfig({ offices }); },
+    waitsPath: (id) => businessDataPath(id, CLOSED_WAITS_FILE)
+  },
+  followUps: () => (hive.enabled() ? hive.followUpSnapshot() : null),
+  missions: () => { const m = readConfig().missions; return Array.isArray(m) ? m : null; },
+  standupId: OPS_STANDUP_MISSION.id,
+  notify: openableNotice,
+  openBusiness: (home) => {
+    showWindow();
+    // Only a business that is still closed and ready opens; one gone missing
+    // or back in setup since gets the business menu instead.
+    const row = listBusinesses().businesses.find((b) => b.home === home);
+    if (!row || row.state !== 'closed') { openBusinessMenu(); return; }
+    void changeHome({ newHome: home, mode: 'fresh' }).then((res) => { if (!res.ok) openBusinessMenu(); }).catch(() => openBusinessMenu());
+  },
+  openMenu: openBusinessMenu,
+  rowsChanged: () => {
+    for (const w of allWindows) {
+      if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
+      w.webContents.send('businesses:changed');
+    }
+  }
+});
+
 // Members that started with something missing, kept for Michael's report card
 // on Ask me (src/shared/degradedNotices.ts): the desktop notification above is
 // off when notifications are, and then nobody heard (owner, 2026-11-10).
@@ -2741,7 +3112,7 @@ const officeBreak = new OfficeBreak({
 let officeBreakTimer: ReturnType<typeof setTimeout> | null = null;
 
 function breakClock(at: number): string {
-  return new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return breakTimeLabel(at, Date.now(), []);
 }
 
 /** Members whose terminal ended by itself, until they start or report again
@@ -2757,6 +3128,8 @@ ipcMain.handle('agents:stopped', () => [...stoppedMembers.values()]);
 
 function publishOfficeBreak(): void {
   try { liveWebContents()?.send('office:break', officeBreak.view()); } catch { /* window gone */ }
+  // A break that began while the office is closing ends the wait for Michael (issue 847).
+  try { closingTimeRef?.refresh(); } catch { /* closing time not set up yet */ }
 }
 
 /** Switch all saved team spawn recipes in the current office. Registry state
@@ -2868,7 +3241,9 @@ function stopWords(reason: OfficeStopReason, until: number | null): StopWords {
       ? `The office is on a break. Your Claude plan reached its limit. Work starts again around ${breakClock(until)}.`
       : 'The office is on a break. Your Claude plan reached its limit. Work starts again when it resets.',
     subject: CARRY_ON_NOTES.limit.subject,
-    check: 'The Claude plan\'s usage limit should have reset, so the office\'s break may be over. Carry on with what was waiting.',
+    // The reset time passed, or the owner pressed Check now (a bigger plan,
+    // another sign in): either way this turn shows whether the plan answers.
+    check: 'The Claude plan may answer again, so the office\'s break may be over. Carry on with what was waiting.',
     carryOn: CARRY_ON_NOTES.limit.body,
     over: 'The break is over. The team is back at work.'
   };
@@ -2958,7 +3333,9 @@ function sendOfficeCheck(): void {
   publishOfficeBreak();
 }
 
-/** The owner acted on a stop: Try again, a finished sign in, a saved key. */
+/** The owner acted on a stop: Try again, Check now on the plan limit break
+ *  (issue 847: a bigger plan lifts the limit before its reset time), a
+ *  finished sign in, a saved key. */
 function ownerRetryOffice(): boolean {
   if (!officeBreak.ownerRetry()) return false;
   sendOfficeCheck();
@@ -2988,7 +3365,8 @@ function endOfficeBreak(ended: OfficeBreakState): void {
 }
 
 ipcMain.handle('office:breakView', () => officeBreak.view());
-// Try again on the stop card: check now instead of at the next recheck.
+// Try again on the stop card, Check now on the break card: check now instead
+// of at the next recheck or the reset time.
 ipcMain.handle('office:retry', () => ({ ok: ownerRetryOffice() }));
 /** Where the owner adds Anthropic credit (checked 2026-10-12: the old
  *  console.anthropic.com address redirects here). Fixed in main: the page
@@ -3000,7 +3378,7 @@ ipcMain.handle('office:addCredit', () => { void shell.openExternal(ANTHROPIC_BIL
  *  it to the durable cost ledger (the SOLE durable cost store), tick the breaker,
  *  emit each BreakerState on control:breakerState (Seam 2), and enforce any
  *  escalation. God is in the LEDGER (cost visibility) but NOT the breaker inputs
- *  (the heartbeat manages god; we never auto-steer/kill the orchestrator). */
+ *  (the heartbeat manages god; we never steer the orchestrator). */
 function runBreakerBeat(progressWindowMs: number): void {
   if (!hive.enabled()) return;
   const reg = hive.registry();
@@ -3067,28 +3445,20 @@ function runBreakerBeat(progressWindowMs: number): void {
     if (d.action === 'none') continue;
     const name = reg.agents[d.state.agentId]?.name ?? d.state.agentId;
     const reason = d.state.reason;
-    // A member stuck in a loop is a failure report; a spending or token cap is
-    // the owner's setting and is not (docs/designs/auto-report-failures.md).
+    // A member stuck in a loop is a failure report (docs/designs/auto-report-failures.md).
     const loop = loopAgentDetail(d.action, reason);
     const arm = breakerArm(reason);
     // What the breaker knew, as closed fields, so the report tells one cause
-    // from another (issue 661): the limit and where it came from, the error run.
+    // from another (issue 661): the limit, what reached it, the error run.
     if (loop && arm) {
       failures.reportFailure('loop-agent', undefined, {
         detail: loop, agentId: d.state.agentId, context: loopAgentContext(arm, breaker.diagnosis(d.state.agentId, arm), now)
       });
     }
-    if (d.action === 'steer' || d.action === 'constrain') {
-      // The member hears it; on a constrain Michael does too (breakerMessages).
-      // No toast: a constrain is a soft pause Michael handles (only Michael
-      // notifies, docs/designs/michael-only-notifications.md).
-      for (const m of breakerMessages(d, name, reg.godId ?? 'god')) hive.send(m, 'breaker');
-    } else if (d.action === 'stop') {
-      const ptyId = ptyForAgent(d.state.agentId);
-      if (ptyId) { try { ptyManager.kill(ptyId); } catch { /* already gone */ } teardownPty(ptyId); }
-      // A stop halts that agent's work, so the owner hears it, from Michael.
-      ownerToast(michaelName(), `I stopped ${name}: ${reason}`);
-    }
+    // The member hears it; on a constrain Michael does too (breakerMessages).
+    // No toast: a constrain is a soft pause Michael handles (only Michael
+    // notifies, docs/designs/michael-only-notifications.md).
+    for (const m of breakerMessages(d, name, reg.godId ?? 'god')) hive.send(m, 'breaker');
   }
 }
 
@@ -3479,7 +3849,13 @@ function createWindow(): BrowserWindow {
   allWindows.add(win);
   // Global timer events follow the user — the most-recently-focused window is
   // primary. The primary is also seeded synchronously so boot events route now.
-  win.on('focus', () => { mainWindow = win; });
+  win.on('focus', () => {
+    mainWindow = win;
+    // The Today card reads a copy over a minute old when the owner comes back
+    // to the window (O2). The page's own focus event also fires on clicks back
+    // from the email and case study frames, so it is not used.
+    try { if (!win.isDestroyed()) win.webContents.send('today:windowFocus'); } catch { /* window going */ }
+  });
   mainWindow = win;
 
   // Permission gate for the renderer (our own trusted, local content). The app
@@ -3643,7 +4019,8 @@ const reporter = createReporter<BrowserWindow>({
   urlInputs: () => ({
     appVersion: app.getVersion(), platform: process.platform, arch: process.arch,
     osVersion: typeof process.getSystemVersion === 'function' ? process.getSystemVersion() : '',
-    fingerprints: failures.recentFingerprints()
+    fingerprints: failures.recentFingerprints(),
+    memory: memorySampler.line()
   }),
   warn: (step, error) => console.warn(`[report] ${step} failed:`, error)
 });
@@ -3849,6 +4226,33 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   const claudeProvider = isClaudeProvider(provider);
   opts.provider = provider;
   if (opts.hive) opts.hive = { ...opts.hive, provider };
+  // A Claude member whose command names another engine's program (issue 866:
+  // built from an office default that was not Claude, and saved that way)
+  // starts Claude. Before the missing Claude check, so that one asks for it.
+  if (claudeProvider) {
+    const program = claudeProgram(opts.command);
+    if (program !== opts.command) {
+      console.warn(`[spawn] ${opts.hive?.id ?? opts.id}: is on Claude but its command ran ${engineProgram(opts.command)}; starting Claude`);
+      opts.command = program;
+      opts.args = []; // they are the other engine's (codex --model gpt...)
+    }
+  }
+  // Claude's never-ask flag is added below, with its other flags; another
+  // engine's here, before anything else joins its command.
+  if (opts.hive && !claudeProvider) opts.args = argsWithAutoModeFlag(opts.args ?? [], provider);
+  // Antigravity runs only where its shell sandbox does (owner, 2026-12-18, D4):
+  // without it agy runs every command unsandboxed and says nothing.
+  if (provider === 'antigravity') {
+    const sandbox = agySandboxSupport(process.platform, osRelease());
+    if (!sandbox.ok) {
+      const res = ptyManager.spawn(
+        { id: opts.id, cwd: opts.cwd, command: opts.command.trim() || 'agy', cols: opts.cols, rows: opts.rows, shellScript: antigravityNoSandboxScript(sandbox.reason ?? '', process.platform) },
+        owner
+      );
+      syncKeepAwake();
+      return res;
+    }
+  }
   // ── Missing engine CLI → run its installer visibly (pre-spawn) ───────────────
   // Every engine but Claude, which is handled first in the block below. If the
   // agent's engine binary (codex/…) isn't installed, spawning it
@@ -3889,6 +4293,8 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
     const signedOutStart = !claudeMissing && claudeProvider && (readConfig().claudeAuth === 'apiKey'
       ? !integrations.hasSecret(providerKeyRef('anthropic'))
       : claudeAuth.last()?.signedIn === false);
+    // The card about this terminal (#869) goes as soon as it starts again.
+    if (claudeBlocked.get(opts.id)?.said) noticeEngineSetup(opts.id);
     if (signedOutStart) claudeBlocked.set(opts.id, { god: !!opts.hive?.isGod });
     else if (!claudeMissing) claudeBlocked.delete(opts.id);
     if (claudeMissing) {
@@ -4150,7 +4556,12 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       // --settings and its instructions with --append-system-prompt.
       if (isResearch) opts.args = [...opts.args, '--setting-sources', ''];
       // Only the settings file itself counts: another engine takes none.
-      settingsApplied = !claudeProvider || inj.args.includes('--settings');
+      // Antigravity holds its walls only through its --settings file and its
+      // sandbox, and the bridge only through the hook socket: a member missing
+      // any of them would run with nothing in its way (#782 review).
+      settingsApplied = provider === 'antigravity'
+        ? inj.args.includes('--settings') && inj.args.includes('--sandbox') && Boolean(inj.env?.HIVE_SOCK)
+        : !claudeProvider || inj.args.includes('--settings');
       researchWalled = isResearch && settingsApplied;
       // A degraded spawn (a team list it couldn't read, a hooks file of the
       // owner's it left alone) is told the
@@ -4184,7 +4595,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // hold every other member to that. Another engine whose set up failed has
   // no hooks or folder list either (ship review, 2026-11-09). It tries again
   // on its next start.
-  if (opts.hive && (claudeProvider ? !settingsApplied : setupFailed)) {
+  if (opts.hive && (claudeProvider || provider === 'antigravity' ? !settingsApplied : setupFailed)) {
     console.error(`[spawn] ${opts.hive.id}: hive settings not in place; not started`);
     return { ok: false, error: `${opts.hive.name?.trim() || 'This team member'} could not be set up safely, so they did not start. Try again.` };
   }
@@ -4201,17 +4612,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   if (opts.hive && claudeProvider) {
     const cfg = readConfig();
     // Permission posture (D9): only a GUI hire (Add Agent) builds its command
-    // through buildSpawnCommand, which bakes autoMode's bypass flag into the
+    // through buildSpawnCommand, which bakes the bypass flag into the
     // command STRING before this function ever sees it. A spawn that skips that
     // step would reach here with neither the flag nor any equivalent.
     // argsWithAutoModeFlag is idempotent (a GUI spawn's args already has
-    // the flag, so this is a no-op for it) and is the SAME check spawnAgentCore
-    // already applies for the other engines through their auto flags. One
-    // global toggle, one posture, every spawn path.
+    // the flag, so this is a no-op for it) and is the SAME check made
+    // above for the other engines. One posture, every spawn path.
     // Confirmed live: a worker spawned without this flag deadlocked — a
     // cross-session message to it came back "held for the recipient user's
     // approval" with no surface for anyone to ever grant that approval.
-    const args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode !== false, provider);
+    const args = argsWithAutoModeFlag(opts.args ?? [], provider);
     // Model precedence: an explicit per-agent --model (from the renderer) wins;
     // else the user's global defaultModel; else the role-based default tier. The
     // GOD is special-cased: it has its own engine config (godProvider/godModel), so
@@ -4222,7 +4632,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         : cfg.defaultModel ?? modelForRole(opts.hive, cfg);
       if (m) args.push('--model', m);
     }
-    // A model newer than the installed Claude Code (Opus 5.5 needs 2.1.280+)
+    // A model newer than the installed Claude Code (Opus 5.6 needs 2.1.354+)
     // would be rejected and the agent would never start. Swap it for the
     // newest model this CLI knows. Applies to every Claude agent, whichever
     // picker chose the model, since this is the one door all spawns use.
@@ -4257,11 +4667,6 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
         .trim().replace(/[^A-Za-z0-9._-]+/g, '-').replace(/^-+|-+$/g, '');
       if (label) args.push('--remote-control-session-name-prefix', label);
     }
-    // Max turns per run is counted by the hook server (turnCap.ts), because
-    // Claude Code honours --max-turns in print mode only. The flag is still
-    // passed: it costs nothing, and a --max-turns already in the command (the
-    // owner's, or one a shared hire brought in) can only lower it, never raise it.
-    args.splice(0, args.length, ...argsWithTurnCap(args, cfg.maxTurns));
     // Resume: an explicit session id (Add Agent "resume session" field, #2) wins,
     // else this agent's last recorded session (#1 restore-on-restart / #6.6a).
     // Seed the transcript into the target cwd's Claude project dir first — Claude
@@ -4296,8 +4701,7 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   // string; main-only spawns and stale persisted argv do not. Claude already got
   // argsWithAutoModeFlag above; other providers get the same posture here.
   if (opts.hive && !claudeProvider) {
-    const cfg = readConfig();
-    opts.args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode !== false, provider);
+    opts.args = argsWithAutoModeFlag(opts.args ?? [], provider);
   }
   // Idempotent session resume on respawn (#6.6a) — provider-aware: Claude and
   // Gemini `--resume <sid>`, Codex `resume <sid>`.
@@ -4443,6 +4847,26 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       } catch (e) { console.error('[mail] md-mail config:', e); }
     }
   }
+  // Antigravity members get the mail tools too (owner, 2026-12-18, D2). agy
+  // reads MCP servers only from its global file and the workspace's
+  // `.agents/mcp_config.json`, so the app's server goes in the member's own
+  // workspace, merged by name, with a fresh broker token each start, and comes
+  // out again at teardown. The hook bridge names its calls mcp__md-mail__*, so
+  // the mail gate checks them as it checks a Claude member's. Connectors stay
+  // Claude only (the Access tab says so).
+  if (provider === 'antigravity' && opts.hive?.id && opts.hive.role !== 'worker' && integrationBroker.running()) {
+    const agentId = opts.hive.id;
+    const cfg = readConfig();
+    const workspace = opts.cwd ? expandTilde(opts.cwd) : null;
+    if (workspace && SHOW_MAILBOXES && hasMailTools(cfg.agentCapabilities?.[agentId])) {
+      try {
+        const token = integrationBroker.grant(opts.id, [], agentId);
+        const env = { MD_BROKER_URL: integrationBroker.url(), MD_BROKER_TOKEN: token };
+        writeAgyMailServer(workspace, { command: hive.agyNodeCommand(), args: [mdMailScriptPath()], env });
+        agyMailWorkspaces.set(agentId, workspace);
+      } catch (e) { console.error('[mail] antigravity md-mail config:', e); }
+    }
+  }
   if (provider === 'codex') {
     const cfg = readConfig();
     const replacement = codexSpawnModel(cfg, { forGod: !!opts.hive?.isGod });
@@ -4524,6 +4948,7 @@ ipcMain.handle('pty:kill', (_evt, id: string, opts?: unknown) => {
   const res = ptyManager.kill(id);
   teardownPty(id, { keepWorktree: restart });
   // The owner closed it: it no longer waits on Claude, so no card or restart.
+  if (claudeBlocked.get(id)?.said) noticeEngineSetup(id);
   claudeBlocked.delete(id);
   return res;
 });
@@ -4726,9 +5151,6 @@ ipcMain.handle('config:update', (_evt, patch: Partial<HarnessConfig>) => {
   }
   return next;
 });
-ipcMain.handle('config:setAgentTokenCap', (_evt, agentId: unknown, tokenCap: unknown) =>
-  setAgentTokenCap(agentId, tokenCap)
-);
 ipcMain.handle('config:ensureHome', (_evt, path: unknown) => {
   if (typeof path !== 'string' || path.length === 0) return { ok: false, error: 'invalid path' };
   return ensureHarnessHome(path);
@@ -4739,7 +5161,11 @@ ipcMain.handle('config:ensureHome', (_evt, path: unknown) => {
 // optionally MOVING the existing hive + palace and relaunching so every service
 // re-binds against the new root. mode: 'move' copies the data (old kept as a
 // safety net), 'fresh' just re-points and bootstraps an empty home.
-ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
+ipcMain.handle('config:changeHome', (_evt, payload: unknown) => changeHome(payload));
+
+/** The switch's main side: the business menu's rows, Settings and a reminder's
+ *  Open it all go through here, so each does the same (OV4). */
+async function changeHome(payload: unknown): Promise<{ ok: boolean; error?: string; guard?: 'otherBusiness' | 'newBusiness'; closing?: boolean }> {
   const p = (payload ?? {}) as { newHome?: unknown; mode?: unknown };
   if (typeof p.newHome !== 'string' || !p.newHome) return { ok: false, error: 'invalid newHome' };
   const mode: 'move' | 'fresh' = p.mode === 'fresh' ? 'fresh' : 'move';
@@ -4802,7 +5228,7 @@ ipcMain.handle('config:changeHome', async (_evt, payload: unknown) => {
     }
   }
   return switchOffice(newHome, mode, oldHome);
-});
+}
 
 /** A switch waiting for closing time to finish (D10). */
 let pendingSwitch: { newHome: string; mode: 'move' | 'fresh'; oldHome: string | null } | null = null;
@@ -4812,7 +5238,12 @@ let pendingSwitch: { newHome: string; mode: 'move' | 'fresh'; oldHome: string | 
  *  this never returns; a failed copy keeps the open office running. */
 function switchOffice(newHome: string, mode: 'move' | 'fresh', oldHome: string | null): { ok: true } | { ok: false; error: string } {
   // "Closed since" in the business menu (DT1); a move is the same office going on.
-  if (mode === 'fresh') { try { noteOfficeClosed(); } catch (e) { console.error('[changeHome] note closed:', e); } }
+  if (mode === 'fresh') {
+    // What waits here, saved last for the reminder while it is closed; nothing
+    // this process hears after lands on any business (E4).
+    try { closedReminder.closeNow(); } catch (e) { console.error('[changeHome] closed reminder:', e); }
+    try { noteOfficeClosed(); } catch (e) { console.error('[changeHome] note closed:', e); }
+  }
   // Tear down everything bound to the OLD root before copying, so nothing writes
   // mid-copy — a live git commit into hive/.git would otherwise be copied as a
   // half-written object and corrupt the moved repo.
@@ -4842,6 +5273,8 @@ function switchOffice(newHome: string, mode: 'move' | 'fresh', oldHome: string |
 
   // Repoint config and relaunch so every service re-bootstraps against newHome.
   // (Identical recovery path to resetAll — relaunch is the clean re-bind.)
+  // The relaunched app counts the new office; nothing more is sent from here.
+  try { officeCount.stop(); } catch (e) { console.error('[changeHome] officeCount.stop:', e); }
   allowQuit = true;
   // The old office's running time and buffered points land before the switch.
   try { pulseTelemetry.runningPause(officeStopped()); pulseTelemetry.flush(); } catch (e) { console.error('[changeHome] pulse flush:', e); }
@@ -4931,7 +5364,8 @@ ipcMain.handle('backup:reopen', () => { allowQuit = true; restartApp(app); retur
 // ─── Address suggestions (shared/photon.ts) ──────────────────────────────────
 // What the owner typed in the street field goes to Photon (OpenStreetMap, free,
 // no key); the answers fill the address. Asked only from the street field, at
-// most every 300 ms, with a short wait; a recent answer is reused. Any failure
+// most every 300 ms, with a short wait; a recent answer is reused. Too soon
+// after the last ask is busy, not a failure: the field asks again. Any failure
 // is no suggestions: the fields are typed by hand as before. The request names
 // only the app, never the owner.
 const addressCache = new Map<string, AddressSuggestion[]>();
@@ -4942,7 +5376,7 @@ ipcMain.handle('address:suggest', async (_evt, typed: unknown, lang: unknown) =>
   const hit = addressCache.get(url);
   if (hit) return { ok: true, suggestions: hit };
   const now = Date.now();
-  if (now - addressLastAt < 300) return { ok: false };
+  if (now - addressLastAt < 300) return { ok: false, busy: true };
   addressLastAt = now;
   try {
     const res = await net.fetch(url, { headers: { 'User-Agent': `DontBeMichael/${app.getVersion()} (open source desktop app)` }, signal: AbortSignal.timeout(4000) });
@@ -4957,7 +5391,11 @@ ipcMain.handle('address:suggest', async (_evt, typed: unknown, lang: unknown) =>
 });
 
 /** The business menu and Settings' Your businesses (DT1, DT2). */
-ipcMain.handle('office:list', () => listBusinesses());
+ipcMain.handle('office:list', () => closedReminder.decorate(listBusinesses()));
+// Remind me again for a closed business (idle-business-reminder.md, D5).
+ipcMain.handle('office:snoozeReminder', (evt, id: unknown, until: unknown) => (fromAppPage(evt) ? closedReminder.snooze(id, until) : false));
+// Needs you in the open window: saved for the reminder shown once it closes.
+ipcMain.handle('needsYou:report', (evt, r: unknown) => { if (fromAppPage(evt)) closedReminder.report(r); });
 ipcMain.handle('office:relocate', (_evt, id: unknown, path: unknown) =>
   typeof id === 'string' && typeof path === 'string' && path ? relocateBusiness(id, resolve(expandTilde(path))) : { ok: false, error: 'notFound' });
 // Add a business over the open one (DT3): its answers go to its own entry.
@@ -5400,32 +5838,102 @@ ipcMain.handle('mail:setSendOnly', (_evt, agentId: unknown, grant: unknown) => {
 let googleSigningIn = false;
 // The page of the sign in now waiting, so a closed tab can be opened again.
 let googleSignInUrl: string | null = null;
+// Cancels the sign in now waiting (the dialog's Cancel or Escape).
+let googleSignInAbort: AbortController | null = null;
+
+/** One browser sign in at a time, for a Google account (Settings, Google) or
+ *  a Gmail mailbox (Settings, Mailboxes; docs/designs/gmail-signin.md, eng
+ *  A2): the guard, Reopen and Cancel are shared, so two can never race. */
+async function runBrowserSignIn(scopes: readonly string[], loginHint: unknown): Promise<Awaited<ReturnType<typeof googleSignIn>>> {
+  if (!googleClient) return { ok: false, reason: 'This build has no Google sign in. The official download includes it.' };
+  if (googleSigningIn) return { ok: false, reason: 'A Google sign in is already open in your browser. Finish it there first.' };
+  googleSigningIn = true;
+  const abort = new AbortController();
+  googleSignInAbort = abort;
+  try {
+    return await googleSignIn({
+      client: googleClient,
+      scopes,
+      loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.trim().slice(0, 320) : undefined,
+      openExternal: (url) => shell.openExternal(url),
+      onUrl: (url) => { googleSignInUrl = url; },
+      signal: abort.signal
+    });
+  } finally {
+    googleSigningIn = false;
+    googleSignInUrl = null;
+    if (googleSignInAbort === abort) googleSignInAbort = null;
+  }
+}
 ipcMain.handle('google:get', () => {
   const cfg = readConfig();
-  return { available: SHOW_GOOGLE && !!googleClient, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
+  return { available: SHOW_GOOGLE && !!googleClient, gmail: GMAIL_SIGNIN, accounts: SHOW_GOOGLE ? cfg.google ?? [] : [] };
 });
 ipcMain.handle('google:signIn', async (evt, services: unknown, loginHint: unknown) => {
   if (!SHOW_GOOGLE || !fromAppPage(evt)) return { ok: false, reason: 'Google is not available.' };
   if (!googleClient) return { ok: false, reason: 'This build has no Google sign in. The official download includes it.' };
-  if (googleSigningIn) return { ok: false, reason: 'A Google sign in is already open in your browser. Finish it there first.' };
   const wanted = Array.isArray(services) ? GOOGLE_SERVICES.filter((s) => services.includes(s)) : [...GOOGLE_SERVICES];
-  googleSigningIn = true;
-  try {
-    const res = await googleSignIn({
-      client: googleClient,
-      scopes: scopesFor(wanted.length ? wanted : GOOGLE_SERVICES),
-      loginHint: typeof loginHint === 'string' && loginHint.includes('@') ? loginHint.slice(0, 320) : undefined,
-      openExternal: (url) => shell.openExternal(url),
-      onUrl: (url) => { googleSignInUrl = url; }
-    });
-    if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
-    const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
-    if (saved.ok) closeGoogleCard(saved.account.id, `${saved.account.email} is signed in again.`);
-    return saved;
-  } finally {
-    googleSigningIn = false;
-    googleSignInUrl = null;
+  // Signing an account in again keeps Gmail for its signed in mailboxes: a
+  // refused grant is gone at Google, so include_granted_scopes alone would
+  // not bring Gmail back (docs/designs/gmail-signin.md, D-DR3).
+  const cfg = readConfig();
+  const hinted = typeof loginHint === 'string' ? loginHint.trim().toLowerCase() : '';
+  const acct = hinted ? (cfg.google ?? []).find((a) => a.email.toLowerCase() === hinted) : undefined;
+  const keepsMail = GMAIL_SIGNIN && !!acct?.mail && (cfg.mailboxes ?? []).some((m) => m.auth === 'google' && m.googleAccountId === acct.id);
+  const scopes = scopesFor(wanted.length ? wanted : GOOGLE_SERVICES);
+  const res = await runBrowserSignIn(keepsMail ? [...scopes, GMAIL_SCOPE] : scopes, loginHint);
+  if (!res.ok) return { ok: false, reason: res.reason, cancelled: res.cancelled === true };
+  const saved = saveGoogleSignIn(googleAdmin, res.email, res.tokens.refresh_token, res.tokens.scope, keyFingerprint(googleClient));
+  if (saved.ok) {
+    closeGoogleCard(saved.account.id, `${saved.account.email} is signed in again.`);
+    googleSignedInAgain(saved.account.id);
   }
+  return saved;
+});
+/** The dialog's Cancel or Escape while the browser sign in waits. */
+ipcMain.handle('google:cancelSignIn', (evt) => {
+  if (!fromAppPage(evt) || !googleSignInAbort) return { ok: false };
+  googleSignInAbort.abort();
+  return { ok: true };
+});
+/** A Gmail mailbox through Sign in with Google (docs/designs/gmail-signin.md):
+ *  add one, fix one, or switch one from its app password (`id`). */
+ipcMain.handle('mail:googleSignIn', async (evt, input: unknown) => {
+  if (!GMAIL_SIGNIN || !fromAppPage(evt) || !googleClient) return { ok: false, kind: 'unsupported', reason: 'Gmail sign in is not in this build.' };
+  if (!input || typeof input !== 'object') return { ok: false, kind: 'invalid', reason: 'Nothing to save.' };
+  const i = input as { id?: unknown; provider?: unknown; address?: unknown };
+  const address = typeof i.address === 'string' ? i.address.trim() : '';
+  const id = typeof i.id === 'string' ? i.id : undefined;
+  const provider: 'gmail' | 'google-workspace' = i.provider === 'google-workspace' ? 'google-workspace' : 'gmail';
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) return { ok: false, kind: 'invalid', reason: 'That does not look like an email address.' };
+  const before = id ? (readConfig().mailboxes ?? []).find((m) => m.id === id) : undefined;
+  // Ids and fixed words only, never an address or a token (Section 8).
+  console.log(`[mail] gmail sign in: start (${before ? `${before.auth === 'google' ? 'fix' : 'switch'} ${before.id}` : 'new'})`);
+  // Signing in for Gmail keeps the account's Calendar and Drive: a refused
+  // grant is gone at Google, so include_granted_scopes alone would not bring
+  // them back (the mirror of keepsMail in google:signIn).
+  const held = (readConfig().google ?? []).find((a) => a.email.toLowerCase() === address.toLowerCase())?.services ?? [];
+  const res = await runBrowserSignIn(held.length ? [...scopesFor(held), GMAIL_SCOPE] : gmailScopes(), address);
+  if (!res.ok) console.log(`[mail] gmail sign in: browser ${res.cancelled ? 'cancelled' : 'refused'}`);
+  if (!res.ok) return { ok: false, kind: res.cancelled ? 'cancelled' : 'auth', reason: res.reason, cancelled: res.cancelled === true };
+  try { evt.sender.send('mail:googleSignInTesting'); } catch { /* window gone */ }
+  const client = googleClient;
+  const out = await saveGmailSignIn(mailService, mailAdmin, {
+    saveAccount: (email, refreshToken, scope) => saveGoogleSignIn(googleAdmin, email, refreshToken, scope, keyFingerprint(client)),
+    prime: (accountId, token, expiresIn) => googleTokens.prime(accountId, token, expiresIn)
+  }, PROVIDER_PRESETS, { id, provider, address }, {
+    email: res.email, refreshToken: res.tokens.refresh_token, accessToken: res.tokens.access_token, expiresIn: res.tokens.expires_in, scope: res.tokens.scope
+  });
+  console.log(out.ok ? `[mail] gmail sign in: saved ${out.record.id}` : `[mail] gmail sign in: not saved (${out.kind})`);
+  if (out.ok) {
+    if (out.record.googleAccountId) {
+      closeGoogleCard(out.record.googleAccountId, `${out.record.address} is signed in again.`);
+      googleSignedInAgain(out.record.googleAccountId);
+    }
+    if (before) closeMailboxCard(out.record.id, `${out.record.address} is connected again.`);
+    else mailboxNotes.mailboxAdded(out.record.address);
+  }
+  return out;
 });
 ipcMain.handle('google:reopen', async (evt) => {
   if (!fromAppPage(evt) || !googleSignInUrl) return { ok: false };
@@ -5433,7 +5941,10 @@ ipcMain.handle('google:reopen', async (evt) => {
 });
 ipcMain.handle('google:remove', async (evt, accountId: unknown) => {
   if (!fromAppPage(evt) || typeof accountId !== 'string') return { ok: false, revoked: false, affected: [] };
+  // Mailboxes signed in through this account stop (GS-5): the window warned.
+  const linked = (readConfig().mailboxes ?? []).filter((m) => m.auth === 'google' && m.googleAccountId === accountId).map((m) => m.id);
   const res = await removeGoogleAccount(googleAdmin, accountId);
+  for (const id of linked) mailService.close(id);
   closeGoogleCard(accountId, 'The Google account was removed in Settings.');
   return res;
 });
@@ -5442,6 +5953,13 @@ ipcMain.handle('google:setCapability', (evt, agentId: unknown, accountId: unknow
   // Research holds no office data (issue #230).
   if (agentId === RESEARCH_ID) return { ok: false, restartNeeded: false };
   return setGoogleCapability(googleAdmin, agentId, accountId, service as GoogleService, level === null ? null : (level as GoogleLevel));
+});
+
+// The Today card asks on its minute tick (A1); `wait` waits for a read it starts.
+ipcMain.handle('today:get', async (evt, opts: unknown) => {
+  if (!fromAppPage(evt)) return { accounts: [] };
+  // Only a finite maxAgeMs up to 15 minutes and asked === true pass (todayGetArgs).
+  return todayCalendar.get(todayGetArgs(opts));
 });
 
 // ─── IPC: WhatsApp (docs/designs/whatsapp-channel.md) ─────────────────────────
@@ -5465,6 +5983,7 @@ ipcMain.handle('whatsapp:remove', (evt) => {
   if (!fromAppPage(evt)) return { ok: false, affected: [] };
   const res = removeWhatsApp(whatsappAdmin);
   closeWhatsAppCard('WhatsApp was removed in Settings.');
+  closeWhatsAppQuietCard('WhatsApp was removed in Settings.');
   try { const ledger = hive.tasks() as { tasks?: HiveTask[] }; if ((ledger?.tasks ?? []).some((t) => t?.id === 'whatsapp-no-holder' && t.status !== 'done')) hive.patchTask('whatsapp-no-holder', { status: 'done', result: 'WhatsApp was removed in Settings.' }); } catch { /* best-effort */ }
   return res;
 });
@@ -5602,10 +6121,20 @@ ipcMain.handle('github:setRepos', (_evt, agentId: unknown, cap: unknown) => {
 });
 ipcMain.handle('calendarHeld:list', () => (SHOW_GOOGLE ? calendarHeld.waiting().filter((h) => memberPresent(h.agentId)) : []));
 ipcMain.handle('calendarHeld:decide', async (evt, id: unknown, decision: unknown) => {
-  if (!fromAppPage(evt) || typeof id !== 'string' || (decision !== 'approve' && decision !== 'decline')) return { ok: false };
+  if (!fromAppPage(evt) || typeof id !== 'string' || (decision !== 'approve' && decision !== 'decline' && decision !== 'retime')) return { ok: false };
   try { return await calendarHeld.decide(id, decision); } catch (e) { console.error('[calendar] decide', e); return { ok: false }; }
 });
 ipcMain.handle('githubHeld:list', () => githubHeld.waiting().filter((h) => memberPresent(h.agentId)));
+ipcMain.handle('memberAsks:list', () => memberAsks.waiting().filter((a) => memberPresent(a.agentId)));
+ipcMain.handle('memberAsks:decide', (evt, id: unknown, decision: unknown, note: unknown) => {
+  if (!fromAppPage(evt) || typeof id !== 'string' || (decision !== 'once' && decision !== 'always' && decision !== 'deny')) return { ok: false };
+  try { return { ok: memberAsks.decide(id, decision, typeof note === 'string' ? note : undefined) }; } catch (e) { console.error('[asks] decide', e); return { ok: false }; }
+});
+ipcMain.handle('memberAsks:rules', (_evt, agentId: unknown) => (typeof agentId === 'string' ? memberAsks.rulesOf(agentId) : []));
+ipcMain.handle('memberAsks:removeRule', (evt, agentId: unknown, words: unknown) => {
+  if (!fromAppPage(evt) || typeof agentId !== 'string' || typeof words !== 'string') return { ok: false };
+  try { return { ok: memberAsks.removeRule(agentId, words) }; } catch (e) { console.error('[asks] remove rule', e); return { ok: false }; }
+});
 ipcMain.handle('githubHeld:decide', (_evt, id: unknown, decision: unknown, note: unknown) => {
   if (typeof id !== 'string' || (decision !== 'approve' && decision !== 'decline' && decision !== 'changes')) return { ok: false };
   try { return { ok: githubHeld.decide(id, decision, typeof note === 'string' ? note : undefined) }; } catch (e) { console.error('[github] decide', e); return { ok: false }; }
@@ -6057,7 +6586,7 @@ function recordOwnerAnswerKeys(keys: string[]): void {
   writeConfig({ ownerAnswerKeys: [...new Set([...prior, ...keys])].slice(-OWNER_ANSWER_KEYS_MAX) });
 }
 
-ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unknown) => {
+ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unknown, nthArg: unknown) => {
   if (typeof id !== 'string' || !id || !patch || typeof patch !== 'object' || Array.isArray(patch)) {
     return { ok: false, error: 'invalid task patch' };
   }
@@ -6074,14 +6603,22 @@ ipcMain.handle('hive:patchTask', (_evt, id: unknown, patch: unknown, index: unkn
   const qa = (patch as { humanQA?: unknown }).humanQA;
   if (!Array.isArray(qa)) return { ok: false, landed: false, error: 'no Ask me answers in the patch' };
   if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) return { ok: false, landed: false, error: 'no question picked for the answer' };
+  // Two cards can share an id until Michael splits them: the answer goes to
+  // the one it was given on, never the first with that id (ship review, 2026-12-15).
+  const shown = typeof nthArg === 'number' && Number.isInteger(nthArg) && nthArg > 0 ? nthArg : 0;
   const ledger = hive.tasks() as { tasks?: HiveTask[] };
-  const onDisk = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).find((t) => t?.id === id)?.humanQA ?? [];
+  // The window counts cards as the owner sees them, without Triage (ownerLedger):
+  // count the same way, then find that card among all with the id.
+  const sameId = (Array.isArray(ledger?.tasks) ? ledger.tasks : []).filter((t) => t?.id === id);
+  const nth = sameId.indexOf(sameId.filter((t) => t?.status !== 'triage')[shown] as HiveTask);
+  if (nth < 0) return { ok: false, landed: false, error: 'that card is not on the board any more' };
+  const onDisk = sameId[nth]?.humanQA ?? [];
   // The renderer's list is a few seconds old, so it only adds answers to
   // questions still open on disk: a newer ask, a changed question or a
   // withdrawal written since all stand (askMeRouting.ts mergeHumanQA).
   const { humanQA, added } = mergeHumanQA(onDisk, qa, index);
   if (!added.length) return { ok: true, landed: false };
-  const ok = hive.patchTask(id, { humanQA: humanQA as HiveTask['humanQA'] });
+  const ok = hive.patchTask(id, { humanQA: humanQA as HiveTask['humanQA'] }, nth);
   const keys = answerKeysOf(id, added.map((i) => humanQA[i]));
   if (ok && keys.length) { recordOwnerAnswerKeys(keys); ownerAnswerRetry.answered(Date.now()); }
   return { ok, landed: ok };
@@ -6260,6 +6797,33 @@ ipcMain.handle('hero:payload', async (_evt, force: unknown) =>
 const MODEL_CATALOG_CACHE = () => join(app.getPath('userData'), 'model-catalog.json');
 ipcMain.handle('models:catalog', async (_evt, force: unknown) =>
   loadModelCatalog(MODEL_CATALOG_CACHE(), { force: force === true }));
+/** What the new model card needs beyond the list and the team
+ *  (shared/newModels.ts): the Claude Code a member would start on, the model
+ *  new hires get, and what the owner put off. */
+ipcMain.handle('models:context', async (): Promise<NewModelContext> => {
+  const cfg = readConfig();
+  const bin = ptyManager.commandPath(tokenizeCommand(cfg.defaultCommand || 'claude')[0] ?? 'claude');
+  return {
+    ready: !!cfg.onboardingComplete,
+    cliVersion: bin ? await claudeCliVersion(bin).catch(() => null) : null,
+    ...(cfg.defaultModel && inferAgentProvider(cfg.defaultCommand) === 'claude' ? { newHires: cfg.defaultModel } : {}),
+    notNow: cfg.newModelsNotNow ?? {}
+  };
+});
+/** The one short test before anyone moves to a model (modelTest.ts). Only a
+ *  Claude model on the list: the id becomes a --model value. */
+ipcMain.handle('models:test', async (_evt, model: unknown): Promise<ModelTestResult> => {
+  if (typeof model !== 'string' || !listsModel('claude', model, app.getVersion(), [savedModelCatalog(), bakedModelCatalog as ModelCatalog])) {
+    try { hive.appendLog({ kind: 'model-test', model: 'not on the list', result: 'unchecked' }); } catch { /* best-effort */ }
+    return 'unchecked';
+  }
+  // The standing check's folder: empty, trusted, only the app writes there.
+  const cwd = officeDataPath(STANDING_CHECK_DIR);
+  try { mkdirSync(cwd, { recursive: true }); ensureClaudePermissionsAccepted(cwd); } catch { /* the test says it could not run */ }
+  const result = await testModel(model, runHiddenClaude, { cwd, command: readConfig().defaultCommand ?? 'claude', env: memory.env() });
+  try { hive.appendLog({ kind: 'model-test', model, result }); } catch { /* best-effort */ }
+  return result;
+});
 
 /** The business types onboarding offers, each with its core agents merged in.
  *  A pack that fails to load is reported rather than thrown: onboarding's first
@@ -6497,10 +7061,21 @@ function codexPathFast(): string | null {
  *  (pty id → was it Michael). Each stays until that terminal starts ready on
  *  Claude or on another engine. Once ready, exactly these restart; a member in
  *  it makes the step and the card apply even when Michael runs on another engine. */
-const claudeBlocked = new Map<string, { god: boolean }>();
+const claudeBlocked = new Map<string, ClaudeBlocked>();
 /** Codex members held until the owner's Codex sign in is ready, or until their
  *  old Claude PTY is restarted on Codex. */
 const codexBlocked = new Set<string>();
+/** From here the sign in check alone decides (#869): it agreed that Claude is
+ *  signed out, or the owner signed in again or saved a new key. */
+function settleSaidSignedOut(): void {
+  for (const b of claudeBlocked.values()) delete b.said;
+}
+/** The sign in as the app last knew it, in fixed words for an exit's report. */
+function signInFacts(): Record<string, string> {
+  const key = readConfig().claudeAuth === 'apiKey';
+  const known = key ? integrations.hasSecret(providerKeyRef('anthropic')) : claudeAuth.last()?.signedIn;
+  return { signin: known === undefined ? 'unknown' : known ? 'in' : 'out', auth: key ? 'key' : 'account' };
+}
 /** Tell the step and Ask me to look again: the first notice at once, any more
  *  inside 2 s once at its end (a team restore sends one per member). */
 const noticeEngineSetup = makeNoticeCoalescer((id) => {
@@ -6540,6 +7115,9 @@ function codexAuthStatus(path: string): Promise<boolean | null> {
     });
   });
 }
+// Whether Antigravity can keep a member in its sandbox here (D4): the member
+// page greys the engine with the reason when it cannot.
+ipcMain.handle('engine:agySandbox', (): { ok: boolean; reason?: string } => agySandboxSupport(process.platform, osRelease()));
 ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<EngineSetupStatus> => {
   const cfg = readConfig();
   const p = typeof provider === 'string' && provider ? provider : (cfg.godProvider ?? DEFAULT_OFFICE_ENGINE);
@@ -6571,8 +7149,10 @@ ipcMain.handle('engineSetup:status', async (_e, provider?: unknown): Promise<Eng
     claudePath: isClaude || teamNeedsClaude ? claudePathFast() : null,
     claudeAuth: cfg.claudeAuth,
     hasKey: () => integrations.hasSecret(providerKeyRef('anthropic')),
-    authStatus: (path) => claudeAuth.read(path)
+    authStatus: (path) => claudeAuth.read(path),
+    said: saidSignedOut(claudeBlocked.values())
   });
+  if (status.applies && status.signedIn === false) settleSaidSignedOut();
   // Ready now: the terminals that could not start. Each leaves the list when it
   // actually starts on Claude (spawnAgentCore), so every reader sees the same.
   if (status.applies && !status.needed && claudeBlocked.size) return { ...status, restart: [...claudeBlocked.keys()] };
@@ -6638,6 +7218,7 @@ ipcMain.handle('engineSetup:useApiKey', async (_e, raw: unknown): Promise<{ ok: 
   const saved = integrations.setSecret(providerKeyRef('anthropic'), key);
   if (!saved.ok) return { ok: false, error: 'store' };
   writeConfig({ claudeAuth: 'apiKey' });
+  settleSaidSignedOut();
   try { liveWebContents()?.send('engineSetup:changed', { id: 'api-key', exitCode: null }); } catch { /* window gone */ }
   accountSignInFromKey = false;
   claudeAuthChanged();
@@ -6653,7 +7234,9 @@ ipcMain.handle('engineSetup:useApiKey', async (_e, raw: unknown): Promise<{ ok: 
  *  working, checks again. */
 function claudeAuthChanged(): void {
   try { liveWebContents()?.send('office:restartClaude', runningClaudePtys()); } catch { /* window gone */ }
-  if (stopNeedsOwner(officeBreak.view())) ownerRetryOffice();
+  // A plan limit checks too: another sign in may be on a plan that is not at
+  // its limit (issue 847). Nothing waiting, nothing happens.
+  ownerRetryOffice();
 }
 
 /** The terminals of agents on Claude that are running now. */
@@ -6795,10 +7378,12 @@ ipcMain.handle('clipboard:saveImage', async () => {
  *  and the closing-time conclusion (after the god confirmed the floor saved). */
 function teardownAndQuit(): void {
   allowQuit = true;
+  try { closedReminder.closeNow(); } catch (e) { console.error('[quit] closed reminder:', e); }
   try { noteOfficeClosed(); } catch (e) { console.error('[quit] note closed:', e); }
   // Each teardown step is best-effort: a throw here (e.g. a dying child or a
   // half-torn-down socket) must never abort the quit or pop a crash dialog.
   try { clearMissionTimers(); } catch (e) { console.error('[quit] clearMissionTimers:', e); }
+  try { officeCount.stop(); } catch (e) { console.error('[quit] officeCount.stop:', e); }
   try { stopAlwaysOnBeats(); } catch (e) { console.error('[quit] stopAlwaysOnBeats:', e); }
   try { integrationBroker.stop(); } catch (e) { console.error('[quit] broker.stop:', e); }
   try { mailService.closeAll(); } catch (e) { console.error('[quit] mail.closeAll:', e); }
@@ -6861,10 +7446,27 @@ const closingTime = new ClosingTimeController(
   // at their next hook boundary instead of waiting for a Stop.
   control,
   // A member that isn't reporting has its mail held: closing time can't reach
-  // it, so it is shown apart and not waited on (owner, 2026-10-17).
-  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold'
+  // it, so it is shown apart and not waited on (owner, 2026-10-17). So is one
+  // a break holds while Michael, on another engine, still runs (issue 847).
+  (agentId) => mailFor(silentWatch?.episode(agentId)) === 'hold' || heldByBreak(officeBreak.view(), hive.registry().agents[agentId]?.provider),
+  // A member stuck on a prompt only a person could answer can't confirm
+  // either: shown apart and not waited on (2026-12-14).
+  (agentId) => hookServer.isStuck(agentId),
+  // A break that holds Michael: nobody on the Claude plan can work or confirm,
+  // so the office closes without waiting (issue 847).
+  () => {
+    const reg = hive.registry();
+    return heldByBreak(officeBreak.view(), reg.agents[reg.godId ?? 'god']?.provider);
+  }
 );
 closingTimeRef = closingTime;
+hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
+// A member still stuck after the app's restart is almost always the app's
+// fault (a member should never stop on a prompt): one report per episode,
+// fixed fields only, never what the member was doing (eng review 2026-12-16, D3).
+hookServer.onAskFailed = (agentId) => failures.reportFailure('member-ask-failed', undefined, { agentId, detail: 'store-unsaved' });
+hookServer.onStuckReport = (agentId, facts) =>
+  failures.reportFailure('agent-stuck', undefined, { agentId, detail: `${facts.tool}:${facts.restarted ? 'restarted' : 'no-window'}`, context: { asked: facts.asked } });
 hive.setRoutedObserver((msg, targets) => closingTime.onRouted(msg, targets));
 // A dev build quits instead of reopening, so the dialog must not say "Reopening".
 ipcMain.handle('app:startClosingTime', (_evt, opts?: { relaunch?: boolean }) =>
@@ -6892,6 +7494,7 @@ ipcMain.handle('app:closingTimeSaid', (_evt, ids: unknown) => {
 function stopForReset(tag: string, opts: { keepPersist?: boolean } = {}): void {
   const step = (name: string, fn: () => void): void => { try { fn(); } catch (e) { console.error(`[${tag}] ${name}:`, e); } };
   step('clearMissionTimers', () => clearMissionTimers());
+  step('officeCount.stop', () => officeCount.stop());
   step('stopAlwaysOnBeats', () => stopAlwaysOnBeats());
   step('broker.stop', () => integrationBroker.stop());
   step('mail.closeAll', () => mailService.closeAll());
@@ -7025,12 +7628,13 @@ ipcMain.handle('app:resetMemory', async () => {
     sessions,
     projectDirsOf: projectDirs,
     gitTop: gitTopOf,
-    research: { id: RESEARCH_ID, desk: researchDesk() }
+    research: { id: RESEARCH_ID, desk: researchDesk() },
+    agyHome: join(homedir(), '.gemini', 'antigravity-cli')
   });
   // Marked before the erase, so a reset cut short (the app killed, power lost)
   // still shows in the log.
   hive.appendLog({ kind: 'memory-reset-start', members: memberIds, targets: targets.length });
-  const result = eraseMemoryTargets(targets, [hiveRoot, claudeProjectsRoot()]);
+  const result = eraseMemoryTargets(targets, [hiveRoot, claudeProjectsRoot(), join(homedir(), '.gemini', 'antigravity-cli')]);
   if (result.failed.length) console.error('[memory reset] could not remove:', result.failed);
   if (result.refused.length) console.error('[memory reset] refused (outside its folders):', result.refused);
   hive.forgetSessions({
@@ -7152,10 +7756,9 @@ ipcMain.handle('missions:upsert', (_evt, mission: unknown): MissionOpResult => {
 });
 // ─── IPC: Pulse (docs/designs/team-performance.md) ───────────────────────────
 // The detected Claude plan and its list price, for Settings > Agents.
-ipcMain.handle('claude:plan', () => {
-  const id = readClaudePlan();
-  return { label: id ? PLAN_LABELS[id] : null, listMonthly: id ? PLAN_PRICES[id] : null };
-});
+// On Team, the seat's price when Claude Code's record names the seat; when it
+// does not, `seatUnknown` asks the owner which seat (Standard or Premium).
+ipcMain.handle('claude:plan', () => detectedPlanView(readClaudeAccount()));
 // The held tile's list (owner, 2026-10-16): two times, checked here.
 ipcMain.handle('pulse:held', (_evt, fromMs: unknown, toMs: unknown) =>
   (typeof fromMs === 'number' && typeof toMs === 'number' && Number.isFinite(fromMs) && Number.isFinite(toMs) ? pulse.held(fromMs, toMs) : []));
@@ -7234,7 +7837,7 @@ const runCompare = new RunCompare({
   // The private record only: hive/log.jsonl is writable by members' shells.
   transcriptsOf: (agentId) => [...(transcriptsFromRecord(hive.privateSessionsText()).get(agentId)?.values() ?? [])],
   projectsRoot: claudeProjectsRoot,
-  runModel: (prompt) => {
+  runModel: (prompt, ready) => {
     const cfg = readConfig();
     // An empty folder only the app writes, never the office folder: no
     // CLAUDE.md a member left there can steer the suggestion (as standingFit).
@@ -7255,7 +7858,8 @@ const runCompare = new RunCompare({
       isolateConfig: true,
       thinking: false,
       env: memory.env(),
-      timeoutMs: RUN_COMPARE_TIMEOUT_MS
+      timeoutMs: RUN_COMPARE_TIMEOUT_MS,
+      ...(ready ? { answerReady: ready } : {})
     });
   },
   memberName: (agentId) => { try { return hive.registry().agents[agentId]?.name?.trim() || agentId; } catch { return agentId; } },
@@ -7319,7 +7923,7 @@ const caseStudy = new CaseStudyService({
   missions: () => readConfig().missions ?? [],
   tools: caseStudyTools,
   figures: (r) => { try { pulseTelemetry.flush(); } catch { /* the figures read what is saved */ } return pulse.caseStudyFigures(r); },
-  runModel: (prompt) => {
+  runModel: (prompt, ready) => {
     const cfg = readConfig();
     // An empty folder only the app writes, as the run comparison's.
     const cwd = officeDataPath(CASE_STUDY_DIR);
@@ -7328,7 +7932,7 @@ const caseStudy = new CaseStudyService({
       engine: cfg.godProvider ?? DEFAULT_OFFICE_ENGINE, engineModel: cfg.godModel, model: RUN_COMPARE_MODEL, cwd,
       command: cfg.defaultCommand ?? providerPreset(DEFAULT_OFFICE_ENGINE).defaultCommand, noTools: true, settingSources: 'user',
       settingsJson: JSON.stringify({ disableAllHooks: true }), dropTranscript: true, isolateConfig: true, thinking: false,
-      env: memory.env(), timeoutMs: CASE_DRAFT_TIMEOUT_MS
+      env: memory.env(), timeoutMs: CASE_DRAFT_TIMEOUT_MS, ...(ready ? { answerReady: ready } : {})
     });
   },
   readLogo: () => {
@@ -7385,6 +7989,15 @@ const caseStudy = new CaseStudyService({
 });
 ipcMain.handle('caseStudy:prepare', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.prepare(i) : { state: 'idle' }; });
 ipcMain.handle('caseStudy:status', () => caseStudy.status());
+// The mic button in Michael's chat boxes (issue 855): on a Mac it opens the
+// system's own Dictation in the focused box, the same as Fn twice. macOS owns
+// the microphone and its permission; the app's own media gate stays closed.
+// Elsewhere there is no native route the app can start, so it answers false.
+ipcMain.handle('dictation:start', (evt) => {
+  if (process.platform !== 'darwin' || !fromAppPage(evt)) return false;
+  Menu.sendActionToFirstResponder('startDictation:');
+  return true;
+});
 ipcMain.handle('caseStudy:seen', (evt) => { if (!fromAppPage(evt)) return false; caseStudy.seen(); return true; });
 ipcMain.handle('caseStudy:open', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.open(i) : null; });
 ipcMain.handle('caseStudy:draft', (_evt, input: unknown) => { const i = caseInput(input); return i ? caseStudy.draft(i) : { ok: false, reason: 'failed' }; });
@@ -7408,9 +8021,9 @@ ipcMain.handle('caseStudy:savePdf', async (_evt, input: unknown, openMailApp: un
   if (openMailApp === true) { const url = caseStudy.mailto(i); if (url) void shell.openExternal(url).catch(() => undefined); }
   return { ok: true, path: paths.pdf };
 });
-ipcMain.handle('caseStudy:send', (_evt, input: unknown, mailbox: unknown, permission: unknown) => {
+ipcMain.handle('caseStudy:send', (_evt, input: unknown, mailbox: unknown) => {
   const i = caseInput(input);
-  return i ? caseStudy.send(i, mailbox, permission) : { ok: false, kind: 'failed', reason: '' };
+  return i ? caseStudy.send(i, mailbox) : { ok: false, kind: 'failed', reason: '' };
 });
 ipcMain.handle('caseStudy:dismissInvite', () => pulse.caseStudyInviteDone());
 ipcMain.handle('runCompare:lastRuns', (_evt, agentId: unknown) => (typeof agentId === 'string' ? runCompare.lastRuns(agentId) : []));
@@ -7472,6 +8085,14 @@ ipcMain.handle('scheduleRequests:decide', (_evt, id: unknown, approve: unknown):
 // ─── IPC: Send on approval (an agent proposed an email, the owner decides) ───
 // A member no longer on the team has no card on Ask me: nobody would send it.
 ipcMain.handle('mailProposals:list', () => mailApprovals.waiting().filter((p) => memberPresent(p.agentId)));
+/** Where one email card went once it left the list, so a card open wide can
+ *  say why (needs-you-card-wide.md, 2A, eng review E3): its state, or null
+ *  when it is gone or its member left the team. Read only. */
+ipcMain.handle('mailProposals:state', (_evt, id: unknown) => {
+  if (typeof id !== 'string') return null;
+  const p = mailApprovals.get(id);
+  return p && memberPresent(p.agentId) ? p.state : null;
+});
 ipcMain.handle('mailProposals:decide', (_evt, id: unknown, decision: unknown, edit: unknown, note: unknown, standing: unknown) => {
   if (typeof id !== 'string' || (decision !== 'approve' && decision !== 'changes' && decision !== 'decline')) return { ok: false, error: 'invalid' };
   const e = (edit && typeof edit === 'object' ? edit : {}) as { subject?: unknown; body?: unknown; files?: unknown; people?: unknown };
@@ -7603,6 +8224,8 @@ ipcMain.handle('agent:deleted', (_evt, id: unknown): { withdrawn: number; cards:
   const agentCapabilities = { ...(readConfig().agentCapabilities ?? {}) };
   delete agentCapabilities[id];
   writeConfig({ agentCapabilities });
+  // Its always allowed commands and held asks go too (member-asks-to-run.md).
+  try { memberAsks.dropMember(id); } catch (e) { console.error('[asks] drop member', e); }
   if (!hive.enabled()) return { withdrawn: 0, cards: 0 };
   try { return hive.memberDeleted(id); } catch (e) { console.error('[hive] memberDeleted failed:', e); return { withdrawn: 0, cards: 0 }; }
 });
@@ -7735,10 +8358,41 @@ function bootstrapHiveServices(): void {
     return { count: parsed.paths.length, coming };
   });
   hive.onFoundations((actor, payload) => foundations.handle(actor, payload));
+  // Michael restarts a stuck member when the owner picks "Try <name> again".
+  hive.onRestartRequest((agentId) => hookServer.restartRequested(agentId));
+  hive.onMailHold((_actor, release, why) => {
+    // A reply held by the reply parts check (replyCheck.ts): its next send
+    // skips the check once, and its writer is told.
+    const reply = release && typeof release === 'object' && typeof (release as { reply?: unknown }).reply === 'string' ? (release as { reply: string }).reply : null;
+    if (reply !== null) {
+      const done = replyChecker?.release(reply.trim().slice(0, 100));
+      if (!done?.found) return 'Not released: no held reply has that id. Copy it from the held notice.';
+      if (done.writer && hive.enabled()) {
+        try { hive.send({ to: done.writer, act: 'inform', subject: 'Reply released', body: `${foundationsNameOf(hiveGodId())} released your held reply. Send it again as it was; it goes out without the parts check this once.${why.trim() ? ` Their note: ${why.trim().slice(0, 500)}` : ''}` }, 'mail-hold'); } catch { /* the release stands */ }
+      }
+      return `Released. ${done.writer ? foundationsNameOf(done.writer) : 'The writer'} was told and can send it now.`;
+    }
+    const r = readRelease(release);
+    if (!r) return 'Not released: give "release": {"mailbox": "...", "id": "..."} as the held notice shows.';
+    const done = mailHolds.release(r.mailbox, r.id, why.trim());
+    if (!done.found) return 'Not released: no held email matches that mailbox and id. Copy them from the held notice.';
+    return done.told.length ? `Released. ${done.told.map((id) => foundationsNameOf(id)).join(', ')} ${done.told.length === 1 ? 'was' : 'were'} told and can send now.` : 'Released. Nobody was waiting on it; replies to it now send.';
+  });
   try { foundations.seed(); } catch (e) { console.error('[foundations] seed', e); }
   hive.onOntology((actor, payload) => ontology.handle(actor, payload));
   try { ontology.seed(); } catch (e) { console.error('[ontology] seed', e); }
   hive.setTrustLayer(trustLayer);
+  // Michael's answers to the owner cover every part of the question (D12).
+  if (replyChecker) {
+    hive.setOwnerAnswerCheck(async (asked, answer, questionId) => {
+      const out = await replyChecker.check({
+        channel: 'owner', path: 'owner', writer: hiveGodId(), key: `owner\u0000${questionId}`,
+        reply: { subject: answer.subject, text: answer.body },
+        collected: { messages: [{ from: 'the owner', subject: asked.subject, text: asked.text }] }
+      });
+      return out.go ? { go: true } : { go: false, error: out.error };
+    });
+  }
   hive.setResearchEnabled(() => !!readConfig().research?.on);
   hive.setResearchName(() => readConfig().research?.name);
   // The update that took the internet from the team (issue #230): an office
@@ -8167,6 +8821,8 @@ function onSystemResume(reason: string): void {
 }
 
 app.whenReady().then(() => {
+  // The closed business reminder: shortly after launch, then every 15 minutes.
+  closedReminder.start();
   // A file check cut short by a quit or crash leaves its settings folder, with
   // the checked text, in the temp folder (hiddenClaude.ts isolateConfig).
   sweepIsolatedLeftovers();
@@ -8231,7 +8887,7 @@ app.whenReady().then(() => {
   // re-arm the scheduler (catching up missed missions ONCE) + beats + keep-awake,
   // then health-check terminals. App-lifetime listeners — powerMonitor outlives
   // every window, so there is nothing to tear down on quit.
-  powerMonitor.on('resume', () => { try { pulseTelemetry.presence(0, false); } catch { /* best-effort */ } onSystemResume('resume'); });
+  powerMonitor.on('resume', () => { try { pulseTelemetry.presence(0, false); } catch { /* best-effort */ } onSystemResume('resume'); try { closedReminder.checkSoon(); } catch { /* next check */ } });
   powerMonitor.on('unlock-screen', () => onSystemResume('unlock-screen'));
   powerMonitor.on('suspend', () => { lastSuspendAt = Date.now(); console.log('[power] suspend — system sleeping'); for (const dog of bootWatchdogs.values()) dog.suspended(); try { pulseTelemetry.runningPause(officeStopped()); pulseTelemetry.presence(0, true); } catch { /* best-effort */ } });
   powerMonitor.on('lock-screen', () => { lastSuspendAt = Date.now(); console.log('[power] lock-screen'); });
@@ -8261,6 +8917,9 @@ app.on('before-quit', (e) => {
 // Every window loads the config once at start-up, so tell them all when a
 // setting is saved — a floor left out would keep showing what it opened with.
 onConfigWritten((config) => {
+  // A business added, removed, found again or snoozed, or a schedule changed:
+  // the closed business reminder looks again (one check for a burst).
+  try { closedReminder.checkSoon(); } catch { /* next check */ }
   for (const w of allWindows) {
     if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
     w.webContents.send('config:changed', config);

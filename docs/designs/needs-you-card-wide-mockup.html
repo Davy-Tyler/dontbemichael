@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Needs You Card Wide</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* Light theme values copied from src/renderer/src/design/tokens.css */
+:root{
+  --cth-bg:#F7F7FB;--cth-card:#FFFFFF;--cth-card-2:#FAFAFD;--cth-ink:#1E1B2E;--cth-ink-2:#4A4660;--cth-ink-3:#6C6884;--cth-ink-4:#B4B1C6;
+  --cth-line:#E8E6F2;--cth-line-2:#DAD7EA;--cth-neutral-soft:#F0EFF5;
+  --cth-green:#1FB872;--cth-green-soft:#E3F7EC;--cth-green-text:#157D4D;
+  --cth-indigo:#6C5CE7;--cth-indigo-soft:#EEEBFD;--cth-indigo-text:#4338CA;
+  --cth-coral:#FF5A5F;--cth-coral-strong:#D4363D;--cth-on-coral:#FFFFFF;
+  --cth-shadow-sm:0 1px 2px rgba(30,27,46,.05);
+  --cth-shadow-md:0 1px 2px rgba(30,27,46,.05),0 6px 18px rgba(62,52,140,.08);
+  --cth-shadow-lg:0 1px 2px rgba(30,27,46,.05),0 10px 30px rgba(62,52,140,.10);
+  --cth-backdrop:color-mix(in srgb,#F7F7FB 60%,transparent);
+  --cth-r-sm:6px;--cth-r-md:9px;--cth-r-lg:12px;--cth-r-xl:14px;--cth-r-2xl:16px;--cth-r-pill:999px;
+  --ui:"Sora",-apple-system,system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace;
+}
+*{box-sizing:border-box}
+body{margin:0;background:#E9E8F1;color:var(--cth-ink);font-family:var(--ui);padding:24px 20px 56px}
+.wrap{max-width:1140px;margin:0 auto}
+h1{font-size:18px;margin:0 0 4px}
+.lead{color:var(--cth-ink-3);font-size:13px;margin:0 0 26px;line-height:19px;max-width:90ch}
+.opt{margin-bottom:44px}
+.opt h2{font-size:15px;margin:0 0 4px}
+.opt .why{font-size:12.5px;color:var(--cth-ink-3);margin:0 0 12px;line-height:18px;max-width:100ch}
+.tag{display:inline-block;font-size:10px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;padding:2px 7px;border-radius:99px;background:var(--cth-indigo-soft);color:var(--cth-indigo-text);margin-left:6px;vertical-align:2px}
+
+/* The app window */
+.win{position:relative;border-radius:var(--cth-r-xl);box-shadow:inset 0 0 0 1px var(--cth-line-2),0 4px 18px rgba(30,27,46,.07);background:linear-gradient(160deg,#ECEAF6,#DCD9EE);overflow:hidden;height:620px;display:flex;flex-direction:column}
+.top{height:44px;flex-shrink:0;display:flex;align-items:center;gap:6px;padding:0 14px;background:var(--cth-card);box-shadow:inset 0 -1px 0 var(--cth-line);position:relative;z-index:5}
+.dots{display:flex;gap:6px;margin-right:10px}.dots i{width:10px;height:10px;border-radius:50%;background:var(--cth-line-2)}
+.t{font-size:12px;color:var(--cth-ink-3);padding:5px 10px;border-radius:var(--cth-r-sm)}
+.t.on{background:var(--cth-ink);color:#fff;font-weight:600}
+.pill{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--cth-r-pill);background:var(--cth-coral-strong);color:#fff;font-size:11.5px;font-weight:600}
+.main{flex:1;display:flex;min-height:0;position:relative}
+.floor{flex:1;position:relative}
+.floor .iso{position:absolute;left:12%;top:16%;width:56%;height:62%;background:rgba(255,255,255,.35);transform:skewY(-8deg);border-radius:18px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.6)}
+.bottombar{position:absolute;left:14px;bottom:12px;width:300px;height:44px;border-radius:var(--cth-r-xl);background:var(--cth-card);box-shadow:var(--cth-shadow-md);display:flex;align-items:center;padding:0 12px;font-size:12px;color:var(--cth-ink-4)}
+.scrim{position:absolute;inset:0;background:var(--cth-backdrop);z-index:8}
+
+/* Right column */
+.col{width:330px;flex-shrink:0;margin:4px 6px 0 0;display:flex;flex-direction:column;gap:10px;padding:12px 12px 0;position:relative;z-index:9}
+.col.dim{opacity:1}
+.head{display:flex;align-items:center;gap:8px}
+.head h3{margin:0;font-size:15px;font-weight:600;letter-spacing:-.02em}
+.count{min-width:20px;height:20px;padding:0 6px;border-radius:var(--cth-r-pill);display:inline-grid;place-items:center;background:var(--cth-coral-strong);color:#fff;font-family:var(--mono);font-size:11px;font-weight:600}
+.iconbtn{width:26px;height:26px;border-radius:var(--cth-r-md);background:var(--cth-card);box-shadow:inset 0 0 0 1px var(--cth-line-2);display:inline-grid;place-items:center;color:var(--cth-ink-2);font-size:12px}
+.chips{background:var(--cth-card);border-radius:var(--cth-r-xl);box-shadow:inset 0 0 0 1px var(--cth-line),var(--cth-shadow-sm);padding:8px;display:flex;gap:6px;flex-wrap:wrap}
+.chip{height:26px;padding:0 10px;border-radius:var(--cth-r-pill);display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600}
+.chip i{width:6px;height:6px;border-radius:50%}
+.card{background:var(--cth-card);border-radius:var(--cth-r-xl);box-shadow:inset 0 0 0 1px var(--cth-line),var(--cth-shadow-md);padding:12px 14px;display:flex;flex-direction:column;gap:9px}
+.ctitle{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;line-height:17px}
+.av{width:17px;height:17px;border-radius:50%;background:var(--cth-indigo-soft);box-shadow:inset 0 0 0 1px var(--cth-indigo);flex-shrink:0}
+.chev{margin-left:auto;color:var(--cth-ink-3);font-size:11px}
+.wbtn{width:24px;height:24px;border-radius:var(--cth-r-sm);display:inline-grid;place-items:center;color:var(--cth-ink-2);box-shadow:inset 0 0 0 1px var(--cth-line-2);background:var(--cth-card);font-size:11px;margin-left:auto}
+.wbtn + .chev{margin-left:6px}
+.meta{font-size:11.5px;line-height:16px;color:var(--cth-ink-2)}
+.lbl{font-size:11px;font-weight:600;color:var(--cth-ink-3)}
+.field{border-radius:var(--cth-r-md);box-shadow:inset 0 0 0 1px var(--cth-line-2);padding:6px 8px;font-size:12px;line-height:17px;color:var(--cth-ink);background:var(--cth-card)}
+.body{overflow:hidden;position:relative}
+.body p{margin:0 0 8px}
+.fade{position:absolute;left:0;right:8px;bottom:0;height:30px;background:linear-gradient(transparent,var(--cth-card))}
+.sbar{position:absolute;right:3px;top:6px;width:4px;height:40%;border-radius:4px;background:var(--cth-line-2)}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.b{height:28px;padding:0 12px;border-radius:var(--cth-r-md);display:inline-flex;align-items:center;font-size:11.5px;font-weight:600;box-shadow:inset 0 0 0 1px var(--cth-line-2);background:var(--cth-card)}
+.b.p{background:var(--cth-ink);color:#fff;box-shadow:none}
+.folded{font-size:11.5px;color:var(--cth-ink-3);line-height:16px}
+.here{border-radius:var(--cth-r-xl);box-shadow:inset 0 0 0 1.5px var(--cth-indigo);background:var(--cth-indigo-soft);padding:10px 12px;display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--cth-indigo-text)}
+.here span{font-weight:500;color:var(--cth-ink-2);font-size:11.5px}
+
+/* The wide card frame: 10% in, under the top bar (wide panel rule) */
+.wide{position:absolute;top:12px;bottom:12px;left:24px;right:calc(330px + 34px);z-index:10;background:var(--cth-card);border-radius:var(--cth-r-2xl);box-shadow:inset 0 0 0 1px var(--cth-line-2),var(--cth-shadow-lg);display:flex;flex-direction:column;overflow:hidden}
+.wide.full{left:10%;right:10%}
+.whead{display:flex;align-items:center;gap:8px;padding:14px 20px;box-shadow:inset 0 -1px 0 var(--cth-line)}
+.whead .ctitle{font-size:14px}
+.whead .av{width:22px;height:22px}
+.hbtn{height:30px;padding:0 10px;border-radius:var(--cth-r-md);box-shadow:inset 0 0 0 1px var(--cth-line-2);display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--cth-ink-2)}
+.wscroll{flex:1;min-height:0;overflow:hidden;padding:16px 20px}
+.wcol{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.wcol .meta{font-size:12.5px;line-height:19px}
+.wcol .field{font-size:13px;padding:8px 10px}
+.wcol .read{font-size:14px;line-height:22px;padding:12px 14px;height:278px;overflow:hidden;position:relative}
+.wfoot{flex-shrink:0;box-shadow:inset 0 1px 0 var(--cth-line);padding:12px 20px;background:var(--cth-card)}
+.wfoot .wcol{flex-direction:row;gap:8px;align-items:center}
+.wfoot .b{height:32px;font-size:12.5px;padding:0 14px}
+.note{font-size:11.5px;color:var(--cth-ink-3);margin-left:auto}
+.ann{position:absolute;z-index:20;font-size:11px;font-weight:600;color:#fff;background:var(--cth-indigo);padding:3px 8px;border-radius:var(--cth-r-pill);box-shadow:var(--cth-shadow-md)}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>Long Needs you cards, opened wide</h1>
+<p class="lead">Owner, 2026-12-20, with a screenshot of Kelly's email draft: a long reply should be able to take more of the app, the way the Talk to Michael box opens wide. Three options, drawn with the app's own tokens. Each shows the same card: Kelly's reply to Brad, about 900 words, with two other asks waiting.</p>
+
+<!-- ============ A ============ -->
+<div class="opt">
+<h2>A. One card opens wide; the board stays beside it <span class="tag">approved</span></h2>
+<p class="why">Updated after the design review (decisions 1A, 2A, 3A, 6A): the card's real buttons and labels, its department chip and time in the header, a long To list folded, no footer note, the wide 1:1's frame beside the column. Only long kinds (email, WhatsApp reply, Work style update, report) carry the button, so Ryan's plain question has none. The card's own Open wide button moves just that card to the center, in the wide panel's frame, beside the Needs you column (the way the wide Talk to Michael box sits beside it). The column keeps every other ask in sight, and where the card was it shows an indigo row: "Open in the center". The message reads at 14/22 in a 720 px column and grows with its text, so the whole card scrolls as one page; the header and the buttons stay pinned. Back to the side, Esc, or deciding the card returns it.</p>
+<div class="win">
+  <div class="top"><div class="dots"><i></i><i></i><i></i></div><span class="t on">Office</span><span class="t">Tasks</span><span class="t">Pulse</span><span class="t">Who talks to whom</span><span class="pill">3 need you</span></div>
+  <div class="main">
+    <div class="floor"><div class="iso"></div><div class="bottombar">Talk to Michael...</div></div>
+    <div class="scrim" style="right:342px"></div>
+    <div class="wide">
+      <div class="whead">
+        <div class="ctitle"><span class="av"></span>Kelly wants to send an email</div>
+        <span class="chip" style="background:#E8F1FF;color:#2453B8;height:22px"><i style="background:#3B82F6"></i>Kelly, Support</span>
+        <span style="font-size:11.5px;color:var(--cth-ink-3)">10:42 PM</span>
+        <span style="margin-left:auto" class="hbtn">⤡ Back to the side</span>
+      </div>
+      <div class="wscroll"><div class="wcol">
+        <div class="meta">From: hello@dontbemichael.com<br>To: Brad Hayden and 4 others <span style="color:var(--cth-indigo-text);font-weight:600">Show all</span> · Cc: clayton@qwell.lgbt<br>Their last email: Brad Hayden, 20 Dec</div>
+        <div><div class="lbl" style="margin-bottom:4px">Subject</div><div class="field">Re: Don't Be Michael, Product Feedback and Opportunities</div></div>
+        <div><div class="lbl" style="margin-bottom:4px">Message</div>
+          <div class="field read">
+            <p>Hi Brad, QWELL team and Komal,</p>
+            <p>Brad, thank you. It's great to hear you're getting so much out of it, and running through your weekly limits twice says a lot. Thank you for taking the time to write this up so carefully.</p>
+            <p>Here is where each idea stands with the current design. We've added all six to our list of requests; none of this is a promise of a feature or a date.</p>
+            <p>1. Daily team huddles: Michael already holds a standup with the team every hour, checks on everyone and clears open requests first. What you see today is the result: decisions waiting for you on Needs you, and scheduled summaries as report cards. A morning huddle you join yourself isn't there yet, though the pieces it would build on (the standup, the report cards) are.</p>
+            <p>2. Agents reporting to SMEs across workspaces: each business runs as its own office today, with its own team and memory...</p>
+            <div class="fade"></div>
+          </div></div>
+      </div></div>
+      <div class="wfoot"><div class="wcol" style="justify-content:flex-end"><span class="b">Don't send</span><span class="b">Ask for changes</span><span class="b p">Approve</span></div></div>
+    </div>
+    <div class="col">
+      <div class="head"><h3>Needs you</h3><span class="count">3</span><span style="margin-left:auto" class="iconbtn">▥</span></div>
+      <div class="chips"><span class="chip" style="background:#E8F1FF;color:#2453B8"><i style="background:#3B82F6"></i>Support 1</span><span class="chip" style="background:#FFEAF1;color:#B4235A"><i style="background:#E64980"></i>Front desk 1</span><span class="chip" style="background:#FFF1E6;color:#B5530F"><i style="background:#F08C3A"></i>Marketing 1</span></div>
+      <div class="here">⤢ Open wide: Kelly wants to send an email <span style="margin-left:auto">Back to the side</span></div>
+      <div class="card"><div class="ctitle"><span class="av"></span>Ryan has a question<span class="chev" style="margin-left:auto">⌄</span></div><div class="folded">Which plan should the Henderson renewal go on?</div></div>
+      <div class="card"><div class="ctitle"><span class="av"></span>Pam wants to post on LinkedIn<span class="chev" style="margin-left:auto">⌄</span></div><div class="folded">Holiday hours post, 3 lines</div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ B ============ -->
+<div class="opt">
+<h2>B. The whole Needs you board opens wide</h2>
+<p class="why">One button in the board's header (beside minimize) moves the whole column to the center, like a person's panel. Every card gets 720 px, and the email's message box can grow, but a long card still pushes the other asks down out of sight, and the board covers the office until it goes back.</p>
+<div class="win">
+  <div class="top"><div class="dots"><i></i><i></i><i></i></div><span class="t on">Office</span><span class="t">Tasks</span><span class="t">Pulse</span><span class="t">Who talks to whom</span><span class="pill">3 need you</span></div>
+  <div class="main">
+    <div class="floor"><div class="iso"></div><div class="bottombar">Talk to Michael...</div></div>
+    <div class="scrim"></div>
+    <div class="wide full">
+      <div class="whead"><h3 style="margin:0;font-size:15px">Needs you</h3><span class="count">3</span><span style="margin-left:auto" class="hbtn">⤡ Back to the side</span></div>
+      <div class="wscroll"><div class="wcol">
+        <div class="chips"><span class="chip" style="background:#E8F1FF;color:#2453B8"><i style="background:#3B82F6"></i>Support 1</span><span class="chip" style="background:#FFEAF1;color:#B4235A"><i style="background:#E64980"></i>Front desk 1</span><span class="chip" style="background:#FFF1E6;color:#B5530F"><i style="background:#F08C3A"></i>Marketing 1</span></div>
+        <div class="card">
+          <div class="ctitle"><span class="av"></span>Kelly wants to send an email<span class="chev">⌃</span></div>
+          <div class="meta">To: brad@commonthreadventures.studio and 4 others · Cc: clayton@qwell.lgbt</div>
+          <div class="field">Re: Don't Be Michael, Product Feedback and Opportunities</div>
+          <div class="field body" style="height:250px;font-size:13px;line-height:20px">
+            <p>Hi Brad, QWELL team and Komal,</p>
+            <p>Brad, thank you. It's great to hear you're getting so much out of it, and running through your weekly limits twice says a lot.</p>
+            <p>Here is where each idea stands with the current design. We've added all six to our list of requests; none of this is a promise of a feature or a date.</p>
+            <p>1. Daily team huddles: Michael already holds a standup with the team every hour...</p>
+            <div class="fade"></div><div class="sbar"></div>
+          </div>
+          <div class="btns"><span class="b p">Send</span><span class="b">Ask for changes</span><span class="b">Decline</span></div>
+        </div>
+        <div class="card" style="opacity:.6"><div class="ctitle"><span class="av"></span>Ryan has a question<span class="chev">⌄</span></div></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+</div>
+
+<!-- ============ C ============ -->
+<div class="opt">
+<h2>C. Nothing moves; the message box grows taller in the column</h2>
+<p class="why">The smallest change: the message box drops its 320 px cap and grows with the text, so the column scrolls instead of the box. Nothing new to learn, but the reading width stays at the column's (about 330 to 420 px), and Send ends up far below the fold.</p>
+<div class="win">
+  <div class="top"><div class="dots"><i></i><i></i><i></i></div><span class="t on">Office</span><span class="t">Tasks</span><span class="t">Pulse</span><span class="t">Who talks to whom</span><span class="pill">3 need you</span></div>
+  <div class="main">
+    <div class="floor"><div class="iso"></div><div class="bottombar">Talk to Michael...</div></div>
+    <div class="col">
+      <div class="head"><h3>Needs you</h3><span class="count">3</span><span style="margin-left:auto" class="iconbtn">▥</span></div>
+      <div class="card" style="overflow:hidden;flex:1;min-height:0">
+        <div class="ctitle"><span class="av"></span>Kelly wants to send an email<span class="chev">⌃</span></div>
+        <div class="lbl">Message</div>
+        <div class="field body" style="flex:1">
+          <p>Hi Brad, QWELL team and Komal,</p>
+          <p>Brad, thank you. It's great to hear you're getting so much out of it, and running through your weekly limits twice says a lot. Thank you for taking the time to write this up so carefully.</p>
+          <p>Here is where each idea stands with the current design. We've added all six to our list of requests; none of this is a promise of a feature or a date.</p>
+          <p>1. Daily team huddles: Michael already holds a standup with the team every hour, checks on everyone and clears open requests first. What you see today is the result: decisions waiting for you on Needs you, and scheduled summaries as report cards...</p>
+          <p>2. Agents reporting to SMEs across workspaces: each business runs as its own office today...</p>
+          <div class="fade"></div>
+        </div>
+        <div class="folded" style="text-align:center">Send is 1,400 px further down</div>
+      </div>
+    </div>
+  </div>
+</div>
+</div>
+
+</div>
+</body>
+</html>

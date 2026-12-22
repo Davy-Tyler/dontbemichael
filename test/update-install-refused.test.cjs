@@ -55,7 +55,7 @@ test('main moves a refused install to the manual download, and the toast keeps w
   assert.match(updater, /if \(pendingRestart && lastStatus\?\.state === 'downloaded' && isInstallRefusal\(message\)\) \{/);
   const branch = updater.slice(updater.indexOf('isInstallRefusal(message)) {'), updater.indexOf("emit({ state: 'error', message });", updater.indexOf('isInstallRefusal(message)) {')));
   assert.match(branch, /state: 'available-manual', version, notes, reason: message, installFailed: true,/);
-  assert.match(branch, /downloadUrl: installerUrl\(version, process\.platform, process\.arch\)/);
+  assert.match(branch, /downloadUrl: installerUrl\(version, process\.platform, process\.arch, isDebianFamily\(\)\)/);
   assert.match(branch, /failPendingRestart\(message\);\s*return;/);
   // Michael's update card keeps no copy of the old status: it shows the feed,
   // where each actionable push from main replaces the last (owner, 2026-11-04).

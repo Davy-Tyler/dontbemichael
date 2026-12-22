@@ -1,3 +1,4 @@
+import { ClosingTomorrow } from './TodayCard';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
@@ -22,6 +23,8 @@ export interface ClosingTimeState {
   /** Team members whose engine isn't reporting: their mail is held, so they
    *  can't hear closing time and are not waited on. */
   notReporting?: string[];
+  /** Team members stuck on a prompt only a person could answer: not waited on. */
+  stuck?: string[];
   godId?: string;
   godLive?: boolean;
   /** The app reopens itself once closed (a Claude Code update). */
@@ -70,7 +73,8 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
   const error = c?.phase === 'error';
   const done = c?.phase === 'complete';
   const waiting = c?.waiting?.length ?? 0;
-  const silent = c?.notReporting?.length ?? 0;
+  // Not reporting and stuck alike: shown apart, never waited on.
+  const silent = (c?.notReporting?.length ?? 0) + (c?.stuck?.length ?? 0);
   const pct = c && c.total > 0 ? Math.min(100, Math.round((c.acked / c.total) * 100)) : done ? 100 : 0;
   const force = async () => { setBusy(true); onForceQuit(); };
   // A switch of business (D20): the bar names both, and its buttons say switch.
@@ -93,9 +97,19 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
       // (their keyboard traps pause while closing time runs).
       position: 'absolute', left: '50%', bottom: 24, transform: 'translateX(-50%)', zIndex: 650,
       width: 'min(720px, calc(100% - 48px))', display: 'flex', flexDirection: 'column',
+      // Clips the progress line on the top edge and the Tomorrow footer to the corners.
+      overflow: 'hidden',
       background: 'var(--cth-card)', borderRadius: 'var(--cth-r-xl)', fontFamily: 'var(--cth-font-ui)',
       boxShadow: `inset 0 0 0 1px ${error ? 'color-mix(in srgb, var(--cth-coral) 45%, transparent)' : 'var(--cth-line)'}, var(--cth-shadow-lg)`
     }}>
+      {/* Progress as a 3 px line on the bar's top edge (design review 2026-12-16, B):
+          indigo on indigo-soft, so an empty bar still reads as one; green when done;
+          none on a failed start. */}
+      {!error && (
+        <span aria-hidden="true" style={{ display: 'block', flexShrink: 0, height: 3, background: 'var(--cth-indigo-soft)' }}>
+          <span style={{ display: 'block', height: '100%', transform: `scaleX(${pct / 100})`, transformOrigin: 'left', background: done ? 'var(--cth-green)' : 'var(--cth-indigo)', transition: 'transform 600ms var(--cth-ease)' }} />
+        </span>
+      )}
       {/* Who is still working, above the bar so it opens upward from it. */}
       {open && c && !error && (
         // The list below is the one scroller; a second one here showed two scrollbars (owner, 2026-10-11).
@@ -116,31 +130,26 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
           </svg>
         </span>
         <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0 }}>
-            <b style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--cth-ink)', flexShrink: 0 }}>{t('closingBar.title')}</b>
-            <span role="status" aria-live="polite" style={{ fontSize: 12.5, color: error ? 'var(--cth-coral-text)' : 'var(--cth-ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{status}</span>
+          <b style={{ display: 'block', fontSize: 13.5, lineHeight: '18px', fontWeight: 600, color: 'var(--cth-ink)' }}>{t('closingBar.title')}</b>
+          {/* The status, then the count that opens the list. The status gives way
+              first; the count never shrinks. */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 2, minHeight: 28 }}>
+            <span role="status" aria-live="polite" style={{ flex: '0 1 auto', minWidth: 0, fontSize: 12.5, color: error ? 'var(--cth-coral-text)' : 'var(--cth-ink-2)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{status}</span>
+            {c && !done && (waiting > 0 || silent > 0) && (
+              <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} style={hitBtn}>
+                <span style={linkBtn}>
+                {open ? t('closingBar.hideWho')
+                  : waiting > 0 ? (waiting === 1 ? t('closingBar.left', { count: waiting }) : t('closingBar.leftPlural', { count: waiting }))
+                  : t('closingBar.notWaited', { count: silent })}
+                {/* The list opens upward from the bar: the chevron points up to open it, down to close it. */}
+                <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
+                  style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 150ms var(--cth-ease)' }}>
+                  <path d="M6 15l6-6 6 6" />
+                </svg>
+                </span>
+              </button>
+            )}
           </div>
-          {!error && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6, minHeight: 28 }}>
-              <span style={{ flex: 1, height: 4, borderRadius: 2, background: 'var(--cth-line)', overflow: 'hidden' }}>
-                <span style={{ display: 'block', height: '100%', width: `${pct}%`, borderRadius: 2, background: done ? 'var(--cth-green)' : 'var(--cth-indigo)', transition: 'width 600ms var(--cth-ease)' }} />
-              </span>
-              {c && !done && (waiting > 0 || silent > 0) && (
-                <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} style={hitBtn}>
-                  <span style={linkBtn}>
-                  {open ? t('closingBar.hideWho')
-                    : waiting > 0 ? (waiting === 1 ? t('closingBar.left', { count: waiting }) : t('closingBar.leftPlural', { count: waiting }))
-                    : t('closingBar.notReporting', { count: silent })}
-                  {/* The list opens upward from the bar: the chevron points up to open it, down to close it. */}
-                  <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round"
-                    style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform 150ms var(--cth-ease)' }}>
-                    <path d="M6 15l6-6 6 6" />
-                  </svg>
-                  </span>
-                </button>
-              )}
-            </div>
-          )}
         </div>
         {!done && (
           confirmForce ? (
@@ -157,11 +166,14 @@ export function ClosingTimeBar({ closing, onCancel, onForceQuit, onRetry }: Clos
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
               {error && <button type="button" className="cth-toast-btn primary" onClick={onRetry}>{t('closingBar.tryAgain')}</button>}
               <button type="button" className="cth-toast-btn" onClick={onCancel}>{sw ? t('closingBar.cancelSwitch') : t('quit.cancelBack')}</button>
-              <button type="button" className="cth-toast-btn" style={{ color: 'var(--cth-coral-text)' }} onClick={() => setConfirmForce(true)}>{sw ? t('closingBar.switchNow') : t('quit.forceQuit')}</button>
+              {/* A text button, so Cancel is the one outlined button (design review 2026-12-16). */}
+              <button type="button" className="cth-toast-btn" style={{ color: 'var(--cth-coral-text)', background: 'transparent', boxShadow: 'none' }} onClick={() => setConfirmForce(true)}>{sw ? t('closingBar.switchNow') : t('quit.forceQuit')}</button>
             </div>
           )
         )}
       </div>
+      {/* Tomorrow's first events (E5): the cache at once; never delays closing. */}
+      {!error && <ClosingTomorrow />}
     </div>
   );
 }
@@ -191,7 +203,7 @@ function ClosingTimeRows({ closing }: { closing: ClosingTimeState }) {
   const { t } = useTranslation();
   // Only the agents on the list: the store changes on every burst of terminal
   // output from any agent, and the dialog need not re-render for the others.
-  const listed = new Set([...(closing.waiting ?? []), ...(closing.notReporting ?? []), ...(closing.excused ?? []), ...(closing.confirmed ?? []), closing.godId ?? '']);
+  const listed = new Set([...(closing.waiting ?? []), ...(closing.notReporting ?? []), ...(closing.stuck ?? []), ...(closing.excused ?? []), ...(closing.confirmed ?? []), closing.godId ?? '']);
   const agents = useStore(useShallow((s) => s.agents.filter((a) => listed.has(a.id))));
   const godName = useResolvedGodName();
   const [now, setNow] = useState(() => Date.now());
@@ -240,6 +252,7 @@ function ClosingTimeRows({ closing }: { closing: ClosingTimeState }) {
   const waiting = closing.waiting ?? [];
   const excused = closing.excused ?? [];
   const notReporting = closing.notReporting ?? [];
+  const stuck = closing.stuck ?? [];
   const confirmed = closing.confirmed ?? [];
   const byId = (id: string): Agent | undefined => agents.find((a) => a.id === id);
   const nameOf = (id: string): string => (id === godId ? godName : byId(id)?.name ?? id);
@@ -308,6 +321,11 @@ function ClosingTimeRows({ closing }: { closing: ClosingTimeState }) {
       {notReporting.map((id) => (
         <div key={id} role="listitem" style={row}>
           <span style={{ fontWeight: 600 }}>{nameOf(id)}</span> <span style={hint}>{t('closingTime.notReporting')}</span>
+        </div>
+      ))}
+      {stuck.map((id) => (
+        <div key={id} role="listitem" style={row}>
+          <span style={{ fontWeight: 600 }}>{nameOf(id)}</span> <span style={hint}>{t('closingTime.stuck')}</span>
         </div>
       ))}
       {excused.map((id) => (

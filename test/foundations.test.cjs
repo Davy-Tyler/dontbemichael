@@ -483,7 +483,7 @@ test('the foundation card: evidence first, a labeled box with its hint as descri
   assert.match(cardSrc, /flexWrap: 'wrap'[\s\S]*foundations\.card\.notNow/, 'Not now wraps at 320 px (D13)');
   const ask = read('src/renderer/src/components/AskMeTab.tsx');
   assert.match(ask, /\[\.\.\.asks\.filter\(\(r\) => !foundationAsk\(r\.ask\)\), \.\.\.foundationRows, \.\.\.rowsOf\(openReportIndexes\)\]/, 'after the decisions, before reports (D10)');
-  assert.match(read('src/renderer/src/shell/useNeedsYou.ts'), /shownQuestions\(t, merged\.foundations\)/, 'Not now leaves the count too');
+  assert.match(read('src/renderer/src/shell/useNeedsYou.ts'), /shownQuestions\(t, f\.foundations, now\)/, 'Not now leaves the count too');
   assert.match(ask, /onSaved=\{\(how, list\) => setFoundationSaved\(\{ how, at: Date\.now\(\), \.\.\.\(list \? \{ list \} : \{\}\) \}\)\}/, 'a saved answer says so in a polite line (states table), only once it is written; each save restarts it; a list says whether it was the whole list');
   assert.match(ask, /role=\{foundationSaved\?\.how === 'failed' \? 'alert' : 'status'\}[\s\S]*foundations\.card\.saved[\s\S]*foundations\.card\.sentToMichael[\s\S]*foundations\.card\.failedGone/);
   const card = read('src/renderer/src/components/FoundationCard.tsx');

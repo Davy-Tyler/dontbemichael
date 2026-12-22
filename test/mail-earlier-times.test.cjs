@@ -84,7 +84,7 @@ test('the propose tool offers offers_times, and only a marked card shows Find ea
   const card = read('src/renderer/src/components/MailProposalCards.tsx');
   assert.match(card, /\{p\.offersTimes && !asking && \(\n\s*<button type="button" data-mail-earlier onClick=\{\(\) => void decide\('changes', EARLIER_TIMES_NOTE\)\} disabled=\{busy\}[^\n]*>\n\s*\{t\('askMe\.mailEarlierTimes'\)\}/);
   assert.ok(card.indexOf('data-mail-earlier') < card.indexOf('data-mail-promises'), 'under the message, beside the times');
-  assert.match(card, /decision === 'changes' \? changeNote : undefined/);
+  assert.match(card, /decision === 'changes' \|\| decision === 'decline' \? changeNote : undefined/, 'the note goes with changes, and with a decline as its reason (dont-send-reason.md)');
   const L = JSON.parse(read('src/renderer/src/i18n/locales/en.json')).askMe;
   assert.equal(L.mailEarlierTimes, 'Find earlier times');
 });

@@ -1,3 +1,5 @@
-- **Email links hold up with a very long From line.**
-- To do reminders stay right when a next step time is broken.
-- A Linux build for Ubuntu and Debian is in testing.
+- **Michael asks before anyone moves to a newer model, like Opus 5.6.**
+- A team member's questions come to Needs you.
+- A good reply is never refused for its own questions.
+- Don't send can say why.
+- Fewer settings, and fixes for issues 863, 866, 869 and 870.

@@ -18,8 +18,13 @@ app.whenReady().then(async () => {
       if (state.headline && state.about && !state.loading) break;
       await new Promise((r) => setTimeout(r, 100));
     }
+    // Picking a mailbox is all Send waits for: no consent tick (get-featured-panel.md A1).
+    const before = state && state.sendDisabled;
+    await win.webContents.executeJavaScript('screenTest.pick()');
+    await new Promise((r) => setTimeout(r, 300));
+    const picked = await win.webContents.executeJavaScript('screenTest.state()');
     if (process.env.CASE_SCREEN_SHOT) require('node:fs').writeFileSync(process.env.CASE_SCREEN_SHOT, (await win.webContents.capturePage()).toPNG());
-    process.stdout.write(`RESULT ${JSON.stringify(state)}\n`);
+    process.stdout.write(`RESULT ${JSON.stringify({ ...state, sendDisabledBefore: before, sendDisabledAfterPick: picked.sendDisabled })}\n`);
     app.exit(0);
   } catch (e) { process.stderr.write(String(e && e.stack || e)); app.exit(1); }
 });

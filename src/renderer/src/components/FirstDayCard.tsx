@@ -52,7 +52,9 @@ export function FirstDayCard({ show, config }: { show: boolean; config: HarnessC
   const teamStart = useStore((s) => s.teamStart);
   const launchLock = useStore((s) => s.launchLock);
   const stopped = useStore((s) => s.stopped);
-  const michaelDown = godStatus === 'failed' || (Object.values(stopped).some((m) => m.isMichael) && godStatus !== 'booting');
+  // A member whose Claude Code could not start gets the stopped card too (issue 836): one card on the floor.
+  const michaelDown = godStatus === 'failed' || (Object.values(stopped).some((m) => m.isMichael) && godStatus !== 'booting')
+    || Object.values(stopped).some((m) => !m.isMichael && m.cause === 'command-not-found');
   const feed = useNeedsYou();
   const { missions, status: missionsStatus, retry: rereadMissions } = useMissions();
   // Whether this launch starts anyone: then the rows wait for that start.

@@ -244,7 +244,8 @@ test('one card on the floor: setup mode replaces Michael\'s start card, and a Mi
   assert.match(app, /\{setupOn && <FirstDayCard show=\{floorView === 'office'\} config=\{config\} \/>\}/);
   assert.match(app, /\{agentCount === 0 && godStatus !== 'booting' && godStatus !== 'failed' && \(/);
   const stopped = read('src/renderer/src/components/MichaelStopped.tsx');
-  assert.match(stopped, /if \(!show \|\| \(!stopped && !failed\) \|\| starting\) return null;/);
+  assert.match(stopped, /if \(!show \|\| \(!stopped && !failed\) \|\| \(starting && !member\)\) return null;/);
+  assert.match(read('src/renderer/src/components/FirstDayCard.tsx'), /\|\| Object\.values\(stopped\)\.some\(\(m\) => !m\.isMichael && m\.cause === 'command-not-found'\);/, 'the setup card steps aside for a member\'s missing Claude Code card too (#836)');
   const hive = read('src/renderer/src/hooks/useHive.ts');
   assert.match(hive, /useStore\.getState\(\)\.setGodStartError\(res\.error \?\? null\);\s*useStore\.getState\(\)\.setGodStatus\('failed'\);/);
   const card = read('src/renderer/src/components/FirstDayCard.tsx');
@@ -270,7 +271,7 @@ test('the tour: three steps in order, paused off the office, never takes a field
   assert.ok(edge.left + size.width <= view.width - 8, 'kept inside the window');
 
   const app = read('src/renderer/src/App.tsx');
-  assert.match(app, /paused=\{floorView !== 'office' \|\| wide \|\| dockWide \|\| settingsOpen \|\| addAgentOpen \|\| !!addBusiness \|\| closingOpen \|\| launchLock\}/);
+  assert.match(app, /paused=\{floorView !== 'office' \|\| wide \|\| dockWide( \|\| cardWide)? \|\| settingsOpen \|\| addAgentOpen \|\| !!addBusiness \|\| closingOpen \|\| launchLock\}/);
   const tour = read('src/renderer/src/components/FirstDayTour.tsx');
   assert.match(tour, /if \(!isEditable\(document\.activeElement\)\) nextRef\.current\?\.focus\(\{ preventScroll: true \}\);/);
   assert.match(tour, /if \(e\.key !== 'Escape' \|\| isComposingKey\(e\) \|\| e\.defaultPrevented\) return;/);

@@ -117,6 +117,39 @@ export function linkBareEmails(text: string, words: string): string {
   });
 }
 
+/** Every email link inside some text (a card as JSON included), by
+ *  Message-ID in lower case: the same email joins across mailboxes and
+ *  however the link was spelled (docs/designs/mixed-topic-messages.md, S13). */
+export function emailIdsIn(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of text.matchAll(/email:[a-z0-9][a-z0-9-]{0,59}\/[^\s()<>[\]"\\]+/gi)) {
+    const ref = parseEmailHref(m[0].replace(/[.,;:!?']+$/, ''));
+    if (ref) out.add(ref.messageId.toLowerCase());
+  }
+  return out;
+}
+
+/** Cards by the emails they cite (E1): built once per card list, so each
+ *  card detail and email view looks its emails up instead of scanning. */
+export function cardsByEmail<T>(cards: readonly T[], textOf: (card: T) => string): Map<string, T[]> {
+  const index = new Map<string, T[]>();
+  for (const card of cards) {
+    for (const id of emailIdsIn(textOf(card))) {
+      const list = index.get(id);
+      if (list) list.push(card); else index.set(id, [card]);
+    }
+  }
+  return index;
+}
+
+/** The cards that cite any of `ids`, other than `self`, each once, newest
+ *  first by `at`. */
+export function cardsCiting<T>(index: Map<string, T[]>, ids: Iterable<string>, self: T | null, at: (card: T) => string): T[] {
+  const seen = new Set<T>();
+  for (const id of ids) for (const c of index.get(id.toLowerCase()) ?? []) if (c !== self) seen.add(c);
+  return [...seen].sort((a, b) => (Date.parse(at(b)) || 0) - (Date.parse(at(a)) || 0));
+}
+
 /** A tab's key for one email, the same however the link was spelled. */
 export function emailTabId(ref: EmailRef): string {
   return `${EMAIL_SCHEME}${ref.mailbox}/${ref.messageId.toLowerCase()}`;

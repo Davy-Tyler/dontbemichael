@@ -5,7 +5,7 @@ import { Select, Toggle, TriggerCard, MiniButton } from './triggers/ui';
 import { AgentSchedules, useGodId, useMissions } from './triggers/ScheduleList';
 import { useHarnessConfig } from '@/hooks/useHarnessConfig';
 import { useStore, type Agent } from '@/store/store';
-import { type EmailCapability, type SendingMode, asSendingMode, mailboxHolder, sendersFrom, sendingMode } from '@shared/mailboxes';
+import { type EmailCapability, type SendingMode, asSendingMode, mailboxHolder, mailboxNeedsAttention, sendersFrom, sendingMode } from '@shared/mailboxes';
 import { SENDING_LABEL_KEY } from './sendingLabels';
 import type { StandingApproval } from '@shared/mailProposals';
 import { missionsFor } from '@shared/missions';
@@ -20,6 +20,7 @@ import { InfoTip } from './InfoTip';
 import { SHOW_GOOGLE, SHOW_MAILBOXES, SHOW_WHATSAPP } from '@shared/buildFeatures';
 import { WhatsAppAccessCard } from './WhatsAppAccessCard';
 import { GoogleAccessCard } from './GoogleAccessCard';
+import { AlwaysAllowedCard } from './AlwaysAllowedCard';
 import type { AccessSection } from '@shared/settingsPlaces';
 import { useResearchName } from '@/shell/research';
 import { fieldLabel } from './fieldText';
@@ -216,7 +217,7 @@ export function CapabilitiesTab({ agent }: { agent: Agent }) {
   const setSending = (next: SendingMode): void => { if (next !== sending) void save({ ...email, send: next === 'send', sending: next }); };
   const grantSending: SendingMode = sendFrom ? asSendingMode(sendFrom.sending) : 'draft';
   const grantHolder = sendFrom ? mailboxHolder(config.agentCapabilities, sendFrom.mailbox, agent.id) : undefined;
-  const grantPausedNow = !!sendFrom && (!(grantHolder && reads(grantHolder)) || mailboxes.find((m) => m.id === sendFrom.mailbox)?.status === 'needs-attention');
+  const grantPausedNow = !!sendFrom && (!(grantHolder && reads(grantHolder)) || (() => { const m = mailboxes.find((x) => x.id === sendFrom.mailbox); return !!m && mailboxNeedsAttention(config, m).needs; })());
   const sendingLabel = (m: SendingMode): string => t(SENDING_LABEL_KEY[m]);
   const sendingOptions = (['send', 'approval', 'draft'] as const).map((m) => ({ value: m, label: sendingLabel(m) }));
   const sendingInfo = [`${t('capabilities.canSend')}: ${t('capabilities.canSendDesc')}`, `${t('capabilities.sendOnApproval')}: ${t('capabilities.sendOnApprovalDesc')}`, `${t('capabilities.draftOnly')}: ${t('capabilities.draftOnlyDesc')}`].join(' ');
@@ -401,7 +402,7 @@ export function CapabilitiesTab({ agent }: { agent: Agent }) {
                   <option value="">{t('capabilities.pickMailbox')}</option>
                   {addable.map((m) => {
                     const holder = holderOf(m.id);
-                    const desc = [holder ? t('capabilities.heldBy', { name: nameOf(holder) }) : '', m.status === 'needs-attention' ? t('mailboxes.statusNeeds') : ''].filter(Boolean).join(t('profile.listJoiner'));
+                    const desc = [holder ? t('capabilities.heldBy', { name: nameOf(holder) }) : '', mailboxNeedsAttention(config, m).needs ? t('mailboxes.statusNeeds') : ''].filter(Boolean).join(t('profile.listJoiner'));
                     return <option key={m.id} value={m.id}>{desc ? `${m.address} (${desc})` : m.address}</option>;
                   })}
                 </Select>
@@ -463,6 +464,8 @@ export function CapabilitiesTab({ agent }: { agent: Agent }) {
         {SHOW_WHATSAPP && <WhatsAppAccessCard agent={agent} name={name} />}
         {/* Google (docs/designs/google-workspace.md): accounts and a level per service. */}
         {SHOW_GOOGLE && agent.id !== RESEARCH_ID && <GoogleAccessCard agent={agent} name={name} />}
+        {/* Commands the owner always allows (member-asks-to-run.md). */}
+        <AlwaysAllowedCard agent={agent} />
 
         <div ref={connectorsRef} data-connectors-group style={{ scrollMarginTop: 8 }}>
         <TriggerCard

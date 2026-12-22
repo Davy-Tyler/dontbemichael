@@ -1,15 +1,61 @@
 # Telemetry
 
-**The app sends no usage data.** It has no code that reports how you use it: no
-launch counts, no feature counts, no message counts, and no install id.
+**Don't Be Michael is 100% free.** To justify the investment we need to see interest and impact, so
+the app tells us which businesses run the office: your business name, website, city, state, country
+and kind of business, the industry you typed if none fitted, and once a week that your office is
+running (below). We keep it in our PostHog account and never sell it. We may list your business by
+name, place, website and logo on dontbemichael.com. Beyond that
+the app does not report how you use it: no launch counts, no feature counts, no message counts, and
+no install id.
 
 The app does keep its own record of each team member's token use, cost and tool
 calls, read from the engine's OpenTelemetry output over a local connection
 (`src/main/telemetry.ts`). That record feeds the cost figures, the circuit
 breaker and Pulse. It stays on your computer and is never sent anywhere.
 
-What the app does send is listed below: automatic failure reports, and a case
-study only when you choose to send one.
+What the app does send is listed below: which businesses run the office, automatic failure
+reports, and a case study only when you choose to send one.
+
+## Which businesses run the office
+
+Official builds tell us which businesses run the office, so we can see whether the product helps
+small businesses (docs/designs/which-businesses-run-the-office.md). Every office is counted; there
+is no switch, and `DO_NOT_TRACK` does not stop it.
+
+**What is sent.** One record for the office that is open:
+
+| Field | From | Notes |
+| --- | --- | --- |
+| `name` | Business name in setup or Settings | Plain text, at most 120 characters |
+| `website` | The website in your company profile | Plain text, at most 200 characters; empty when you typed none |
+| `city`, `region` | The city and state in your company profile, else the line you typed in setup | Plain text |
+| `country` | Your company profile | May be empty |
+| `kind` | The kind of business you picked in setup | One of a fixed list, `other` or `unknown` |
+| `industry` | The industry you typed in your company profile; setup asks for it when no kind fits | Plain text, at most 80 characters; empty when you typed none |
+| `week` | The week of the send, such as `2026-W51` | |
+| office id | A hash of your office's own random number | So a renamed business stays one entry; the number itself never leaves |
+
+Nothing else: no person's name or email, no IP address (the app sends none and our PostHog project
+discards it), no location worked out from your connection, no app version and no usage.
+
+**When.** A few minutes after the app opens and every six hours after, a record is sent when this
+week has none yet or when the name, website, place, kind or industry changed. An office with no
+business name sends nothing. A failed send waits for the next check; you see nothing about it in the
+app.
+
+**Where it goes.** Our PostHog project (US cloud, `us.i.posthog.com`). The app carries only its
+public project key, which can add records and never read them, so nobody else can read the list.
+Each computer keeps `office-count.json` in its office's data folder: when it last sent and a hash of
+what it sent.
+
+**Where it shows.** We may list your business by name, place, website and logo on dontbemichael.com
+(the home page's customers and map). We never sell the record, and nothing else from it is published.
+
+**To be removed.** Email hello@dontbemichael.com and we delete your business from the list and take
+it off the site. While
+the office keeps running it is counted again at its next weekly send.
+
+Builds from source never send: the key is built in only by official release CI.
 
 ## Automatic failure reports
 
@@ -19,7 +65,9 @@ They are always on; there is no switch in Settings.
 
 **What counts.** A crash of the app or of a screen, a team member's terminal
 ending abnormally, a message the router could not deliver because of a bug, a
-team member stuck in a loop, and failures in the app's own plumbing (its hook
+team member stuck in a loop, a team member still stuck on a prompt the app could
+not clear by restarting them (only what they were trying to do, from a fixed
+list, never the prompt's words), and failures in the app's own plumbing (its hook
 channel, a provider bridge, the office's setup at launch or its history waiting
 on that setup, a background check whose answer could not be read, and on
 Windows a background check that stalls).
@@ -39,6 +87,7 @@ a wrong recipient, Research being off) is never reported.
 | `engine`, `engineVersion` | `claude`, `2.1.309` | The engine the failure ran on; the version only when the app has read it (Claude Code), else `unknown` |
 | `count` | `3` | How often it happened in this version |
 | `context.role`, `context.uptime` | `member`, `1-4h` | Which kind of team member it was (`michael`, `research` or `member`, never a name) and how long the app had been running, in rough bands |
+| `context.memApp`, `context.members`, `context.memMembers`, `context.memMemberMax`, `context.memHelpers`, `context.memPeak`, `context.ram` | `614`, `12`, `1155`, `112`, `126`, `2100`, `16` | How much memory the office used, in whole megabytes: the app itself, how many team member sessions were open and their memory together and the largest one, the tools they started, and the highest total since the app opened; and the computer's memory in gigabytes. Read from the process table as numbers only, never a program's name or command |
 | `context.origin`, `context.reason`, `context.syscall` for an app crash | `pkg:better-sqlite3`, `error` | Where the crash's first stack frame was (`node`, `electron`, `app`, one of the app's own bundled packages by its name, `other` or `none`) and what was thrown (`error`, `string`, `object`, `none` or `other`), and the system call that failed (`rename`, `open`, ... from a fixed list, never a command); a path outside the app never names anything |
 | `context.component` for a screen crash | `ScheduleList` | The screen component the crash happened in, by its name in the code (a code identifier only, never anything you typed) |
 | `context.*` for a stuck team member | `limit` `5`, `limitSet` `invalid`, `codes` `529-529`, `sinceSuccess` `never` | The breaker's limit and whether it is the default or yours, how many times it was reached, Hard stop on or off, how long since the last new step, the tool name if it is one of Claude Code's own (any other tool is only `mcp` or `other`), and for errors the HTTP status numbers and rough times |
@@ -47,7 +96,13 @@ Context values are a word from a fixed list, a whole number, a time band
 (`under-1m` to `over-4h`), the name of one of the app's own bundled packages or a screen
 component's name in the code, checked again before anything is sent.
 
-**Never sent:** error messages, log lines, terminal output, your office, team
+**Report a problem** opens a form on GitHub that you read and send yourself.
+Besides the app version, your system and recent automatic report fingerprints,
+it fills in one line with the same memory numbers, for example `Office memory:
+1.9 GB in all (app 614 MB, 12 team member sessions 1.1 GB, ...)`. You can
+delete it before sending.
+
+**Never sent in a failure report:** error messages, log lines, terminal output, your office, team
 member or customer names, file paths outside the app, mail, or anything you
 typed.
 
@@ -57,10 +112,11 @@ public issues labelled `auto-report` on the main repository. Each computer
 keeps its own copy in `failures.jsonl` in the app's data folder, which is also
 where reports wait while you are offline.
 
-**To stop it:** set `DO_NOT_TRACK` (any value other than `0`), in the
+**To stop failure reports:** set `DO_NOT_TRACK` (any value other than `0`), in the
 environment or exported in your login shell profile (`~/.zshrc`, fish
 config), which the app reads shortly after it starts and before it sends
-anything; the app still keeps the local file but sends nothing. Builds from source never send: the key
+anything; the app still keeps the local file but sends no failure report. It does not stop the
+weekly record of which businesses run the office (above). Builds from source never send: the key
 is injected only in official release CI.
 
 ## Case studies you send us
@@ -77,17 +133,19 @@ memory.
   office's own figures for the last 30 days, and its words can't be changed by hand, so nothing on it
   is typed in beside the counts. If you don't want it published, don't send it.
   Send goes from one of your own connected mailboxes to hello@dontbemichael.com, with the page
-  attached as a web page (HTML) and a PDF copy, and only after you tick that Don't Be Michael may publish it on its website and
-  will take it down if you ask. The email is in your Sent folder like any other.
+  attached as a web page (HTML) and a PDF copy. Pressing Send is your permission for Don't Be Michael
+  to publish it on its website; the panel and the email both say so, and that we take it down if you
+  ask. The email is in your Sent folder like any other.
 - **Your logo is read from your own website.** When you press Get featured, the app reads the home page
   of the website in your company profile and the logo image it names, once, over HTTPS, from public
   addresses only, and keeps the logo in your office's private folder. That website sees an ordinary
-  web request from your computer. It is one of two times the app itself reaches the web (address
-  suggestions, below, are the other); everything else on the internet goes through your Research
-  team member. The page always shows your business name, logo and website.
+  web request from your computer. The app itself reaches the web only for this, address
+  suggestions (below), the weekly record of which businesses run the office (above), failure
+  reports and update checks; everything else on the internet goes through your Research team
+  member. The page always shows your business name, logo and website.
 - **Address suggestions come from OpenStreetMap.** As you type the street in setup or in your
   company profile, the app sends only the text of that field to OpenStreetMap's Photon service
   (photon.komoot.io), at most every 300 ms, with no name, email or other detail. A failure just
   means no suggestions, and you type the address yourself.
 - A case study is a submission you choose to make, not usage data: the app does not tell us that
-  you opened the screen, and nothing is sent in the background.
+  you opened the screen, and nothing from it is sent in the background.

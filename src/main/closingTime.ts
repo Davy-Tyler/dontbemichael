@@ -57,6 +57,9 @@ export interface ClosingTimeEvent {
   /** Team members whose engine isn't reporting to the app: their mail is held,
    *  so no CLOSING-TIME-ACK can come, and closing time does not wait on them. */
   notReporting: string[];
+  /** Team members stuck on a prompt only a person could answer: no message
+   *  reaches them, so closing time does not wait on them. Absent in older events. */
+  stuck?: string[];
   /** Michael's id, for his own row. */
   godId: string;
   /** False once Michael's terminal has ended: closing time cannot finish. */
@@ -64,7 +67,7 @@ export interface ClosingTimeEvent {
   /** The app reopens itself after closing (a Claude Code update, cliUpdate.ts). */
   relaunch: boolean;
   /** Closing to open another business (docs/designs/separate-businesses.md,
-   *  D10, D20): the names the bar shows, "Closing <from> to open <to>". `to`
+   *  D10, D20): the names the bar shows, "Switching to <to>". `to`
    *  is null for a business with no name yet. Absent on a plain closing. */
   switching?: { from: string; to: string | null };
 }
@@ -119,6 +122,8 @@ export class ClosingTimeController {
   private toldEnded = new Set<string>();
   /** Team members Michael has been told aren't reporting, so he stops waiting. */
   private toldNotReporting = new Set<string>();
+  /** Team members Michael has been told are stuck, so he stops waiting. */
+  private toldStuck = new Set<string>();
   /** Team members reporting again whose "wait for them after all" note to
    *  Michael has not gone out yet. */
   private owedWaitNote = new Set<string>();
@@ -143,7 +148,16 @@ export class ClosingTimeController {
     /** True while a team member's engine isn't reporting and its mail is held
      *  for Michael (silentEngine mailFor 'hold'): it can't hear closing time,
      *  so it is not waited on. Optional so tests can omit it. */
-    private notReporting?: (agentId: string) => boolean
+    private notReporting?: (agentId: string) => boolean,
+    /** True while a team member is stuck on a prompt only a person could
+     *  answer (hooks isStuck): it can't confirm, so it is not waited on.
+     *  Optional so tests can omit it. */
+    private stuck?: (agentId: string) => boolean,
+    /** True while the office is on a break that holds Michael (his plan's
+     *  limit, sign in or credit, officeBreak heldByBreak): he cannot run a
+     *  turn, so he can never confirm. The app closes without waiting once no
+     *  team member is still working (issue 847). Optional so tests can omit it. */
+    private godOnBreak?: () => boolean
   ) {}
 
   isActive(): boolean {
@@ -196,10 +210,19 @@ export class ClosingTimeController {
     this.timedOut = false;
     this.toldEnded = new Set();
     this.toldNotReporting = new Set();
+    this.toldStuck = new Set();
     this.owedWaitNote = new Set();
     this.active = true;
     this.relaunch = opts.relaunch === true;
     this.switching = opts.switching ?? null;
+
+    // On a break that holds Michael nobody can confirm: close now, with no
+    // brief that could only wait, unless a member on another engine is still
+    // working (issue 847).
+    if (this.breakEndsClose()) {
+      this.concludeNow();
+      return { ok: true };
+    }
 
     const names = [...this.workers]
       .map((id) => `${reg.agents[id]?.name ?? id} (${id})`)
@@ -361,6 +384,8 @@ export class ClosingTimeController {
    *  closing time. */
   refresh(agentId?: string): void {
     if (!this.active || this.concluded) return;
+    // A break that holds Michael began mid close: he can no longer confirm (issue 847).
+    if (this.breakEndsClose()) { this.concludeNow(); return; }
     if (agentId !== undefined && agentId !== this.godId && !this.workers.has(agentId)) return;
     this.emitProgress();
   }
@@ -392,6 +417,7 @@ export class ClosingTimeController {
         }, 'human');
       }
     } catch (e) { console.error('[closing-time] revive mail:', e); }
+    this.waitAgain();
     this.control?.removeSteer(agentId, WORKER_STEER);
     this.control?.steer(agentId, WORKER_STEER);
     this.emitProgress();
@@ -446,15 +472,45 @@ export class ClosingTimeController {
       catch (e) { console.error('[closing-time] reporting again mail:', e); continue; }
       // The brief went out: never sent again, whatever happens to the note.
       this.toldNotReporting.delete(id);
+      this.waitAgain();
       this.control?.removeSteer(id, WORKER_STEER);
       this.control?.steer(id, WORKER_STEER);
       this.owedWaitNote.add(id);
     }
+    // Stuck on a prompt only a person could answer: its turn never ends, so no
+    // ACK can come. Michael stops waiting on it, once (2026-12-14: closing to
+    // switch business waited on a stuck Nick after everyone else confirmed).
+    const stuck = this.stuckIds(reg);
+    for (const id of stuck) {
+      if (this.toldStuck.has(id)) continue;
+      const name = reg.agents[id]?.name ?? id;
+      try {
+        this.hive.send({
+          to: this.godId,
+          act: 'inform',
+          subject: `Closing time: ${name} is stuck`,
+          body: `${name} (${id}) is stuck on a prompt only a person could answer, so no CLOSING-TIME-ACK will come from ${name}. Do not wait for it; send CLOSING-TIME-COMPLETE once everyone else has acknowledged. ${name}'s open work stays on the board for tomorrow.`
+        }, 'human');
+        this.toldStuck.add(id);
+      } catch (e) { console.error('[closing-time] stuck mail:', e); }
+    }
+    // Going again: its session is the one that had the closing steps, so
+    // Michael waits for its ACK after all.
+    for (const id of [...this.toldStuck]) {
+      if (stuck.includes(id)) continue;
+      this.toldStuck.delete(id);
+      if (this.acked.has(id) || this.excused.has(id) || !live.has(id) || reg.agents[id]?.archived || silent.includes(id)) continue;
+      this.waitAgain();
+      this.control?.removeSteer(id, WORKER_STEER);
+      this.control?.steer(id, WORKER_STEER);
+      this.owedWaitNote.add(id);
+    }
+    if (stuck.length) this.tellMichaelAllIn();
     // The note stays owed until it goes out, so a failed one is tried again on
     // the next row update. It is dropped once there is nothing left to wait for
     // (confirmed, closed without, quiet again or gone), which Michael hears anyway.
     for (const id of [...this.owedWaitNote]) {
-      if (silent.includes(id) || this.acked.has(id) || this.excused.has(id) || !live.has(id) || reg.agents[id]?.archived) {
+      if (silent.includes(id) || stuck.includes(id) || this.acked.has(id) || this.excused.has(id) || !live.has(id) || reg.agents[id]?.archived) {
         this.owedWaitNote.delete(id);
         continue;
       }
@@ -492,8 +548,21 @@ export class ClosingTimeController {
   private pendingIds(reg = this.hive.registry()): string[] {
     const liveNow = new Set(this.getLiveAgentIds());
     return [...this.workers].filter(
-      (id) => !this.acked.has(id) && !this.excused.has(id) && liveNow.has(id) && !reg.agents[id]?.archived && !this.isSilent(id)
+      (id) => !this.acked.has(id) && !this.excused.has(id) && liveNow.has(id) && !reg.agents[id]?.archived && !this.isSilent(id) && !this.isStuck(id)
     );
+  }
+
+  /** Team members not confirmed, not closed without, still running and
+   *  reporting, stuck on a prompt: shown apart and not waited on. */
+  private stuckIds(reg = this.hive.registry()): string[] {
+    const liveNow = new Set(this.getLiveAgentIds());
+    return [...this.workers].filter(
+      (id) => !this.acked.has(id) && !this.excused.has(id) && liveNow.has(id) && !reg.agents[id]?.archived && !this.isSilent(id) && this.isStuck(id)
+    );
+  }
+
+  private isStuck(id: string): boolean {
+    try { return this.stuck?.(id) === true; } catch { return false; }
   }
 
   /** Team members not confirmed, not closed without, still running, whose
@@ -521,6 +590,9 @@ export class ClosingTimeController {
         this.acked.add(msg.from);
         // Closed without, but confirmed anyway: it moves to confirmed.
         this.excused.delete(msg.from);
+        // The last one in during a break that holds Michael: he can't confirm,
+        // so the app closes (issue 847).
+        if (this.breakEndsClose()) { this.concludeNow(); return; }
         this.emitProgress();
         this.tellMichaelAllIn();
       }
@@ -552,15 +624,34 @@ export class ClosingTimeController {
         this.emitProgress();
         return;
       }
-      this.cleanup();
-      this.active = true; // stays "active" through the grace so the UI holds
-      this.concluded = true;
-      this.emitState('complete');
-      this.teardownTimer = setTimeout(() => {
-        this.active = false;
-        this.onConcluded(this.relaunch);
-      }, TEARDOWN_GRACE_MS);
+      this.concludeNow();
     }
+  }
+
+  /** The close is done: the bar shows it, and the app tears down after a short grace. */
+  private concludeNow(): void {
+    this.cleanup();
+    this.active = true; // stays "active" through the grace so the UI holds
+    this.concluded = true;
+    this.emitState('complete');
+    this.teardownTimer = setTimeout(() => {
+      this.active = false;
+      this.onConcluded(this.relaunch);
+    }, TEARDOWN_GRACE_MS);
+  }
+
+  private isGodOnBreak(): boolean {
+    try { return this.godOnBreak?.() === true; } catch { return false; }
+  }
+
+  /** A break holds Michael and no team member is still being waited on: each
+   *  confirmed, was closed without, is held too (not reporting), stuck or no
+   *  longer running. A member on another engine keeps working through a break,
+   *  so the bar waits for it as before, and closes once it confirms, since
+   *  Michael can't (issue 847, ship and land reviews). */
+  private breakEndsClose(): boolean {
+    if (!this.isGodOnBreak()) return false;
+    try { return this.pendingIds().length === 0; } catch { return false; }
   }
 
   /**
@@ -576,7 +667,12 @@ export class ClosingTimeController {
     const reg = this.hive.registry();
     if (this.pendingIds(reg).length > 0) return;
     this.toldAllIn = true;
-    const names = [...this.acked].map((id) => `${reg.agents[id]?.name ?? id} (${id})`).join(', ') || 'nobody';
+    const nameOf = (id: string): string => `${reg.agents[id]?.name ?? id} (${id})`;
+    const names = [...this.acked].map(nameOf).join(', ');
+    // Members not waited on (stuck, or not reporting) are named as such, never
+    // counted as confirmed (ship review, 2026-12-15).
+    const skipped = [...this.stuckIds(reg), ...this.silentIds(reg)].map(nameOf).join(', ');
+    const confirmed = names ? `Every team member the app waits on has sent CLOSING-TIME-ACK: ${names}.` : 'No team member has a CLOSING-TIME-ACK to send.';
     const note = (again: boolean): void => {
       try {
         this.hive.send({
@@ -584,7 +680,7 @@ export class ClosingTimeController {
           act: 'inform',
           subject: again ? 'Closing time: everyone has confirmed (again)' : 'Closing time: everyone has confirmed',
           body: [
-            `Every team member has sent CLOSING-TIME-ACK: ${names}. Their notes are in your inbox, or in inbox/.done if you moved them there.`,
+            `${confirmed}${names ? ' Their notes are in your inbox, or in inbox/.done if you moved them there.' : ''}${skipped ? ` Not waited on, as you were told: ${skipped}.` : ''}`,
             'Do not wait for anything more: update tasks.json and board.md now, then send CLOSING-TIME-COMPLETE ("to": "human").'
           ].join('\n')
         }, 'human');
@@ -597,13 +693,23 @@ export class ClosingTimeController {
     const again = (): void => {
       this.allInTimer = setTimeout(() => {
         this.allInTimer = null;
-        if (!this.active || this.concluded || left <= 0) return;
+        // Someone is waited on again (back, or going again): no "everyone".
+        if (!this.active || this.concluded || left <= 0 || this.pendingIds().length > 0) return;
         left--;
         note(true);
         if (left > 0) again();
       }, ClosingTimeController.ALL_IN_REMIND_MS);
     };
     again();
+  }
+
+  /** A team member is waited on again after Michael heard everyone confirmed:
+   *  the repeats of that note stop, and he hears it afresh once they confirm
+   *  (ship review, 2026-12-15: a stuck member going again was waited on while
+   *  the repeats still said not to wait). */
+  private waitAgain(): void {
+    if (this.allInTimer) { clearTimeout(this.allInTimer); this.allInTimer = null; }
+    this.toldAllIn = false;
   }
 
   private armTimeout(): void {
@@ -623,6 +729,7 @@ export class ClosingTimeController {
   private emitState(phase: ClosingTimePhase): void {
     const waiting = this.active && !this.concluded ? this.pendingIds() : [];
     const notReporting = this.active && !this.concluded ? this.silentIds() : [];
+    const stuck = this.active && !this.concluded ? this.stuckIds() : [];
     const ev: ClosingTimeEvent = {
       phase,
       acked: this.acked.size,
@@ -631,6 +738,7 @@ export class ClosingTimeController {
       waiting,
       excused: [...this.excused],
       notReporting,
+      stuck,
       godId: this.godId,
       godLive: this.getLiveAgentIds().includes(this.godId),
       relaunch: this.relaunch,

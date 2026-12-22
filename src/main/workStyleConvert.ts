@@ -26,7 +26,8 @@ import {
   type ReviseProgress,
   type WorkStyleContext
 } from '../shared/workStyleText';
-import { hiddenFailReason } from '../shared/failureReport';
+import { hiddenFailLog, hiddenFailReason } from '../shared/failureReport';
+import { replyShape } from '../shared/jsonReply';
 
 /** Reading instructions back is a summary: Haiku. Writing them is the part the
  *  team member lives by: Sonnet. */
@@ -100,6 +101,13 @@ export async function convertWorkStyle(req: ConvertRequest, deps: ConvertDeps): 
       settingsJson: JSON.stringify({ disableAllHooks: true }),
       env: deps.env,
       timeoutMs: TIMEOUT_MS,
+      // Free text has no shape to tell a sentence written first from the
+      // answer, so it is taken once the turn is over: the last text, never a
+      // lead in saved as a member's Work style (issue 863). Instructions are
+      // whole once they hold the house opening line.
+      answerReady: req.to === 'instructions'
+        ? (text) => cleanAnswer(text).includes(instructionsOpening(req.ctx.business))
+        : () => false,
       ...(deps.onProgress ? {
         onThinking: (seconds: number) => deps.onProgress?.({ stage: 'thinking', seconds }),
         onScreenText: (shown: string) => {
@@ -118,7 +126,7 @@ export async function convertWorkStyle(req: ConvertRequest, deps: ConvertDeps): 
       text = at >= 0 ? text.slice(at).trim() : '';
     }
     if (text) return { text, source: 'ai' };
-    deps.log?.({ kind: 'work-style-fallback', to: req.to, reason: result.ok ? 'empty' : hiddenFailReason(result) });
+    deps.log?.({ kind: 'work-style-fallback', to: req.to, reason: result.ok ? 'empty' : hiddenFailReason(result), ...hiddenFailLog(result) });
   } catch (e) {
     deps.log?.({ kind: 'work-style-fallback', to: req.to, reason: String(e).slice(0, 200) });
   }
@@ -144,6 +152,8 @@ export interface ReviseRequest {
   askHome?: boolean;
   /** An app update (WORK_STYLE_UPDATES), not the owner's own change. */
   update?: boolean;
+  /** The update's own role line sentences the app appends (R2). */
+  updateRoleLine?: string[];
 }
 
 /** Why a change could not be worked out, so the box says what to do instead
@@ -217,6 +227,7 @@ export function readReviseRequest(v: unknown): ReviseRequest | null {
     .map((x) => ({ toId: str(x.toId, 80).trim(), scope: str(x.scope, 200).trim(), line: str(x.line, 400).trim(), toTitle: str(x.toTitle, 120).trim() || undefined }))
     .filter((x) => x.toId && x.scope && x.line.startsWith('Not for ') && (x.line.match(BINDING_LINE_RE) ?? [])[0] === x.line);
   const explanation = str(o.explanation, CHANGE_MAX).trim();
+  const updateRoleLine = (Array.isArray(o.updateRoleLine) ? o.updateRoleLine : []).slice(0, 8).map((x) => str(x, 400).trim()).filter(Boolean);
   return {
     requestId: str(o.requestId, 80) || undefined,
     ctx: { name, title: str(c.title, 120) || undefined, business: { name: str(b.name, 120) || undefined, city: str(b.city, 120) || undefined }, manager: str(c.manager, 60).trim() || undefined },
@@ -230,7 +241,9 @@ export function readReviseRequest(v: unknown): ReviseRequest | null {
     ...(teammates.length ? { teammates } : {}),
     ...(handoffList.length ? { handoffList } : {}),
     ...(o.askHome === true ? { askHome: true } : {}),
-    ...(o.update === true ? { update: true } : {})
+    ...(o.update === true ? { update: true } : {}),
+    // An update's own role line sentences (R2), only with an update.
+    ...(o.update === true && updateRoleLine.length ? { updateRoleLine } : {})
   };
 }
 
@@ -264,9 +277,10 @@ export async function reviseWorkStyle(
     teammates: req.teammates,
     handoffList: req.handoffList,
     askHome: req.askHome,
-    ...(req.update ? { update: true, routing: bound.lines } : {})
+    ...(req.update ? { update: true, routing: bound.lines, ...(req.updateRoleLine?.length ? { updateRoleLine: req.updateRoleLine } : {}) } : {})
   };
   try {
+    const readOpts = { askHome: req.askHome, teammates: req.teammates, handoffList: req.handoffList, update: req.update };
     const result = await runHiddenModel(toRevisePrompt(input), {
       engine: deps.engine,
       engineModel: deps.engineModel,
@@ -288,19 +302,25 @@ export async function reviseWorkStyle(
       // No hidden thinking (owner, 2026-10-23): measured on a real change, the
       // model took 7s without it against 12 to 35s with it, and the owner waits.
       thinking: false,
+      // Taken early only once it reads as an answer: a sentence written
+      // before the JSON is not the answer (2026-12-17).
+      answerReady: (text) => 'answer' in readRevise(text, req.ctx, req.lead, readOpts),
       onPromptSent: () => progress({ stage: 'reading' }),
       onScreenText: (text) => progress({ stage: 'writing', preview: revisePreview(text) }),
       signal
     });
     if (result.error === 'cancelled' || signal?.aborted) return { kind: 'error', reason: 'cancelled' };
     const read = result.ok && result.text
-      ? readRevise(result.text, req.ctx, req.lead, { askHome: req.askHome, teammates: req.teammates, handoffList: req.handoffList, update: req.update })
+      ? readRevise(result.text, req.ctx, req.lead, readOpts)
       : null;
     const answer = read && 'answer' in read ? read.answer : null;
     if (answer?.kind === 'ok') return withHandoffLines(answer, req, bound, deps.log);
     if (answer) return answer;
     // Which check failed, as a fixed word the failure report can carry (issue 676).
-    deps.log?.({ kind: 'work-style-revise-failed', ...reviseLogReason(result, read && 'fail' in read ? read.fail : undefined) });
+    const failed = hiddenFailLog(result);
+    const shape = result.ok ? replyShape(result.text ?? '') : null;
+    const context = shape ? { ...(failed.context ?? {}), reply: shape } : failed.context;
+    deps.log?.({ kind: 'work-style-revise-failed', ...reviseLogReason(result, read && 'fail' in read ? read.fail : undefined), ...(context ? { context } : {}) });
     return { kind: 'error', reason: reviseFailure(result, deps.engine) };
   } catch (e) {
     deps.log?.({ kind: 'work-style-revise-failed', reason: REVISE_THREW, error: String(e).slice(0, 200) });
@@ -387,11 +407,16 @@ export async function checkFocusArea(req: FocusCheckRequest, deps: ConvertDeps):
       // A quick judgment, like the hire check: no extended thinking.
       thinking: false,
       env: deps.env,
-      timeoutMs: TIMEOUT_MS
+      timeoutMs: TIMEOUT_MS,
+      // Taken early only once it reads as the answer: Claude can write a
+      // sentence as its own block first, and the first block was read as the
+      // whole answer (issue 863). Otherwise the quiet screen after the turn
+      // takes the last text.
+      answerReady: (text) => parseFocusCheck(text) !== null
     });
     const verdict = result.ok && result.text ? parseFocusCheck(result.text) : null;
     if (verdict) return verdict.ok ? { checked: true } : { checked: true, conflict: verdict.conflict };
-    deps.log?.({ kind: 'focus-check-skipped', reason: result.ok ? 'unreadable' : hiddenFailReason(result) });
+    deps.log?.({ kind: 'focus-check-skipped', reason: result.ok ? 'unreadable' : hiddenFailReason(result), ...hiddenFailLog(result) });
   } catch (e) {
     deps.log?.({ kind: 'focus-check-skipped', reason: String(e).slice(0, 200) });
   }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { closedTime, nextIndex, openAddBusiness, rowAction, showsBusinesses, type BusinessRow } from './businessMenuRows';
+import { closedTime, nextIndex, openAddBusiness, rowAction, showsBusinesses, waitParts, type BusinessRow } from './businessMenuRows';
+import { buttonMark } from '@shared/closedBusiness';
 import { ChevronGlyph } from './TopBar';
 
 /**
@@ -41,6 +42,10 @@ export function BusinessMenu() {
   // A save anywhere (a business renamed, a switch noted) and coming back to
   // the window bring the list up to date.
   useEffect(() => window.cth.onConfigChanged(() => load()), [load]);
+  // The closed business reminder changed a row (a business became due, or
+  // what waits in it changed), or a reminder for several asks for the menu.
+  useEffect(() => window.cth.onBusinessesChanged?.(() => load()), [load]);
+  useEffect(() => window.cth.onBusinessMenuOpen?.(() => { load(); setOpen(true); }), [load]);
   useEffect(() => {
     const onFocus = (): void => load();
     window.addEventListener('focus', onFocus);
@@ -52,6 +57,11 @@ export function BusinessMenu() {
   const name = current?.name ?? t('businessMenu.newBusiness');
   const many = showsBusinesses(rows);
   const items = many ? rows.length + 1 : 1; // the rows, then Add a business
+  // A number for what waits in closed businesses due a reminder, else a dot.
+  const mark = buttonMark(rows);
+  const label = typeof mark === 'number' ? t('businessMenu.buttonWaits', { name, count: mark })
+    : mark === 'dot' ? t('businessMenu.buttonDue', { name })
+      : t('businessMenu.button', { name });
 
   // The window title names the business when there are two or more (D22).
   useEffect(() => {
@@ -81,7 +91,7 @@ export function BusinessMenu() {
     setError('');
     const res = await window.cth.changeHome(home, 'fresh').catch((e) => ({ ok: false, error: String(e) }));
     setBusy(false);
-    // ok: closing time took over (its bar says "Closing A to open B"), or the
+    // ok: closing time took over (its bar says "Switching to B"), or the
     // app is reopening on the other business.
     if (res.ok) { close(false); return; }
     setError(res.error ?? t('businessMenu.couldNotSwitch'));
@@ -125,6 +135,27 @@ export function BusinessMenu() {
       : <span style={stateStyle}>{t('businessMenu.closed')}</span>;
   };
 
+  // The name, and what the row says about the business. What waits in a closed
+  // one is too long to sit beside the name, so it goes under it and wraps
+  // between its parts, never past the menu's edge.
+  const rowBody = (row: BusinessRow): JSX.Element => {
+    const name = (
+      <span style={{ minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: row.state === 'missing' ? 'var(--cth-ink-3)' : 'var(--cth-ink)' }}>
+        {row.name ?? t('businessMenu.newBusiness')}
+      </span>
+    );
+    const parts = row.state === 'closed' ? waitParts(row) : [];
+    if (!parts.length) return <><span style={{ flex: 1, minWidth: 0, display: 'flex' }}>{name}</span>{stateText(row)}</>;
+    return (
+      <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {name}
+        <span style={waitsStyle}>
+          {parts.map((p, j) => <span key={p.key} style={{ whiteSpace: 'nowrap' }}>{t(p.key, { count: p.count })}{j < parts.length - 1 && '\u00a0·\u00a0'}</span>)}
+        </span>
+      </span>
+    );
+  };
+
   return (
     <div ref={wrapRef} className="cth-titlebar-nodrag" style={{ position: 'relative', flexShrink: 1, minWidth: 0 }}>
       <button
@@ -132,13 +163,15 @@ export function BusinessMenu() {
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t('businessMenu.button', { name })}
-        title={name}
+        aria-label={label}
+        title={label}
         onClick={() => (open ? close(false) : setOpen(true))}
         className="cth-business-button"
         style={buttonStyle}
       >
         <span style={{ maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{name}</span>
+        {typeof mark === 'number' && <span aria-hidden="true" style={countStyle}>{mark > 99 ? '99+' : mark}</span>}
+        {mark === 'dot' && <span aria-hidden="true" style={dotStyle} />}
         <ChevronGlyph />
       </button>
       {open && (
@@ -157,10 +190,7 @@ export function BusinessMenu() {
               className="cth-business-row"
             >
               <span aria-hidden="true" style={{ width: 8, height: 8, borderRadius: '50%', flex: 'none', background: row.state === 'open' ? 'var(--cth-green)' : 'var(--cth-ink-4)' }} />
-              <span style={{ flex: 1, minWidth: 0, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: row.state === 'missing' ? 'var(--cth-ink-3)' : 'var(--cth-ink)' }}>
-                {row.name ?? t('businessMenu.newBusiness')}
-              </span>
-              {stateText(row)}
+              {rowBody(row)}
             </button>
           ))}
           {many && <div role="separator" style={{ height: 1, margin: '4px 6px', background: 'var(--cth-line)' }} />}
@@ -204,4 +234,12 @@ const rowStyle: CSSProperties = {
   fontFamily: 'var(--cth-font-ui)', fontSize: 13, color: 'var(--cth-ink)'
 };
 
+// What waits in a closed business, beside the name (idle-business-reminder.md, D6).
+const countStyle: CSSProperties = {
+  flex: 'none', minWidth: 18, height: 18, padding: '0 5px', borderRadius: 9, display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+  background: 'var(--cth-coral-strong)', color: '#fff', fontSize: 11, fontWeight: 700, lineHeight: '18px'
+};
+const dotStyle: CSSProperties = { flex: 'none', width: 8, height: 8, borderRadius: '50%', background: 'var(--cth-coral)' };
+
 const stateStyle: CSSProperties = { fontSize: 11, color: 'var(--cth-ink-3)', flex: 'none', whiteSpace: 'nowrap' };
+const waitsStyle: CSSProperties = { fontSize: 11, lineHeight: '15px', color: 'var(--cth-coral-text)', display: 'flex', flexWrap: 'wrap' };

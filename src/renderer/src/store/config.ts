@@ -12,6 +12,7 @@ import type { FirstDayRecord } from '@shared/firstDay';
 import {
   AGENT_PROVIDER_PRESETS,
   BUILD_ENGINES,
+  claudeCommand,
   providerPreset,
   inferAgentProvider,
   isClaudeProvider,
@@ -20,9 +21,8 @@ import {
   type AgentProvider,
   type AgentProviderPreset
 } from '@shared/agentProvider';
-import { isNewer } from '@shared/updateState';
 import modelCatalog from '@shared/modelCatalog.json';
-import type { CatalogModel, ModelCatalog } from '@shared/modelCatalogPayload';
+import { offeredAtVersion, type CatalogModel, type ModelCatalog } from '@shared/modelCatalogPayload';
 
 export {
   AGENT_PROVIDER_PRESETS,
@@ -44,15 +44,6 @@ export interface ScheduledMission {
   lastFiredAt?: number;
   kind?: 'dispatch' | 'heartbeat' | 'compact';
   quietThresholdMs?: number;
-}
-
-/** Circuit-breaker thresholds (mirrors src/main/config.ts CircuitBreakerConfig). */
-export interface CircuitBreakerConfig {
-  enabled?: boolean;
-  hardStop?: boolean;
-  repeatedToolLimit?: number;
-  errorStormLimit?: number;
-  tokenVelocityPerMin?: number;
 }
 
 /** Enterprise Knowledge Graph config (mirrors src/main/config.ts KnowledgeGraphConfig). */
@@ -115,12 +106,11 @@ export interface HarnessConfig {
    *  Mirrors src/main/config.ts. */
   recentHives?: string[];
   registeredRepos: string[];
-  autoMode: boolean;
   defaultCommand: string;
   /** Default model for newly spawned agents (e.g. 'claude-sonnet-4-6[1m]'); unset = CLI default. */
   defaultModel?: string;
   /** Which provider+model powers the GOD orchestrator ("Michael"). Default
-   *  'claude' / 'claude-opus-5-5'. Mirrors src/main/config.ts. */
+   *  'claude' / 'claude-opus-5-6'. Mirrors src/main/config.ts. */
   godProvider?: AgentProvider;
   /** Engine last applied to every saved member by the Office engine switch.
    *  Mirrors src/main/config.ts. */
@@ -154,6 +144,9 @@ export interface HarnessConfig {
   connectorsSeen?: string[];
   /** One-time guard for the connector carry-over (main config.ts); a new office sets it at setup. */
   connectorsMigrated?: boolean;
+  /** The new model card's Not now: member (or new hires) to the model put off
+   *  (shared/newModels.ts). */
+  newModelsNotNow?: { [holder: string]: string };
   embeddingModel: 'minilm' | 'embeddinggemma';
   missions?: ScheduledMission[];
   opsStandupSeeded?: boolean;
@@ -166,15 +159,7 @@ export interface HarnessConfig {
   strongKeepalive?: boolean;
   /** @deprecated Ignored since 2026-10-02: updates are always checked. */
   autoUpdate?: boolean;
-  costCapUsd?: number;
-  /** Hard total-token ceiling across active agents (the user-facing budget). */
-  costCapTokens?: number;
-  /** Per-agent total-token ceiling, keyed by agent id. Overrides the floor budget
-   *  for that agent's meter and trips the breaker for it alone. */
-  agentTokenCaps?: Record<string, number>;
   autoDeliveryPausedAgents?: string[];
-  maxTurns?: number;
-  circuitBreaker?: CircuitBreakerConfig;
   /** Company knowledge (the Knowledge Graph store). Default ON. */
   knowledgeGraph?: KnowledgeGraphConfig;
   /** TV-show office themes feature flag (Settings picker + switch flow). Default OFF. */
@@ -326,31 +311,27 @@ export function runningAppVersion(): string {
   return typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '';
 }
 
-/** Whether a catalog entry belongs in a picker on this build. Both bounds are
- *  inclusive of the release they name. Anything unparseable — an absent bound, a
- *  malformed one, an unknown app version — is ignored rather than hiding the
- *  model: a picker that silently loses every model is far worse than one that
- *  offers a model this build's CLI cannot run (the command field is editable and
- *  the CLI reports the bad slug). */
-function offeredAtVersion(model: CatalogModel, appVersion: string): boolean {
-  if (model.minAppVersion && isNewer(model.minAppVersion, appVersion)) return false;
-  if (model.maxAppVersion && isNewer(appVersion, model.maxAppVersion)) return false;
-  return true;
+/** The catalog's own rows for a provider on this build, for the new model card
+ *  (shared/newModels.ts), which reads more than the pickers show. */
+export function catalogRows(
+  provider: AgentProvider,
+  appVersion: string = runningAppVersion(),
+  providers: Record<string, CatalogModel[]> = CATALOG.providers
+): CatalogModel[] {
+  // An unknown provider falls back to the Claude list, as the hardcoded dispatch
+  // did.
+  return (providers[provider] ?? providers.claude ?? []).filter((model) => offeredAtVersion(model, appVersion));
 }
 
 /** The model preset list for a provider's picker, as of a given app version.
  *  `providers` is injectable so the version filter can be exercised against
- *  bounded entries — the shipped catalog is deliberately all-unbounded. */
+ *  invented bounds. */
 export function modelsForProviderAtVersion(
   provider: AgentProvider,
   appVersion: string,
   providers: Record<string, CatalogModel[]> = CATALOG.providers
 ): ModelOption[] {
-  // An unknown provider falls back to the Claude list, as the hardcoded dispatch
-  // did.
-  const entries = providers[provider] ?? providers.claude ?? [];
-  return entries
-    .filter((model) => offeredAtVersion(model, appVersion))
+  return catalogRows(provider, appVersion, providers)
     .map((model) => (model.id === undefined ? { label: model.label } : { id: model.id, label: model.label }));
 }
 
@@ -444,22 +425,22 @@ export function decodeProviderModel(value: string): {
   }
 }
 
-/** Build the command line to feed into spawnPty, honoring the provider's flags,
- *  autoMode, and an optional per-agent model override. Claude keeps the user's
+/** Build the command line to feed into spawnPty, with the provider's own
+ *  never-ask flag and an optional per-agent model override. Claude keeps the user's
  *  configured `defaultCommand`; other providers use their preset binary so the
  *  app works without Claude installed. */
 export function buildSpawnCommand(
-  config: Pick<HarnessConfig, 'defaultCommand' | 'autoMode' | 'providerDefaultModels' | 'godModel'>,
+  config: Pick<HarnessConfig, 'defaultCommand' | 'providerDefaultModels' | 'godModel' | 'defaultModel'>,
   model?: string,
   provider: AgentProvider = inferAgentProvider(config.defaultCommand)
 ): string {
   const preset = providerPreset(provider);
-  // Claude keeps the user's configured defaultCommand; every other provider
-  // (codex, gemini) uses its preset binary so the app works even without
-  // Claude installed.
+  // Claude keeps the user's configured defaultCommand when that is Claude (it
+  // follows Michael's engine, issue 866); every other provider (codex, gemini)
+  // uses its preset binary so the app works even without Claude installed.
   const base =
     provider === 'claude'
-      ? config.defaultCommand || preset.defaultCommand
+      ? claudeCommand(config.defaultCommand)
       : preset.defaultCommand;
   let cmd = base;
   const fallback = provider === 'codex'
@@ -474,9 +455,9 @@ export function buildSpawnCommand(
     const m = /\s/.test(effectiveModel) ? `"${effectiveModel}"` : effectiveModel;
     cmd = `${cmd} ${preset.modelFlag} ${m}`;
   }
-  // Auto (skip-permissions) mode appends each provider's own flag — Claude's
-  // bypassPermissions, Codex's never-ask with its sandbox, or Gemini's yolo
+  // Members always act without asking (owner, 2026-12-21: no switch), by each
+  // provider's own flag: Claude's bypassPermissions, Codex's never-ask with its sandbox, or Gemini's yolo
   // approval mode.
-  if (config.autoMode && preset.autoFlag) cmd = `${cmd} ${preset.autoFlag}`;
+  if (preset.autoFlag) cmd = `${cmd} ${preset.autoFlag}`;
   return cmd;
 }

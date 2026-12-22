@@ -52,6 +52,23 @@ export function GoogleSettings({ focus, onAvailable }: { focus?: { seq: number }
   const holders = (accountId: string): string[] =>
     Object.entries(config.agentCapabilities ?? {}).filter(([, c]) => c?.google?.[accountId] && Object.values(c.google[accountId]).some(Boolean)).map(([id]) => nameOf(id));
   const words = (s: GoogleService): string => t(`google.${s}`);
+  // Gmail shows on an account only while a mailbox signs in through it, and
+  // is added and fixed in Mailboxes, never here (docs/designs/gmail-signin.md, D-DR3).
+  const mailboxesOf = (accountId: string) => (config.mailboxes ?? []).filter((m) => m.auth === 'google' && m.googleAccountId === accountId);
+  const hasGmail = (a: GoogleAccount): boolean => !!a.mail && mailboxesOf(a.id).length > 0;
+  const allowed = (a: GoogleAccount): string => {
+    const list = [...a.services.map(words), ...(hasGmail(a) ? [t('google.gmail')] : [])];
+    return list.length ? list.join(', ') : t('google.noneAllowed');
+  };
+  // Everyone who stops when the account goes: its Google members, and the
+  // members working in a mailbox signed in through it.
+  const losing = (accountId: string): string[] => {
+    const boxes = new Set(mailboxesOf(accountId).map((m) => m.id));
+    const mailUsers = Object.entries(config.agentCapabilities ?? {})
+      .filter(([, c]) => (c?.email?.enabled && boxes.has(c.email.mailboxes?.[0] ?? '')) || (c?.sendOnly && boxes.has(c.sendOnly.mailbox)))
+      .map(([id]) => nameOf(id));
+    return [...new Set([...holders(accountId), ...mailUsers])];
+  };
 
   const signIn = async (services?: GoogleService[], hintEmail?: string): Promise<void> => {
     setBusy(true);
@@ -91,7 +108,7 @@ export function GoogleSettings({ focus, onAvailable }: { focus?: { seq: number }
             : accounts.length > 0 && <StatePill state="ok">{t('mailboxes.statusConnected')}</StatePill>}
         {accounts.length > 0 && (
           <span style={{ ...hint, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0, flex: '0 1 auto' }}>
-            {accounts.length === 1 ? `${accounts[0].email} · ${accounts[0].services.map(words).join(', ') || t('google.noneAllowed')}` : t('google.accounts', { count: accounts.length })}
+            {accounts.length === 1 ? `${accounts[0].email} · ${allowed(accounts[0])}` : t('google.accounts', { count: accounts.length })}
           </span>
         )}
         <InfoTip label={t('google.title')} text={available === false ? t('google.unavailableTip') : `${t('google.intro')} ${t('google.introTip')}`} />
@@ -114,7 +131,8 @@ export function GoogleSettings({ focus, onAvailable }: { focus?: { seq: number }
       {accounts.map((a) => {
         const needsYou = a.status === 'needs-attention';
         const missing = GOOGLE_SERVICES.filter((s) => !a.services.includes(s));
-        const who = holders(a.id);
+        const who = losing(a.id);
+        const boxes = mailboxesOf(a.id).map((m) => m.address);
         return (
           <div key={a.id} data-google-account={a.id} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
@@ -122,7 +140,8 @@ export function GoogleSettings({ focus, onAvailable }: { focus?: { seq: number }
                 ? <StatePill state="off">{t('google.kept')}</StatePill>
                 : <StatePill state={needsYou ? 'needs' : 'ok'}>{needsYou ? t('mailboxes.statusNeeds') : t('mailboxes.statusConnected')}</StatePill>}
               <span style={{ fontSize: 13, color: 'var(--cth-ink-900)', opacity: available === false ? 0.6 : 1 }}>{a.email}</span>
-              <span style={hint}>{a.services.length ? a.services.map(words).join(', ') : t('google.noneAllowed')}</span>
+              <span style={hint}>{allowed(a)}</span>
+              {hasGmail(a) && <InfoTip label={t('google.gmail')} text={t('google.gmailTip')} />}
               <span style={{ flex: 1 }} />
               {available && needsYou && <PixelButton variant="secondary" size="sm" disabled={busy} onClick={() => { void signIn(undefined, a.email); }}>{t('google.signInAgain')}</PixelButton>}
               {available && !needsYou && missing.map((s) => (
@@ -133,7 +152,11 @@ export function GoogleSettings({ focus, onAvailable }: { focus?: { seq: number }
             {needsYou && a.statusReason && <div style={alertLine}>! {a.statusReason}</div>}
             {confirming === a.id && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: 13 }}>{t('google.removeSure', { email: a.email })}{who.length ? ` ${t('google.removeAffects', { names: who.join(', ') })}` : ''}</span>
+                <span style={{ fontSize: 13 }}>
+                  {t('google.removeSure', { email: a.email })}
+                  {boxes.length ? ` ${t('google.removeStopsMailbox', { count: boxes.length, addresses: boxes.join(', ') })}` : ''}
+                  {who.length ? ` ${t('google.removeAffects', { names: who.join(', ') })}` : ''}
+                </span>
                 <MiniButton tone="destructive" autoFocus onClick={() => { void remove(a.id); }}>{t('google.removeConfirm')}</MiniButton>
                 <MiniButton onClick={() => setConfirming(null)}>{t('google.cancel')}</MiniButton>
               </div>

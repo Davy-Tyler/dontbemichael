@@ -3,7 +3,8 @@
 /**
  * Pi is gone (owner, 2026-11-11), and so is every engine but Claude Code, Codex
  * (ChatGPT) and Gemini CLI, the same day: Grok, Kimi, Antigravity, Qwen,
- * OpenCode, Crush, Copilot, Cursor and a custom command. A team member, or
+ * OpenCode, Crush, Copilot, Cursor and a custom command. Antigravity came back
+ * as a new engine for issue #782 (owner, 2026-12-18), written fresh. A team member, or
  * Michael, saved on one of them by an older build moves to Claude Code when the
  * office loads: the old command and model go, everything else about the member
  * stays. Claude, Codex and Gemini members are left alone.
@@ -17,14 +18,12 @@ const loadTs = require('./load-ts.cjs');
 const P = loadTs('src/shared/agentProvider.ts');
 const read = (p) => fs.readFileSync(path.resolve(__dirname, '..', p), 'utf8');
 
-const REMOVED = ['pi', 'grok', 'kimi', 'antigravity', 'qwen', 'opencode', 'crush', 'copilot', 'cursor', 'custom'];
+const REMOVED = ['pi', 'grok', 'kimi', 'qwen', 'opencode', 'crush', 'copilot', 'cursor', 'custom'];
 /** The program each removed engine ran, as an older build saved it. */
 const REMOVED_COMMANDS = [
   'pi --approve',
   'grok --model grok-4.6',
   'kimi --auto',
-  'agy -i --model "Gemini 3.1 Pro (High)"',
-  'antigravity',
   'qwen --yolo',
   'opencode --model anthropic/claude-sonnet-4-5',
   'crush --yolo',
@@ -36,10 +35,10 @@ const REMOVED_COMMANDS = [
   'my-own-wrapper --flag'
 ];
 
-test('only Claude Code, Codex and Gemini are engines; the rest are gone', () => {
-  // Value: protects=the removed engines are removed and only those; fails_when=one comes back as a preset or a kept engine is dropped with them; why_new=owner 2026-11-11, only Gemini, Claude and ChatGPT; seam=pure; no_claim=what each kept engine does
-  assert.deepEqual(P.AGENT_PROVIDER_PRESETS.map((p) => p.id), ['claude', 'codex', 'gemini']);
-  for (const id of ['claude', 'codex', 'gemini']) assert.equal(P.isAgentProvider(id), true, id);
+test('only Claude Code, Codex, Gemini and Antigravity are engines; the rest are gone', () => {
+  // Value: protects=the removed engines are removed and only those; fails_when=one comes back as a preset or a kept engine is dropped with them; why_new=owner 2026-11-11, only Gemini, Claude and ChatGPT; Antigravity back for #782; seam=pure; no_claim=what each kept engine does
+  assert.deepEqual(P.AGENT_PROVIDER_PRESETS.map((p) => p.id), ['claude', 'codex', 'gemini', 'antigravity']);
+  for (const id of ['claude', 'codex', 'gemini', 'antigravity']) assert.equal(P.isAgentProvider(id), true, id);
   for (const id of REMOVED) {
     assert.equal(P.isAgentProvider(id), false, `${id} is no engine`);
     assert.ok(!P.AGENT_PROVIDER_PRESETS.some((p) => p.id === id), `${id} has no preset`);
@@ -88,24 +87,25 @@ test('members on Codex stay; other saved engines move to Codex', () => {
   assert.equal(P.onRetiredEngine(undefined, 'codex'), false, 'Michael on codex');
   assert.equal(P.onRetiredEngine(undefined, 'claude'), true, 'Michael on claude');
   assert.equal(P.onRetiredEngine(undefined, 'gemini'), true, 'Michael on gemini');
+  assert.equal(P.onRetiredEngine(undefined, 'antigravity'), true, 'Michael on antigravity');
 });
 
-test('a hire link may name Claude Code or Codex, never a removed engine', () => {
-  // Value: protects=a shared hire link cannot set a member up on a removed engine; fails_when=a removed id or the agy alias is accepted again, or claude and codex stop being accepted; why_new=owner 2026-11-11; seam=pure; no_claim=the import preview
+test('a hire link may name Claude Code, Codex or Antigravity, never a removed engine', () => {
+  // Value: protects=a shared hire link cannot set a member up on a removed engine; fails_when=a removed id or the agy alias is accepted, or claude, codex and antigravity stop being accepted; why_new=owner 2026-11-11, Antigravity back for #782; seam=pure; no_claim=the import preview
   const { validateHireManifest, HIRE_SPEC_V1 } = loadTs('src/shared/hire.ts');
   const hire = (provider) => validateHireManifest({ spec: HIRE_SPEC_V1, name: 'Helper', provider });
-  for (const provider of ['claude', 'codex']) assert.equal(hire(provider).manifest?.provider, provider, provider);
-  for (const provider of ['antigravity', 'agy', 'cursor', 'custom']) {
+  for (const provider of ['claude', 'codex', 'antigravity']) assert.equal(hire(provider).manifest?.provider, provider, provider);
+  for (const provider of ['agy', 'cursor', 'custom', 'grok']) {
     const r = hire(provider);
     assert.equal(r.ok, false, provider);
-    assert.ok(r.errors.some((e) => e === '"provider" must be one of claude, codex'), provider);
+    assert.ok(r.errors.some((e) => e === '"provider" must be one of claude, codex, antigravity'), provider);
   }
 });
 
 test('every saved roster slice and Michael\'s settings go through the move', () => {
   // Value: protects=the move happens wherever a saved member or Michael is loaded; fails_when=a slice (live, stopped, archived) or the config read skips it; why_new=owner 2026-11-11; seam=source pins; no_claim=a rendered office
   const store = read('src/renderer/src/store/store.ts');
-  assert.equal((store.match(/\.\.\.moveOffRetiredEngine\(a\),/g) ?? []).length, 3, 'agents, archived and restorable');
+  assert.equal((store.match(/\.\.\.normalizeAgentForBuild\(a\),/g) ?? []).length, 3, 'agents, archived and restorable');
   const cfg = read('src/main/config.ts');
   assert.match(cfg, /return offRetiredEngines\(normalizeStoredHomes\(/);
   assert.match(cfg, /onRetiredEngine\(undefined, cfg\.godProvider\)\) \{\s*cfg\.godProvider = DEFAULT_OFFICE_ENGINE;\s*cfg\.godModel = undefined;/);
@@ -118,7 +118,6 @@ test('no bridge, key or seed for a removed engine is left behind', () => {
     const src = read(f);
     for (const gone of [
       /installPiHooks|PI_EXTENSION|PI_CODING_AGENT_DIR|HIVE_AUTO_APPROVE/,
-      /installAgyHooks|AGY_HOOK_SHIM/,
       /installGrokHooks|GROK_HOOK_SHIM/,
       /installOpenCodePlugin|OPENCODE_PLUGIN|OPENCODE_CONFIG/,
       /installCrushConfig|CRUSH_GLOBAL/,

@@ -258,3 +258,29 @@ test('a welcome draw is always one of Pete\'s bits and leaves the deck as it was
     assert.deepEqual(mixed(opener, partners), plain(opener, partners), `draw ${i}`);
   }
 });
+
+test('Michael throws jabs at Toby: short, no dashes, no names, none repeated early', () => {
+  // Value: protects=the owner's ask for more of Michael's dislike of Toby on the same paper planes, in lines that fit the bubble and survive a rename; fails_when=a jab is too long, has a dash or names Michael or Toby, the pool shrinks, or the deck repeats a jab before using them all; why_new=owner 2026-12-16; seam=none
+  const { MICHAEL_AT_TOBY, createJabs } = loadTs('src/renderer/src/scene/office/cafeteriaLines.ts');
+  assert.ok(MICHAEL_AT_TOBY.length >= 20, `${MICHAEL_AT_TOBY.length} jabs`);
+  for (const line of MICHAEL_AT_TOBY) {
+    assert.ok(line.length <= 44, `"${line}" fits the bubble`);
+    assert.doesNotMatch(line, /[–—]| - /, line);
+    assert.doesNotMatch(line, /michael|toby/i, `"${line}" names nobody`);
+  }
+  const next = createJabs(() => 0.42);
+  const first = new Set(MICHAEL_AT_TOBY.map(() => next()));
+  assert.equal(first.size, MICHAEL_AT_TOBY.length, 'every jab once before any repeats');
+});
+
+test('the floor throws a jab from Michael\'s office to Toby only while both are idle', () => {
+  // Value: protects=Michael, who has no pod, can throw a banter plane from his office, and only at a quiet Toby while Michael himself is idle and in; fails_when=throwNote stops starting Michael's planes at his office, the jab ignores Michael's state or targets anyone but Toby, or the timer stops trying it; why_new=owner 2026-12-16; seam=StudioStage and life render inside the app only, so their wiring is read as source
+  const stage = fs.readFileSync(path.resolve(__dirname, '..', 'src/renderer/src/scene/studio/StudioStage.tsx'), 'utf8');
+  const life = fs.readFileSync(path.resolve(__dirname, '..', 'src/renderer/src/scene/studio/life.tsx'), 'utf8');
+  assert.match(life, /const a = fromId === god \? 'hub' : s\.get\(fromId\)\?\.pod\.grid;/);
+  assert.match(stage, /if \(!m \|\| m\.status !== 'idle' \|\| m\.action === ACTION_CLOCKING_IN \|\| live\.current\.gone\.has\(m\.id\)\) return false;/);
+  assert.match(stage, /const toby = quietPeople\(\)\.find\(\(a\) => a\.character === 'toby'\);/);
+  assert.match(stage, /show\(\{ agentId: toby\.id, text, from: \{ name: m\.name/);
+  assert.match(stage, /if \(welcomeChat\(\)\) return;\n\s+if \(Math\.random\(\) < 0\.3 && jab\(\)\) return;\n\s+if \(Math\.random\(\) < 0\.55 && chat\(\)\) return;/);
+  assert.match(stage, /closing\?\.out \?\? NOBODY, god\);/, 'the stage hands Michael to the timer');
+});

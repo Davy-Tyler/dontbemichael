@@ -287,6 +287,10 @@ test('a link to a full path with spaces and no angle brackets still opens the fi
   assert.equal(bracketSpacedPathLinks('[r](C:\\Shared Files\\Q3 report.xlsx)'), '[r](<C:\\Shared Files\\Q3 report.xlsx>)');
   // A home path, as agents often print it, and two links on one line each get their own brackets.
   assert.equal(bracketSpacedPathLinks('[plan](~/Documents/Q3 notes/plan v2.md) and [r](/Users/me/Q3 report.pdf)'), '[plan](<~/Documents/Q3 notes/plan v2.md>) and [r](</Users/me/Q3 report.pdf>)');
+  // Any full path ending, not only a document one (owner, 2026-12-19: an IT ask named a .patch).
+  assert.equal(bracketSpacedPathLinks('[p](/Users/me/IT notes/fix.patch)'), '[p](</Users/me/IT notes/fix.patch>)');
+  assert.deepEqual(askFilePaths('[p](/Users/me/IT notes/fix.patch)'), ['/Users/me/IT notes/fix.patch']);
+  assert.equal(bracketSpacedPathLinks('[p](/x/IT notes/a.patch "t")'), '[p](/x/IT notes/a.patch "t")', 'a target with a title is left alone');
   for (const same of [
     '[r](/Users/me/report.md)',                          // no space: already a link
     '[r](</Users/me/Q3 report.md>)',                     // already bracketed
@@ -308,4 +312,41 @@ test('a long agent line that opens a path link and never closes it does not stal
   // gstack-timing-ok: the quadratic pattern needed seconds here; a linear one needs about a millisecond, so 500 ms has a wide margin on a slow runner
   assert.ok(Number(process.hrtime.bigint() - started) / 1e6 < 500, 'linear in the line length');
   assert.equal(bracketSpacedPathLinks('see [a](/My Files/a.pdf) and [b](/x/b.pdf)'), 'see [a](</My Files/a.pdf>) and [b](/x/b.pdf)', 'a path with no space is left as written');
+});
+
+test('any full path is a file, and a patch, log or code file reads as text in a tab and never opens in an app', async (t) => {
+  // Value: protects=a card that names a full path the owner should review shows a chip, and code never launches; fails_when=a full path with an unfamiliar ending stays raw code, a relative Node.js or a link title turns into a file, or a .sh or .html is opened in its default app; why_new=owner 2026-12-19, an IT ask named a .patch the owner could not open (docs/designs/ask-me-any-full-path.md); seam=temp folder; no_claim=how the tab draws text
+  const { TEXT_CODE_EXTENSIONS, TAB_EXTENSIONS } = loadTs('src/shared/askFiles.ts');
+  for (const s of ['/Users/me/office/IT/2026-12-17-app-update.patch', '~/office/IT/build.log', '/Users/me/office/App/Main.swift', '/Users/me/office/notes.weird9', 'C:\\Office\\IT\\fix.diff']) {
+    assert.equal(isFileSpan(s), true, s);
+  }
+  for (const s of ['Node.js', 'main.go', 'build.log', 'v1.2.patch', '/Users/me/folder', '/Users/me/report.md "title"', 'example.com', '$12.50']) {
+    assert.equal(isFileSpan(s), false, s);
+  }
+  assert.deepEqual(askFilePaths('Steps are under See full context; the change is `/Users/me/office/IT/2026-12-17-app-update.patch`.'), ['/Users/me/office/IT/2026-12-17-app-update.patch']);
+  assert.deepEqual(askFilePaths('The log is /Users/me/office/IT/build.log, see it.'), ['/Users/me/office/IT/build.log'], 'a plain text path, its full stop left out');
+  for (const ext of ['patch', 'diff', 'log', 'swift', 'sh', 'html']) {
+    assert.equal(TEXT_CODE_EXTENSIONS.has(ext), true, ext);
+    assert.equal(TAB_EXTENSIONS.has(ext), true, ext);
+    assert.equal(OPEN_EXTENSIONS.has(ext), false, `${ext} never launches in its default app`);
+  }
+
+  const base = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'md-askfiles-code-')));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const office = path.join(base, 'office');
+  fs.mkdirSync(path.join(office, 'IT'), { recursive: true });
+  fs.writeFileSync(path.join(office, 'IT', 'update.patch'), 'diff --git a/x b/x\n');
+  fs.writeFileSync(path.join(office, 'IT', 'run.sh'), 'echo hi\n');
+  fs.writeFileSync(path.join(office, 'IT', 'data.weird9'), 'x');
+  const roots = [office];
+  const patch = await askFileVerdict(path.join(office, 'IT', 'update.patch'), roots);
+  assert.deepEqual([patch.verdict, patch.tab], ['reveal', true], 'a patch reads in a tab, and is only shown in Finder, never opened');
+  const sh = await askFileVerdict(path.join(office, 'IT', 'run.sh'), roots);
+  assert.deepEqual([sh.verdict, sh.tab], ['reveal', true]);
+  const odd = await askFileVerdict(path.join(office, 'IT', 'data.weird9'), roots);
+  assert.deepEqual([odd.verdict, odd.tab], ['reveal', false], 'an unknown ending is only shown in Finder');
+  assert.equal((await askFileVerdict(path.join(office, 'IT', 'gone.patch'), roots)).verdict, 'missing');
+  const { readAskFile } = loadTs('src/main/fs.ts');
+  const read = await readAskFile(path.join(office, 'IT', 'update.patch'), roots);
+  assert.deepEqual([read.ok, read.kind, read.text], [true, 'text', 'diff --git a/x b/x\n']);
 });

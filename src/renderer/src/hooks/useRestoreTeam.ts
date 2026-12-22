@@ -110,7 +110,7 @@ export function useRestoreTeam(config?: HarnessConfig | null): RestoreTeamState 
         try {
           const provider = inferAgentProvider(a.command, a.provider);
           const recorded = (a.command ?? '').trim();
-          const command = config && spawnCommandNeedsRebuild(recorded, provider, config.autoMode)
+          const command = config && spawnCommandNeedsRebuild(recorded, provider)
             ? buildSpawnCommand(config, modelIdForProvider(provider, a.model, config.providerDefaultModels?.[provider]), provider)
             : recorded || (config ? buildSpawnCommand(config, a.model, provider) : '');
           if (!command || !a.cwd) {

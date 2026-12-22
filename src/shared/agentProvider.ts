@@ -1,8 +1,9 @@
 /**
  * Agent providers — the CLI a worker runs on: Claude Code, the OpenAI Codex CLI
- * (`codex`, the ChatGPT engine) or Google's Gemini CLI (`gemini`). Every other
- * engine was removed (owner, 2026-11-11); a member saved on one moves to Claude
- * Code when it is loaded (onRetiredEngine).
+ * (`codex`, the ChatGPT engine), Google's Gemini CLI (`gemini`) or Google's
+ * Antigravity CLI (`agy`, issue #782, docs/designs/antigravity-engine.md).
+ * Every other engine was removed (owner, 2026-11-11); a member saved on one
+ * moves to Claude Code when it is loaded (onRetiredEngine).
  * Each provider declares how to build its spawn command (model/auto-mode flags) and
  * whether it accepts the hive's Claude-specific identity injection
  * (`--append-system-prompt` + `--settings`).
@@ -14,13 +15,13 @@ import { COMMAND_GROUPS as CLAUDE_COMMAND_GROUPS } from './claudeCommands';
 import { CODEX_COMMAND_GROUPS } from './codexCommands';
 import { tokenizeCommand } from './commandLine';
 
-export type AgentProvider = 'claude' | 'codex' | 'gemini';
+export type AgentProvider = 'claude' | 'codex' | 'gemini' | 'antigravity';
 
 /** Structured descriptor for how a NON-hiveAware provider gets hive lifecycle
  *  events (live status + Stop→inbox-drain + cost): a config-file hook shim is
  *  installed (codex/gemini). Codex's is derived from the legacy `hookBridge` by
  *  `bridgeOf`. */
-export type BridgeDescriptor = { kind: 'hooks'; shim: 'codex' | 'gemini' };
+export type BridgeDescriptor = { kind: 'hooks'; shim: 'codex' | 'gemini' | 'agy' };
 
 /** How the agent's identity, house rules, folder boundaries, work style and
  *  standing goal are delivered so they survive compaction and resume (#298):
@@ -30,8 +31,13 @@ export type BridgeDescriptor = { kind: 'hooks'; shim: 'codex' | 'gemini' };
  *   - 're-injected on compact' → no native system prompt CLI channel; the full
  *                                protocol is delivered in the initial turn and
  *                                re-injected on `SessionStart` (compact/resume)
- *                                via hook bridge `additionalContext` (Gemini CLI). */
-export type InstructionsDelivery = 'system-level' | 're-injected on compact';
+ *                                via hook bridge `additionalContext` (Gemini CLI).
+ *   - 'session-start'          → no native system prompt CLI channel; the full
+ *                                protocol rides the SessionStart hook's answer on
+ *                                every start and resume, injected by the CLI as a
+ *                                system message, and argv carries only the short
+ *                                shift seed (Antigravity's `injectSteps`). */
+export type InstructionsDelivery = 'system-level' | 're-injected on compact' | 'session-start';
 
 /** Short initial turn prompt used when the agent's full protocol is delivered
  *  at the system level (Codex), keeping the session active without
@@ -47,7 +53,7 @@ export interface AgentProviderPreset {
   commandGroups: CmdGroup[];
   /** Environment variable to set for non-interactive / first-run suppression. */
   nonInteractiveEnv?: Record<string, string>;
-  /** Flag(s) appended to the command string when auto mode is active.
+  /** Flag(s) appended to every command string, so a member never stops to ask.
    *  Kept alongside `autoFlag` (same value) for the HEAD consumers that read
    *  `autoModeFlag` via `autoModeFlagForProvider`. */
   autoModeFlag: string;
@@ -155,7 +161,7 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     // a native 1M window, so no [1m] variant is needed. Was Opus 4.8 [1m] from
     // June 2026 until 2026-09-23, never bumped when newer models shipped. Needs
     // Claude Code 2.1.280+; an older CLI runs Opus 5 instead (modelCliFloor.ts).
-    recommendedOrchestratorModel: 'claude-opus-5-5',
+    recommendedOrchestratorModel: 'claude-opus-5-6',
     resumeFlag: '--resume',
     // Official Claude Code install (npm global). Used by the missing-CLI auto-install.
     installCommand: 'npm install -g @anthropic-ai/claude-code',
@@ -238,11 +244,46 @@ export const AGENT_PROVIDER_PRESETS: AgentProviderPreset[] = [
     installCommand: 'npm install -g @google/gemini-cli',
     docsUrl: 'https://github.com/google-gemini/gemini-cli',
     instructionsDelivery: 're-injected on compact'
+  },
+  {
+    // Google's Antigravity CLI (issue #782, docs/designs/antigravity-engine.md),
+    // a native binary that runs Gemini models (and Claude models on paid
+    // Google plans) on the owner's Google plan. Facts from Google's agy docs,
+    // CLI 1.6.x.
+    id: 'antigravity',
+    label: 'Antigravity',
+    defaultCommand: 'agy',
+    commandGroups: [],
+    // Never stop to ask: nobody answers a member's terminal. Deny rules still
+    // hold under it (docs: settings, toolPermission always-proceed), and the
+    // spawn always adds --sandbox and the member's --settings walls. `--mode
+    // auto` is not used: it still pauses on what it judges high risk, and
+    // business Google accounts do not have it.
+    autoModeFlag: '--dangerously-skip-permissions',
+    autoFlag: '--dangerously-skip-permissions',
+    autoStanceTokens: ['--dangerously-skip-permissions', '--mode'],
+    supportsModel: true,
+    modelFlag: '--model',
+    hiveAware: false,
+    bridge: { kind: 'hooks', shim: 'agy' },
+    canReceiveInbox: true,
+    // `agy -i "<prompt>"` starts interactive with a first prompt.
+    initialPromptFlag: '-i',
+    // No default model: the CLI's own default runs until the owner picks one.
+    recommendedOrchestratorModel: undefined,
+    resumeFlag: '--conversation',
+    // No npm package: Google's own installer script, per platform.
+    nativeInstallCommand: {
+      posix: 'curl -fsSL https://antigravity.google/cli/install.sh | bash',
+      win32: 'powershell -c irm https://antigravity.google/cli/install.ps1 ^| iex'
+    },
+    docsUrl: 'https://antigravity.google/docs/getting-started?tab=cli',
+    instructionsDelivery: 'session-start'
   }
 ];
 
 export function isAgentProvider(value: unknown): value is AgentProvider {
-  return value === 'claude' || value === 'codex' || value === 'gemini';
+  return value === 'claude' || value === 'codex' || value === 'gemini' || value === 'antigravity';
 }
 
 export function normalizeAgentProvider(value: unknown): AgentProvider | undefined {
@@ -389,16 +430,46 @@ export function canReceiveInbox(provider: AgentProvider | undefined): boolean {
   return providerPreset(provider ?? DEFAULT_OFFICE_ENGINE).canReceiveInbox;
 }
 
-/** The bare executable from a command string ('codex --model x' → 'codex'). */
-function commandBinary(command: string | undefined): string {
-  const first = tokenizeCommand(command ?? '')[0] ?? '';
-  // strip a path + extension so 'C:\...\codex.exe' and '/usr/bin/claude' both map
-  const leaf = first.split(/[\\/]/).pop() ?? first;
+/** An executable's own name: 'C:\...\codex.exe' and '/usr/bin/codex' are both
+ *  'codex'. It is one path, never a command line, so it may hold a space. */
+function programName(exe: string): string {
+  const leaf = exe.split(/[\\/]/).pop() ?? exe;
   return leaf.replace(/\.(exe|cmd|bat|ps1)$/i, '').toLowerCase();
 }
 
+/** The bare executable from a command string ('codex --model x' → 'codex'). */
+function commandBinary(command: string | undefined): string {
+  return programName(tokenizeCommand(command ?? '')[0] ?? '');
+}
+
+/** Which engine's program an executable is, as a fixed word a failure report
+ *  may carry (issue 866), never its path. */
+export const ENGINE_PROGRAMS = ['claude', 'codex', 'gemini', 'agy', 'other'] as const;
+export type EngineProgram = (typeof ENGINE_PROGRAMS)[number];
+export function engineProgram(exe: string | undefined): EngineProgram {
+  const name = programName((exe ?? '').trim());
+  return ENGINE_PROGRAMS.find((p) => p === name) ?? 'other';
+}
+
+/** The program a Claude member starts: the one given, unless it is another
+ *  engine's. The office default follows Michael's engine, so on an Antigravity
+ *  or Codex office it is not Claude, and that program quits on Claude's
+ *  options (issue 866). A program of any other name is left alone: it may be
+ *  the owner's own Claude. */
+export function claudeProgram(exe: string): string {
+  const program = engineProgram(exe);
+  return !exe.trim() || (program !== 'claude' && program !== 'other') ? 'claude' : exe;
+}
+
+/** The same for a whole command line, whose options are kept with a Claude and
+ *  dropped with another engine's program, since they are that engine's. */
+export function claudeCommand(command: string | undefined): string {
+  const exe = tokenizeCommand(command ?? '')[0] ?? '';
+  return command && claudeProgram(exe) === exe ? command : 'claude';
+}
+
 /** Infer the provider from a command (or honor an explicit override). Any
- *  program but codex and gemini reads as Claude Code: a member saved on another
+ *  program but codex, gemini and agy reads as Claude Code: a member saved on another
  *  program is moved to Claude Code when it is loaded (onRetiredEngine), so only
  *  `claude`, a path to it, or no command reaches here in practice. */
 export function inferAgentProvider(command: string | undefined, explicit?: unknown): AgentProvider {
@@ -407,25 +478,28 @@ export function inferAgentProvider(command: string | undefined, explicit?: unkno
   const bin = commandBinary(command);
   if (bin === 'codex') return 'codex';
   if (bin === 'gemini') return 'gemini';
+  if (bin === 'agy') return 'antigravity';
   if (bin === 'claude') return 'claude';
   return DEFAULT_OFFICE_ENGINE;
 }
 
 /** Engines a past build ran that this one no longer does: Pi, then Grok, Kimi,
- *  Antigravity, Qwen, OpenCode, Crush, Copilot, Cursor and a custom command
- *  (owner, 2026-11-11: only Claude, Gemini and ChatGPT). Their ids are not
+ *  Qwen, OpenCode, Crush, Copilot, Cursor and a custom command (owner,
+ *  2026-11-11: only Claude, Gemini and ChatGPT). Their ids are not
  *  AgentProviders any more, so a team member or Michael saved on one is moved
- *  to Claude Code where it is loaded. */
+ *  to Claude Code where it is loaded. Antigravity was among them until it came
+ *  back as a new engine (issue #782); a member moved off it then stays on
+ *  Claude Code until the owner picks Antigravity again. */
 const RETIRED_ENGINES: ReadonlySet<string> = new Set([
-  'pi', 'grok', 'kimi', 'antigravity', 'qwen', 'opencode', 'crush', 'copilot', 'cursor', 'custom'
+  'pi', 'grok', 'kimi', 'qwen', 'opencode', 'crush', 'copilot', 'cursor', 'custom'
 ]);
 
 /** The programs the kept engines run. */
-const ENGINE_BINARIES: ReadonlySet<string> = new Set(['claude', 'codex', 'gemini']);
+const ENGINE_BINARIES: ReadonlySet<string> = new Set(['claude', 'codex', 'gemini', 'agy']);
 
 /** Was this saved member set up on a retired engine? A saved engine id
  *  decides; with none saved, the command's program does: any program but
- *  claude, codex or gemini (agy, cursor-agent, qwen, an owner's own command)
+ *  claude, codex, gemini or agy (cursor-agent, qwen, an owner's own command)
  *  is retired. No command at all is Claude Code. */
 export function onRetiredEngine(command: string | undefined, provider: unknown): boolean {
   if (typeof provider === 'string' && provider) {
@@ -475,45 +549,17 @@ export function autoModeFlagForProvider(provider: AgentProvider): string {
   return providerPreset(provider).autoModeFlag ?? '';
 }
 
-/** Idempotently append a provider's auto-mode flag to an args array, honoring the
- *  user's global autoMode toggle. The renderer's Add Agent flow bakes this same
- *  flag into the command STRING before a GUI hire ever reaches the shared spawn
- *  core (buildSpawnCommand → tokenizeCommand), so `args` for a GUI spawn already
- *  contains it by the time it gets here — this is a no-op for that path. A
- *  main-only spawn (an ephemeral worker) never passes through that
- *  renderer step, so without this it got neither the flag nor any equivalent,
- *  leaving it in an ask-first posture no one could ever answer. */
-export function argsWithAutoModeFlag(args: string[], autoMode: boolean, provider: AgentProvider): string[] {
-  if (!autoMode) return args;
+/** Append a provider's never-ask flag to an args array unless it already states
+ *  a permission stance. Every member acts without asking (owner, 2026-12-21:
+ *  the Autonomy switch is gone). The renderer bakes the same flag into the
+ *  command it builds (buildSpawnCommand), so this is a no-op there; it covers a
+ *  start that skips that step, and a command saved while the switch was off,
+ *  which would otherwise sit in an ask-first posture no one can answer. */
+export function argsWithAutoModeFlag(args: string[], provider: AgentProvider): string[] {
   const flag = autoModeFlagForProvider(provider);
   if (!flag) return args;
   if (hasAutoModeStance(args, provider)) return args;
   return [...args, ...flag.trim().split(/\s+/)];
-}
-
-/** The owner's turn cap (Settings, `maxTurns`) is the most turns any agent may
- *  run. A command can already carry `--max-turns`, typed by the owner or brought
- *  in by a shared hire (hire.ts allows it), so the lowest of them wins: a link
- *  can tighten the cap but never raise it. With no cap set, args are unchanged. */
-export function argsWithTurnCap(args: string[], cap: number | undefined): string[] {
-  if (typeof cap !== 'number' || !(cap > 0)) return args;
-  let lowest = Math.round(cap);
-  const out: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    let value: string | undefined;
-    if (a === '--max-turns') {
-      if (args[i + 1] !== undefined && !args[i + 1].startsWith('-')) value = args[++i];
-    } else if (a.startsWith('--max-turns=')) {
-      value = a.slice('--max-turns='.length);
-    } else {
-      out.push(a);
-      continue;
-    }
-    const n = Number(value);
-    if (Number.isInteger(n) && n > 0 && n < lowest) lowest = n;
-  }
-  return [...out, '--max-turns', String(lowest)];
 }
 
 /** True when argv already states a permission posture for this provider: the
@@ -541,17 +587,14 @@ function codexUsesLegacySandboxStance(args: string[]): boolean {
 /** Whether a persisted spawn command should be rebuilt (stale model or auto-mode posture). */
 export function spawnCommandNeedsRebuild(
   recorded: string | undefined,
-  provider: AgentProvider,
-  autoMode: boolean | undefined
+  provider: AgentProvider
 ): boolean {
   const trimmed = (recorded ?? '').trim();
   if (!trimmed) return true;
   if (provider === 'codex' && commandCarriesClaudeModel(trimmed)) return true;
   const args = tokenizeCommand(trimmed).slice(1);
-  if (autoMode !== false) {
-    if (!hasAutoModeStance(args, provider)) return true;
-    if (provider === 'codex' && codexUsesLegacySandboxStance(args)) return true;
-  }
+  if (!hasAutoModeStance(args, provider)) return true;
+  if (provider === 'codex' && codexUsesLegacySandboxStance(args)) return true;
   return false;
 }
 

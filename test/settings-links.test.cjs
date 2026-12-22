@@ -198,7 +198,7 @@ test('Michael\'s rules: links for places, a query with Connect your email, follo
   assert.match(hive, /answer with "act": "query" saying so plainly and end with \[Connect your email\]\(dbm:settings\/connections\/mailboxes\/add\)/);
   assert.match(hive, /say nothing when none waited on email/);
   const main = read('src/main/index.ts');
-  assert.match(main, /Open \[Settings, Connections, Mailboxes\]\(dbm:settings\/connections\/mailboxes\) and choose Fix/);
+  assert.match(main, /Open \[Settings, Connections, Mailboxes\]\(dbm:settings\/connections\/mailboxes\) and \$\{next\}/);
   assert.match(main, /\[Settings, Connections, Claude connectors\]\(dbm:settings\/connections\/claude-connectors\)/);
 });
 

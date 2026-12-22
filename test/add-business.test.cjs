@@ -34,7 +34,7 @@ function scene(t) {
   const bakeryId = file.ensureOfficeId(bakery);
   const bakerySettings = { businessName: 'Harbor & Pine Bakery', onboardingComplete: true, mailboxes: [{ id: 'mb1', address: 'orders@bakery.example' }] };
   fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({
-    harnessHome: bakery, officesMigrated: 1, autoMode: true, offices: { [bakeryId]: { home: bakery, settings: bakerySettings } }
+    harnessHome: bakery, officesMigrated: 1, strongKeepalive: true, offices: { [bakeryId]: { home: bakery, settings: bakerySettings } }
   }));
   const stored = () => JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
   return { userData, file, settings, bakery, bakeryId, bakerySettings, stored };
@@ -45,8 +45,8 @@ test('the new business gets its own entry; the open one keeps running on its own
   const realty = path.join(s.userData, 'HarnessAgents 2');
   const res = s.settings.addBusiness({
     home: realty,
-    settings: { businessName: 'Northgate Realty', businessType: 'services', claudeLogin: 'own', autoMode: false, onboardingComplete: false },
-    install: { autoMode: false, harnessHome: realty, businessName: 'never at the top' }
+    settings: { businessName: 'Northgate Realty', businessType: 'services', claudeLogin: 'own', strongKeepalive: false, onboardingComplete: false },
+    install: { strongKeepalive: false, harnessHome: realty, businessName: 'never at the top' }
   });
   assert.equal(res.ok, true);
   const cfg = s.stored();
@@ -55,8 +55,8 @@ test('the new business gets its own entry; the open one keeps running on its own
   assert.equal(mine.settings.businessName, 'Northgate Realty');
   assert.equal(mine.settings.onboardingComplete, true, 'its setup is done');
   assert.equal(mine.settings.claudeLogin, 'own', 'the Ready step\'s choice');
-  assert.equal('autoMode' in mine.settings, false, 'install settings never go in a business');
-  assert.equal(cfg.autoMode, false, 'they are install settings');
+  assert.equal('strongKeepalive' in mine.settings, false, 'install settings never go in a business');
+  assert.equal(cfg.strongKeepalive, false, 'they are install settings');
   assert.equal(cfg.harnessHome, s.bakery, 'the open office is still open: the switch comes after');
   assert.equal(cfg.businessName, undefined, 'nothing at the top');
   assert.deepEqual(cfg.offices[s.bakeryId].settings, s.bakerySettings, 'the open business untouched');
@@ -183,22 +183,6 @@ test('a finished business\'s id is never taken as a draft, and nothing is added 
   fs.writeFileSync(path.join(s.userData, 'config.json'), JSON.stringify(cfg));
   assert.deepEqual(s.settings.addBusiness({ home: other, settings: { businessName: 'X' } }), { ok: false, error: 'notPerOffice' });
   assert.equal(s.settings.saveBusinessDraft({ home: other, step: 'business', settings: {} }), null);
-});
-
-// Value: protects=a business added from setup starts under the open business's spend caps unless setup chose its own; fails_when=addBusiness saves only the wizard's fields; why_new=pre-landing review (targeted money reader); seam=none; no_claim=the wizard UI
-test('a business added from setup starts under the open business\'s spend caps', (t) => {
-  const s = scene(t);
-  const cfg = s.stored();
-  cfg.offices[s.bakeryId].settings = { ...cfg.offices[s.bakeryId].settings, costCapTokens: 750000, costCapUsd: 25, agentTokenCaps: { pam: 1000 } };
-  fs.writeFileSync(path.join(s.userData, 'config.json'), JSON.stringify(cfg));
-  const realty = path.join(s.userData, 'realty');
-  const res = s.settings.addBusiness({ home: realty, settings: { businessName: 'Northgate Realty' } });
-  assert.equal(res.ok, true);
-  const added = s.stored().offices[res.id].settings;
-  assert.deepEqual([added.costCapTokens, added.costCapUsd], [750000, 25]);
-  assert.equal(added.agentTokenCaps, undefined, 'a cap set for another business\'s member stays there');
-  const own = s.settings.addBusiness({ home: path.join(s.userData, 'cafe'), settings: { businessName: 'Contoso Cafe', costCapUsd: 5 } });
-  assert.equal(s.stored().offices[own.id].settings.costCapUsd, 5, 'its own cap wins');
 });
 
 test('a business added over a folder that holds an office describes that office.json, so launch sees no name mismatch', (t) => {

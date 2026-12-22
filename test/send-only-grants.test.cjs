@@ -283,6 +283,9 @@ test('send on approval under a grant: the thread is kept on the card and the app
   assert.equal(stored.replyTo, undefined);
   assert.deepEqual(stored.thread, { inReplyTo: '<s1@x.com>', references: ['<r0@x.com>', '<s1@x.com>'] });
   approvals.decide(p.body.proposal, 'approve', {}, '');
+  // Filing looked for the customer's last email for the owner's card
+  // (reply-card-last-email.md); the approved send itself reads nothing.
+  state.fetched = undefined;
   const sent = await call('dwight', 'send', { mailbox: 'ceo', proposal: p.body.proposal });
   assert.equal(sent.status, 200);
   assert.equal(state.sends[0].inReplyTo, '<s1@x.com>');
@@ -301,9 +304,14 @@ test('a Send only member names the email it answers, and the owner\'s card keeps
   assert.deepEqual(stored.answers, { mailbox: 'ceo', messageId: '<m2@x.com>', label: 'Rob Lee, 8 Dec' });
   assert.equal(stored.replyTo, undefined);
   assert.equal(stored.thread, undefined);
-  assert.equal(state.connects, undefined, 'nothing is read from the mailbox for the member');
+  // The app may look for the customer's last email for the owner's card
+  // (reply-card-last-email.md, S21), but nothing of the mailbox reaches the member.
+  assert.equal(JSON.stringify(p.body).includes('m2@x.com'), false, 'nothing is read from the mailbox for the member');
+  // Nor anything the app could only have learned by reading it: the sender, the date or the body.
+  for (const leak of ['a@b.com', 'body m2', '25 Sep', 'ceo@x.com']) assert.equal(JSON.stringify(p.body).includes(leak), false, leak);
   // Approved, it goes out in the thread of the email it answers, from the link alone.
   approvals.decide(p.body.proposal, 'approve', {}, '');
+  state.fetched = undefined;
   const sent = await call('dwight', 'send', { mailbox: 'ceo', proposal: p.body.proposal });
   assert.equal(sent.status, 200);
   assert.equal(state.sends[0].inReplyTo, '<m2@x.com>');
@@ -314,7 +322,7 @@ test('a Send only member names the email it answers, and the owner\'s card keeps
   // An id that names no email is kept the same way: the member learns nothing.
   const none = await call('dwight', 'propose', { mailbox: 'ceo', to: 'x@client.com', subject: 'Hello', body: 'b', answers: 'email:ceo/%3Cnobody%40x.com%3E' });
   assert.equal(none.status, 200);
-  assert.equal(state.fetched, undefined);
+  assert.deepEqual({ ...none.body, proposal: 'x' }, { ...p.body, proposal: 'x' }, 'the same answer whether or not the email exists');
   const bad = await call('dwight', 'propose', { mailbox: 'ceo', to: 'y@client.com', subject: 'Hi', body: 'b', answers: 'the email Rob sent' });
   assert.equal(bad.status, 400);
   assert.match(bad.body.error, /"answers" takes the email: link/);
@@ -666,7 +674,8 @@ test('screens: Add a mailbox greys what it can\'t do, the owner side and Setting
   assert.match(tab, /t\('capabilities\.alsoSendsFromHere'/);
   assert.match(read('src/renderer/src/components/MailboxesSettings.tsx'), /t\('capabilities\.alsoSendsFromHere', \{ names: list\(senders\) \}\)/);
   const card = read('src/renderer/src/components/MailProposalCards.tsx');
-  assert.match(card, /\{p\.forward && <div>\{t\('askMe\.mailForwards'\)\}<\/div>\}/);
+  // Since 2026-12-18 a forward also links the email it sends (email-chip test).
+  assert.match(card, /\{p\.forward && \(forwarding \?[\s\S]*?: <div>\{t\('askMe\.mailForwards'\)\}<\/div>\)\}/);
   assert.match(card, /t\('askMe\.mailAttaches', \{ count: p\.attachFrom!\.length \}\)/);
   assert.match(read('src/main/index.ts'), /const line = `sends only from \$\{address\}: \$\{sendingWords\(grant\.sending\)\}`;/, 'the focus check knows the grant');
   for (const loc of ['en']) {
@@ -747,7 +756,9 @@ test('under a grant, a new email under a standing approval goes out and is kept;
   // The email it answers rides to the owner's card as given (owner, 2026-12-08).
   assert.deepEqual(card.answers, { mailbox: 'ceo', messageId: '<r1@client.com>', label: 'Lead, 7 Dec' });
   assert.equal(state.sends.length, 1);
-  assert.equal(state.fetched, undefined, 'nothing read from the owner mailbox');
+  // The owner's card may name the customer's last email; the member learns nothing of it.
+  assert.equal(JSON.stringify(held.body).includes('r1@client.com'), false, 'nothing of the owner mailbox reaches the member');
+  for (const leak of ['a@b.com', 'body ', 'ceo@x.com']) assert.equal(JSON.stringify(held.body).includes(leak), false, leak);
 });
 
 test('the owner sees a Send only member\'s recent sends on its Access tab, and Settings lists only current senders', (t) => {
@@ -1025,4 +1036,33 @@ test('a grant whose mailbox reader left the team counts as paused: moving it to 
   assert.equal(approvals.handBackCanSend(canSendNow), 0, 'launch keeps it too');
   pamHere = true;
   assert.equal(approvals.handBackCanSend(canSendNow), 1, 'handed back once she is back');
+});
+
+test('list_mailboxes shows a signed in mailbox as needing attention when its Google account does', async (t) => {
+  // Value: protects=agents and Michael see the same state as the owner for a mailbox signed in with Google (ship review); fails_when=list_mailboxes reports the record's own status while the account was removed, refused or lost Gmail; why_new=list read only the record; seam=none
+  const cfg = office('send');
+  cfg.mailboxes = cfg.mailboxes.map((m) => (m.id === 'ceo' || m.id === 'sales' ? { ...m, auth: 'google', googleAccountId: 'g1', status: 'connected' } : m));
+  cfg.google = [{ id: 'g1', email: 'ceo@x.com', services: [], mail: false, status: 'connected' }];
+  const { call } = setup(t, cfg);
+  const r = await call('dwight', 'list_mailboxes', {});
+  assert.equal(r.status, 200);
+  for (const m of r.body.mailboxes) assert.equal(m.status, 'needs-attention', m.mailbox);
+  cfg.google[0].mail = true;
+  const ok = await call('dwight', 'list_mailboxes', {});
+  for (const m of ok.body.mailboxes) assert.equal(m.status, 'connected', m.mailbox);
+});
+
+test('regression row 4: under a grant, a reply to the member\'s own send threads on that record, never on answers', async (t) => {
+  // Value: protects=a grant's follow up keeps its real chain when it also names an email (owner D6 row 4); fails_when=F1 threading on answers replaces the own send record; why_new=F1 added a second way a send gets its thread; seam=none
+  const { call, state, approvals } = setup(t);
+  approvals.recordSend({ agentId: 'dwight', mailbox: 'ceo', messageId: '<s1@x.com>', references: ['<r0@x.com>'], to: 'lead@client.com', subject: 'Intro', sentAt: 5 });
+  const r = await call('dwight', 'send', { mailbox: 'ceo', to: 'lead@client.com', subject: 'Re: Intro', body: 'Following up', reply_to: { mailbox: 'ceo', id: '<s1@x.com>' }, answers: '[Lead, 7 Dec](email:ceo/%3Cr9%40client.com%3E)' });
+  assert.equal(r.status, 200);
+  assert.equal(state.sends[0].inReplyTo, '<s1@x.com>');
+  assert.deepEqual(state.sends[0].references, ['<r0@x.com>', '<s1@x.com>']);
+  // Without a reply_to, the named email is the thread, and the record keeps it for the next follow up (F1).
+  const r2 = await call('dwight', 'send', { mailbox: 'ceo', to: 'lead@client.com', subject: 'Re: Pricing', body: 'Here it is', answers: '[Lead, 7 Dec](email:ceo/%3Cr9%40client.com%3E)' });
+  assert.equal(r2.status, 200);
+  assert.equal(state.sends[1].inReplyTo, '<r9@client.com>');
+  assert.deepEqual(approvals.recentSends('dwight', 'ceo')[0].references, ['<r9@client.com>']);
 });

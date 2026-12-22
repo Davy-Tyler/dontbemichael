@@ -40,3 +40,11 @@ test('setup saves the team defaults with Michael, and the starter team reads the
   const hive = read('src/renderer/src/hooks/useHive.ts');
   assert.match(hive, /const model = isClaudeProvider\(provider\) \? config\.defaultModel : config\.providerDefaultModels\?\.\[provider\];/);
 });
+
+test('Michael on Antigravity makes Antigravity the team engine, keeping its own model choice', () => {
+  // Value: protects=owner D1, a team set up with Michael on Antigravity hires onto Antigravity too; fails_when=an Antigravity pick leaves the team on claude or sets a Claude model; why_new=Antigravity back for #782; seam=pure; no_claim=setup's greyed row where agy has no sandbox
+  const patch = teamDefaultsFromMichael({ defaultCommand: 'claude' }, 'antigravity', undefined);
+  assert.equal(patch.defaultCommand, 'agy');
+  assert.equal(patch.defaultModel, undefined);
+  assert.equal(patch.providerDefaultModels, undefined);
+});

@@ -55,6 +55,8 @@ export interface FailureReporterDeps {
   roleFor?: (agentId: string) => 'michael' | 'member' | 'research';
   /** How long the app has been running. */
   uptimeMs?: () => number;
+  /** The office's latest memory numbers (memorySampler.ts), empty before the first. */
+  memory?: () => Record<string, string>;
   officeBreakActive: () => boolean;
   doNotTrack: () => boolean;
   /** True while sending must wait (DO_NOT_TRACK not yet read from the shell). */
@@ -124,6 +126,7 @@ export function createFailureReporter(deps: FailureReporterDeps) {
     try {
       if (agentId && deps.roleFor) base.role = deps.roleFor(agentId);
       if (deps.uptimeMs) base.uptime = agoBucket(deps.uptimeMs());
+      if (deps.memory) Object.assign(base, deps.memory());
     } catch { /* context is a help, never a reason to lose the report */ }
     return cleanContext(kind, { ...base, ...(given ?? {}) });
   }

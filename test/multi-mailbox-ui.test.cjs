@@ -201,7 +201,7 @@ test('many mailboxes fold into one header line (owner, 2026-10-01)', () => {
   // opens by itself when a mailbox needs you, broken ones first then A to Z.
   const mb = read('src/renderer/src/components/MailboxesSettings.tsx');
   assert.match(mb, /const \[open, setOpen\] = useState\(false\);/, 'starts closed');
-  assert.match(mb, /if \(decided\.current \|\| !config\) return;\s*decided\.current = true;\s*if \(\(config\.mailboxes \?\? \[\]\)\.some\(\(m\) => m\.status === 'needs-attention'\)\) setOpen\(true\);/, 'opens once, when one needs you');
+  assert.match(mb, /if \(decided\.current \|\| !config\) return;\s*decided\.current = true;\s*if \(\(config\.mailboxes \?\? \[\]\)\.some\(\(m\) => mailboxNeedsAttention\(config, m\)\.needs\)\) setOpen\(true\);/, 'opens once, when one needs you (the one status rule, gmail-signin.md)');
   assert.match(mb, /\.sort\(\(a, b\) => needsFirst\(a\) - needsFirst\(b\) \|\| a\.address\.localeCompare\(b\.address\)\)/);
   assert.match(mb, /<button type="button" aria-expanded=\{open\} aria-controls=\{listId\}/);
   // Add a mailbox works while closed. The Claude account's Gmail is never

@@ -113,6 +113,42 @@ function deck<T>(pool: readonly T[], random: () => number): (fits?: (item: T) =>
   };
 }
 
+/**
+ * Michael can't stand Toby (owner, 2026-12-16: "more hatred of Michael towards
+ * Toby via the same paper planes"). From his office Michael throws one of these
+ * at Toby's desk while both are idle; the plane shows it where it lands, under
+ * Michael's name. One way only: Toby never answers. No names in them, so a
+ * renamed Michael or Toby still reads right.
+ */
+export const MICHAEL_AT_TOBY: readonly string[] = [
+  'your HR form? I filed it. in the shredder.',
+  'the plant has more friends than you.',
+  'team lunch is today. the team, not you.',
+  'your desk faces the wall now. good.',
+  'I read your memo. then I unread it.',
+  'if you need me, I’m in a meeting. forever.',
+  'the suggestion box is for real people.',
+  'stop walking past my office.',
+  'I’d be nice, but HR is you. so no.',
+  'line one is for you. it’s me. hanging up.',
+  'I’d give you a raise, but then you’d stay.',
+  'I muted you in real life. it works.',
+  'your sweater just filed a complaint.',
+  'the printer jammed. I blame you. always.',
+  'nobody asked. nobody will ever ask.',
+  'I moved your chair. to the parking lot.',
+  'you’re the reason we have fire drills.',
+  'stop smiling at me. it’s a violation.',
+  'today’s motivational poster: not you.',
+  'your coffee mug says it hates you too.'
+];
+
+/** Michael's next jab at Toby: none repeats until all have flown. */
+export function createJabs(random: () => number = Math.random): () => string {
+  const next = deck(MICHAEL_AT_TOBY, random);
+  return () => next()!;
+}
+
 /** Every break-room line, whoever says it. */
 const SHARED_SOLO: readonly string[] = [...COFFEE, ...VENDING, ...SNACK, ...TABLE];
 

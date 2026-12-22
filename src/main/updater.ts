@@ -4,7 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getText } from './fetchText';
-import { reduceStatus, clampPercent, isNewerRelease, installerUrl, isInstallRefusal, shouldMarkJustUpdated, isDebianFamilyOsRelease, REPO, type UpdateStatus } from '../shared/updateState';
+import { reduceStatus, clampPercent, isNewerRelease, installerUrl, debianInstallerUrl, isInstallRefusal, shouldMarkJustUpdated, isDebianFamilyOsRelease, REPO, type UpdateStatus } from '../shared/updateState';
 
 /**
  * Auto-update from GitHub releases.
@@ -474,7 +474,7 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
     const notes = typeof o.notes === 'string' ? o.notes : SIMULATED_NOTES;
     emit(o.state === 'downloaded'
       ? { state: 'downloaded', version, notes }
-      : { state: 'available-manual', version, notes, url: `https://github.com/${REPO}/releases/tag/v${version}`, downloadUrl: installerUrl(version, process.platform, process.arch) });
+      : { state: 'available-manual', version, notes, url: `https://github.com/${REPO}/releases/tag/v${version}`, downloadUrl: installerUrl(version, process.platform, process.arch, isDebianFamily()) });
     logLine(`SIMULATED ${o.state === 'downloaded' ? 'downloaded' : 'available-manual'} ${version} (dev only)`);
     return { ok: true };
   });
@@ -515,9 +515,12 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
     logLine(`post-update check failed: ${errText(e)}`);
   }
   ipcMain.handle('update:openRelease', (_evt, url: unknown) => {
-    const href = typeof url === 'string' ? url : `https://github.com/${REPO}/releases/latest`;
+    let href = typeof url === 'string' ? url : `https://github.com/${REPO}/releases/latest`;
     // Only ever open the project's releases page — this is not a generic opener.
     if (!href.startsWith(`https://github.com/${REPO}/`)) return { ok: false };
+    // The badge builds its link in the renderer, which cannot tell Ubuntu from
+    // other Linux: there the .deb, as the update check offers.
+    if (process.platform === 'linux' && isDebianFamily()) href = debianInstallerUrl(href);
     // An asset URL means the badge's download click, not the notes link. It is
     // the only trace the manual path leaves in updater.log. Nothing depends on
     // it and openExternal has already been decided above.
@@ -566,7 +569,7 @@ export function initAutoUpdater(getWebContents: () => WebContents | null): void 
           emit({
             state: 'available-manual', version, notes, reason: message, installFailed: true,
             url: `https://github.com/${REPO}/releases/tag/v${version}`,
-            downloadUrl: installerUrl(version, process.platform, process.arch)
+            downloadUrl: installerUrl(version, process.platform, process.arch, isDebianFamily())
           });
           failPendingRestart(message);
           return;

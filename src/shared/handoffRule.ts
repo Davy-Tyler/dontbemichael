@@ -66,14 +66,43 @@ export function replyHops(inReplyTo: unknown, parentHops: number | undefined, to
 }
 
 /** The note Michael gets when the loop guard drops a runaway message, so a
- *  ping pong is never silent. */
+ *  ping pong is never silent. It carries the message's own words: the reply
+ *  that met the cap can be the finished work itself, and nobody else has it
+ *  (issue 870). `to` is the roster id it was for. */
 export function hopDropNotice(
-  msg: { from: string; to: string; subject: string; hops: number },
+  msg: { from: string; to: string; subject: string; hops: number; body: string },
   agents: Record<string, RosterEntry | undefined>
 ): { subject: string; body: string } {
-  const name = (id: string) => agents[id]?.name?.trim() || id;
+  const from = agentName(msg.from, agents);
+  const to = agentName(msg.to, agents);
+  const what = agents[msg.from]?.isGod
+    ? `Your message to ${to} was reply number ${msg.hops} in one thread, so the app stopped it and ${to} did not get it. If it still matters, settle it once in a new message, not as a reply in that thread.`
+    : `A message from ${from} to ${agents[msg.to]?.isGod ? 'you' : to} was reply number ${msg.hops} in one thread, so the app stopped it. ${from} was told not to send it again. Decide what happens next and tell them once, in a new message.`;
   return {
     subject: `Dropped a message going in circles: ${msg.subject}`.slice(0, 200),
-    body: `A message from ${name(msg.from)} to ${name(msg.to)} passed between agents ${msg.hops} times, so the app stopped it. Subject: "${msg.subject}". Decide who owns this and tell them once.`
+    body: `${what}\n\nSubject: ${msg.subject}\n\n${msg.body}`
   };
+}
+
+/** Said in Michael's note when the stopped message had a file with it. */
+export const FILE_STAYED = 'A file came with this message. It was not handed over: the sender still has it, so ask them for it if it is needed.';
+
+/** The note the sender gets for the same drop: its file is archived as sent,
+ *  so without this it believes the message arrived, and tries again (issue
+ *  870). Not for Michael, whose own note says it. */
+export function hopDropSenderNote(
+  msg: { to: string; subject: string; hops: number },
+  agents: Record<string, RosterEntry | undefined>,
+  michael: string
+): { subject: string; body: string } {
+  const toMichael = !!agents[msg.to]?.isGod;
+  const to = agentName(msg.to, agents);
+  return {
+    subject: `Message not delivered: ${msg.subject}`.slice(0, 200),
+    body: `Your message to ${to} was reply number ${msg.hops} in one thread, so the app stopped it, with any file it carried. ${toMichael ? `${michael} has its words in a note from the app` : `${to} did not get it; ${michael} has its words`} and decides what happens next. Do not send it again. Go on with your other work.`
+  };
+}
+
+function agentName(id: string, agents: Record<string, RosterEntry | undefined>): string {
+  return id === 'broadcast' ? 'the whole team' : agents[id]?.name?.trim() || id;
 }

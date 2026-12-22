@@ -574,7 +574,8 @@ test('every reader of handled messages has its after reset behavior stated here'
       fileOwnerNotes: 'files into a fresh folder',
       ownerAnswersWithoutRequest: 'only waiting messages count (pinned above)',
       awaitingReplies: 'zero (pinned above)',
-      messageHistory: 'only waiting messages show (pinned above)'
+      messageHistory: 'only waiting messages show (pinned above)',
+      watchQuietMembers: 'counts Michael\'s messages to a quiet member from outbox/.sent; none after a reset, so his second note waits for two new ones'
     },
     'src/main/index.ts': {
       isFloorQuiet: 'a missing folder is skipped; inbox, log and terminals still judge',
@@ -691,4 +692,34 @@ test('members\' notes leave the hive history, and a failed git try runs again ne
   assert.equal(hive.untrackedNotes, true);
   assert.equal(git('ls-files', 'agents/pam/memory.md', 'agents/pam/memory').trim(), '', 'no longer tracked');
   assert.ok(fs.existsSync(path.join(root, 'agents', 'pam', 'memory.md')), 'the notes stay on disk');
+});
+
+test("Antigravity history: a member's own conversations go, the owner's, other ids and agy's sign in stay (#782)", (t) => {
+  // Value: protects=Reset memory clears an Antigravity member's conversations in the computer wide agy folder without touching the owner's own agy history or its sign in; fails_when=the agyHome targets drop the SESSION_ID check (an id like ".." then names the whole agy folder), take ids not recorded for a member, or are built with no agyHome given; why_new=#782, memoryResetTargets agyHome had no test; seam=none; no_claim=where index.ts points agyHome (pinned by path only)
+  const o = office(t);
+  const agy = path.join(o.root, 'user', '.gemini', 'antigravity-cli');
+  for (const rel of ['brain/conv-pam/task.md', 'conversations/conv-pam/c.pb', 'brain/conv-god/plan.md', 'brain/conv-owner/task.md', 'conversations/conv-owner/c.pb', 'settings.json', 'oauth.json']) write(path.join(agy, rel));
+  const sessions = new Map([
+    ['pam', new Set(['conv-pam', '..', '../oauth.json', 'a/b', ''])],
+    ['god', new Set(['conv-god'])]
+  ]);
+  const input = { hiveRoot: o.hive, memberIds: ['pam', 'god'], folders: new Map(), sessions, projectDirsOf: o.projectDirsOf, gitTop: () => null };
+  const targets = memoryResetTargets({ ...input, agyHome: agy });
+  const inAgy = targets.filter((p) => p === agy || p.startsWith(agy + path.sep)).sort();
+  assert.deepEqual(inAgy, [
+    path.join(agy, 'brain', 'conv-god'), path.join(agy, 'brain', 'conv-pam'),
+    path.join(agy, 'conversations', 'conv-god'), path.join(agy, 'conversations', 'conv-pam')
+  ].sort(), 'only recorded ids, each a plain name');
+  assert.ok(!targets.includes(agy) && !targets.includes(path.join(agy, 'brain')) && !targets.includes(path.join(agy, 'conversations')));
+  const result = eraseMemoryTargets(targets, [o.hive, o.projects, agy]);
+  assert.deepEqual(result.refused, []);
+  assert.deepEqual(result.failed, []);
+  for (const gone of ['brain/conv-pam', 'conversations/conv-pam', 'brain/conv-god']) assert.equal(fs.existsSync(path.join(agy, gone)), false, gone);
+  for (const kept of ['brain/conv-owner/task.md', 'conversations/conv-owner/c.pb', 'settings.json', 'oauth.json']) assert.equal(fs.existsSync(path.join(agy, kept)), true, kept);
+  // No agy folder given (an office with no Antigravity member path): nothing there is named.
+  assert.ok(!memoryResetTargets(input).some((p) => p.includes('antigravity-cli')));
+  // The app names agy's own folder, and allows the erase only there.
+  const src = read('src/main/index.ts');
+  assert.match(src, /agyHome: join\(homedir\(\), '\.gemini', 'antigravity-cli'\)/);
+  assert.match(src, /eraseMemoryTargets\(targets, \[hiveRoot, claudeProjectsRoot\(\), join\(homedir\(\), '\.gemini', 'antigravity-cli'\)\]\)/);
 });

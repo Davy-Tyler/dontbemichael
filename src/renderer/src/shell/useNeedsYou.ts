@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { ScheduleRequest } from '@shared/missions';
 import type { MailProposal } from '@shared/mailProposals';
 import type { HeldWrite } from '@shared/github';
+import type { MemberAsk } from '@shared/memberAsks';
 import type { HeldCalendarChange } from '@shared/google';
 import type { OwnerRequest } from '@shared/ownerRequests';
 import type { WorkStyleOffer } from '@shared/workStyleUpdates';
@@ -11,10 +12,11 @@ import { stopNeedsOwner, type OfficeBreakView } from '@shared/officeBreak';
 import { openQuestions, parseTasks, type HiveTask } from '../components/hiveTasks';
 import { openReportIndexes } from '@shared/askMeRouting';
 import { silentCards, type SilentEpisode } from '@shared/silentEngine';
-import { foundationAsk, isSettled, isSnoozed, type FoundationsView } from '@shared/foundations';
+import { foundationAsk, isSettled, isSnoozed, returnsAt, type FoundationsView } from '@shared/foundations';
 import type { OntologyView } from '@shared/ontology';
 import { updateCardShown, updateNeed, type UpdateNeed } from '@shared/updateState';
 import { cliUpdateToastVisible, type CliUpdateStatus } from '@shared/cliUpdate';
+import { newModelsShown, type NewModelsView } from '@shared/newModels';
 import type { DegradedNotice } from '@shared/degradedNotices';
 
 const POLL_MS = 5000;
@@ -46,6 +48,8 @@ export interface NeedsYouFeed {
   proposals: MailProposal[];
   /** GitHub writes held for the owner (github-connector-modes.md). */
   githubHeld: HeldWrite[];
+  /** A member's "may I run this?" held for the owner (member-asks-to-run.md). */
+  memberAsks: MemberAsk[];
   /** Calendar changes held for the owner (calendarHeld.ts). */
   calendarHeld: HeldCalendarChange[];
   /** Where Michael's engine stands (get-michael-ready.md); null until read. */
@@ -68,6 +72,9 @@ export interface NeedsYouFeed {
   /** The installed Claude Code version the owner put off with Later: the card
    *  stays off until a newer one is installed (owner D2, 2026-11-05). */
   cliUpdateLater: string | null;
+  /** Members who could move to a newer model: Michael's card (NewModelCard),
+   *  until the owner upgrades or puts it off; null until read. */
+  newModels: NewModelsView | null;
   /** A case study prepared in the background waits for the owner to open it:
    *  Michael's card on Ask me (CaseStudyCard), until opened or put off. */
   caseStudyWaiting: boolean;
@@ -109,7 +116,7 @@ const CLI_LATER_KEY = 'cth.cliUpdateLaterFor';
 function readCliLater(): string | null {
   try { return window.localStorage.getItem(CLI_LATER_KEY); } catch { return null; }
 }
-let feed: NeedsYouFeed = { status: 'unknown', tasks: [], requests: [], researchKept: [], ownerRequests: [], offers: [], proposals: [], githubHeld: [], calendarHeld: [], engineSetup: null, stop: null, silent: [], update: null, updateLater: null, cliUpdate: null, cliUpdateLater: readCliLater(), caseStudyWaiting: false, caseStudyOpen: false, updateRestarting: false, count: 0, reports: 0, researchNotice: false, knowledgeNotice: false, setupNotice: false, degraded: [], foundations: null, ontology: null };
+let feed: NeedsYouFeed = { status: 'unknown', tasks: [], requests: [], researchKept: [], ownerRequests: [], offers: [], proposals: [], githubHeld: [], memberAsks: [], calendarHeld: [], engineSetup: null, stop: null, silent: [], update: null, updateLater: null, cliUpdate: null, cliUpdateLater: readCliLater(), newModels: null, caseStudyWaiting: false, caseStudyOpen: false, updateRestarting: false, count: 0, reports: 0, researchNotice: false, knowledgeNotice: false, setupNotice: false, degraded: [], foundations: null, ontology: null };
 // The offers need the team and the packs, which this module does not import;
 // the app hands it the reader at start (App.tsx).
 let offersSource: (() => Promise<WorkStyleOffer[]>) | null = null;
@@ -119,6 +126,24 @@ let offerReads = 0;
 export function setWorkStyleOffersSource(source: () => Promise<WorkStyleOffer[]>): void {
   offersSource = source;
   readOffers();
+}
+
+// Who could move to a newer model needs the team and the model list, so the app
+// hands this reader over too (App.tsx).
+let newModelsSource: ((force?: boolean) => Promise<NewModelsView>) | null = null;
+let newModelReads = 0;
+export function setNewModelsSource(source: (force?: boolean) => Promise<NewModelsView>): void {
+  newModelsSource = source;
+  refreshNewModels();
+}
+/** Read the new model card again now: after a click on it, a failed restart, or
+ *  a new model list. */
+export function refreshNewModels(force = true): void {
+  if (!newModelsSource) return;
+  const mine = ++newModelReads;
+  void newModelsSource(force)
+    .then((newModels) => { if (mine === newModelReads) publish({ newModels }); })
+    .catch(() => { /* keep the last value */ });
 }
 
 // Offers change only with the team, the packs or a decision, so the 5 s poll
@@ -140,6 +165,7 @@ let timer: ReturnType<typeof setInterval> | null = null;
 let offRequests: (() => void) | null = null;
 let offProposals: (() => void) | null = null;
 let offGitHub: (() => void) | null = null;
+let offAsks: (() => void) | null = null;
 let offCalendar: (() => void) | null = null;
 let offEngine: (() => void) | null = null;
 let engineReads = 0;
@@ -154,12 +180,13 @@ export const ENGINE_READY_EVENT = 'cth:engine-ready';
 let engineReadAt = 0;
 let proposalReads = 0;
 let githubReads = 0;
+let askReads = 0;
 // A read that started before a newer read or a local change must not land.
 let taskReads = 0;
 let requestReads = 0;
 let ownerReads = 0;
 
-function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests' | 'researchKept' | 'ownerRequests' | 'offers' | 'proposals' | 'githubHeld' | 'calendarHeld' | 'engineSetup' | 'stop' | 'silent' | 'researchNotice' | 'knowledgeNotice' | 'setupNotice' | 'degraded' | 'foundations' | 'ontology' | 'update' | 'updateLater' | 'cliUpdate' | 'cliUpdateLater' | 'caseStudyWaiting' | 'caseStudyOpen' | 'updateRestarting'>>): void {
+function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests' | 'researchKept' | 'ownerRequests' | 'offers' | 'proposals' | 'githubHeld' | 'memberAsks' | 'calendarHeld' | 'engineSetup' | 'stop' | 'silent' | 'researchNotice' | 'knowledgeNotice' | 'setupNotice' | 'degraded' | 'foundations' | 'ontology' | 'update' | 'updateLater' | 'cliUpdate' | 'cliUpdateLater' | 'newModels' | 'caseStudyWaiting' | 'caseStudyOpen' | 'updateRestarting'>>): void {
   // A poll that brings nothing new changes nothing, so nobody re-renders.
   const changed = (Object.keys(next) as Array<keyof typeof next>).some((k) => JSON.stringify(next[k]) !== JSON.stringify(feed[k]));
   if (!changed) return;
@@ -167,7 +194,7 @@ function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests
   const merged = { ...feed, ...next };
   feed = {
     ...merged,
-    count: merged.tasks.reduce((n, t) => n + shownQuestions(t, merged.foundations).length, 0) + merged.requests.length + merged.researchKept.length + merged.offers.length + merged.proposals.length + merged.githubHeld.length + merged.calendarHeld.length,
+    count: ownerItems(merged),
     reports: merged.tasks.reduce((n, t) => n + openReportIndexes(t.humanQA).length, 0) + (merged.researchNotice ? 1 : 0) + (merged.knowledgeNotice ? 1 : 0) + (merged.setupNotice ? 1 : 0) + merged.degraded.length
   };
   // One more while Michael cannot start for want of his engine (get-michael-ready.md),
@@ -181,8 +208,10 @@ function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests
   // The update and case study cards count only while Ask me shows them.
   if (updateCardShown(merged.update, merged.updateLater) && !merged.updateRestarting) feed = { ...feed, count: feed.count + 1 };
   if (cliUpdateToastVisible(merged.cliUpdate, merged.cliUpdateLater)) feed = { ...feed, count: feed.count + 1 };
+  if (newModelsShown(merged.newModels)) feed = { ...feed, count: feed.count + 1 };
   if (merged.caseStudyWaiting && !merged.caseStudyOpen) feed = { ...feed, count: feed.count + 1 };
   for (const l of [...listeners]) l();
+  reportToMain();
   // Ready after Michael could not start: hand the terminals that could not
   // start to useHive, which restarts exactly those (agents at work keep going).
   const restart = merged.engineSetup?.restart ?? [];
@@ -190,6 +219,47 @@ function publish(next: Partial<Pick<NeedsYouFeed, 'status' | 'tasks' | 'requests
     && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
     window.dispatchEvent(new CustomEvent(ENGINE_READY_EVENT, { detail: { restart, provider: merged.engineSetup.provider ?? 'claude' } }));
   }
+}
+
+/** The owner items on Needs you: open asks, passed on schedule requests,
+ *  Research keeps, job description offers, emails, GitHub and calendar changes
+ *  to approve. Never reports, and none of the cards about a running office
+ *  (engine setup, a stop, silent members, app and team updates, a case study),
+ *  which `count` adds on top. The closed business reminder saves this number
+ *  (docs/designs/idle-business-reminder.md, D9 and D10). */
+export function ownerItems(f: Pick<NeedsYouFeed, 'tasks' | 'foundations' | 'requests' | 'researchKept' | 'offers' | 'proposals' | 'githubHeld' | 'calendarHeld'> & Partial<Pick<NeedsYouFeed, 'memberAsks'>>, now = Date.now()): number {
+  return f.tasks.reduce((n, t) => n + shownQuestions(t, f.foundations, now).length, 0) + f.requests.length + f.researchKept.length + f.offers.length + f.proposals.length + f.githubHeld.length + (f.memberAsks?.length ?? 0) + f.calendarHeld.length;
+}
+
+/** When each owner item hidden now comes back on its own (a foundation card's
+ *  Not now ending, a list's shelf life ending), for the closed business
+ *  reminder: each passed time is one more on Needs you (EOV1). */
+export function ownerItemReturns(f: Pick<NeedsYouFeed, 'tasks' | 'foundations'>, now = Date.now()): number[] {
+  const out: number[] = [];
+  if (!f.foundations) return out;
+  for (const t of f.tasks) {
+    for (const e of openQuestions(t)) {
+      const id = foundationAsk(e);
+      const at = id ? returnsAt(f.foundations, id, now) : null;
+      if (at !== null && at > now) out.push(at);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
+
+// What main last heard, so an unchanged board sends nothing (main saves at
+// most every 5 s anyway).
+let reported = '';
+/** Tell main what waits here, once the first board read is in: it saves it
+ *  for the reminder shown while this business is closed. */
+function reportToMain(): void {
+  if (feed.status !== 'ready' || typeof window === 'undefined' || !window.cth?.reportNeedsYou) return;
+  const now = Date.now();
+  const next = { needsYou: ownerItems(feed, now), returns: ownerItemReturns(feed, now), tasks: feed.tasks.length };
+  const sig = JSON.stringify([next, feed.tasks.map((t) => [t.id, t.status, t.nextAt ?? null])]);
+  if (sig === reported) return;
+  reported = sig;
+  void window.cth.reportNeedsYou({ needsYou: next.needsYou, returns: next.returns }).catch(() => { reported = ''; });
 }
 
 /** A card's open questions the board shows: a foundation card the owner put
@@ -241,6 +311,7 @@ function readTasks(): void {
     .then((open) => { if (ownerMine === ownerReads) publish({ ownerRequests: Array.isArray(open) ? open : [] }); })
     .catch(() => { /* keep the last value */ });
   readOffers(false);
+  refreshNewModels(false);
   readEngine(false);
   readNotices(false);
   readFoundations(false);
@@ -307,6 +378,13 @@ function readCalendarHeld(): void {
     .catch(() => { /* keep the last value */ });
 }
 
+function readMemberAsks(): void {
+  const mine = ++askReads;
+  void window.cth.listMemberAsks?.()
+    .then((all) => { if (mine === askReads) publish({ memberAsks: Array.isArray(all) ? all : [] }); })
+    .catch(() => { /* keep the last value */ });
+}
+
 function readGitHubHeld(): void {
   const mine = ++githubReads;
   void window.cth.listGitHubHeld?.()
@@ -323,9 +401,12 @@ export function setupCardShown(f: Pick<NeedsYouFeed, 'engineSetup' | 'stop'>): b
 /** The cards that hold the whole office until the owner acts: a stop only the
  *  owner can fix (sign in, credit) and Claude missing. While one is up, Needs
  *  you shows it alone (owner, 2026-12-01: a business user could not find the
- *  sign in card among 19 others), and how many cards wait behind it. */
+ *  sign in card among 19 others), and how many cards wait behind it. A member
+ *  Claude ended as signed out while Michael works on (#869) holds nobody else:
+ *  its card is first, and the rest stay. */
 export function officeBlockers(f: Pick<NeedsYouFeed, 'engineSetup' | 'stop'>): number {
-  return (stopNeedsOwner(f.stop) ? 1 : 0) + (setupCardShown(f) ? 1 : 0);
+  const teamOnly = !!f.engineSetup?.signInAgain && !!f.engineSetup.forTeam;
+  return (stopNeedsOwner(f.stop) ? 1 : 0) + (setupCardShown(f) && !teamOnly ? 1 : 0);
 }
 
 let offStop: (() => void) | null = null;
@@ -387,6 +468,10 @@ function readStop(): void {
     .catch(() => { /* keep the last value */ });
 }
 
+function onVisible(): void {
+  if (!document.hidden) readTasks();
+}
+
 /** Listen for changes; the first listener starts the poll, the last stops it. */
 export function subscribeNeedsYou(listener: () => void): () => void {
   listeners.add(listener);
@@ -395,11 +480,16 @@ export function subscribeNeedsYou(listener: () => void): () => void {
     readRequests();
     readProposals();
     readGitHubHeld();
+    readMemberAsks();
     readCalendarHeld();
     timer = setInterval(readTasks, POLL_MS);
+    // Reads stop while the window is hidden: read at once when it shows again,
+    // so the count (and what the reminder saves on a switch) is fresh (EOV2).
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') document.addEventListener('visibilitychange', onVisible);
     offRequests = window.cth.onScheduleRequestsUpdated(readRequests);
     offProposals = window.cth.onMailProposalsUpdated?.(readProposals) ?? null;
     offGitHub = window.cth.onGitHubHeldUpdated?.(readGitHubHeld) ?? null;
+    offAsks = window.cth.onMemberAsksUpdated?.(readMemberAsks) ?? null;
     offCalendar = window.cth.onCalendarHeldUpdated?.(readCalendarHeld) ?? null;
     offEngine = window.cth.onEngineSetupChanged?.(() => readEngine()) ?? null;
     readStop();
@@ -427,12 +517,15 @@ export function subscribeNeedsYou(listener: () => void): () => void {
     if (listeners.size === 0) {
       if (timer) clearInterval(timer);
       timer = null;
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') document.removeEventListener('visibilitychange', onVisible);
       offRequests?.();
       offRequests = null;
       offProposals?.();
       offProposals = null;
       offGitHub?.();
       offGitHub = null;
+      offAsks?.();
+      offAsks = null;
       offCalendar?.();
       offCalendar = null;
       offEngine?.();
@@ -484,6 +577,7 @@ export function refreshNeedsYou(): void {
   readKept();
   readProposals();
   readGitHubHeld();
+  readMemberAsks();
   readCalendarHeld();
   readOffers();
   readNotices();

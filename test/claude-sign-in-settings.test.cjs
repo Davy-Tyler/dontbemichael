@@ -63,7 +63,8 @@ test('a new sign in restarts the running Claude terminals, and an owner stop che
   // A change from Settings while the office runs restarts the team too: a
   // member left on the old key would fail every Try again of a later stop.
   const changed = main.slice(main.indexOf('function claudeAuthChanged('), main.indexOf('function runningClaudePtys('));
-  assert.match(changed, /\{\s*try \{ liveWebContents\(\)\?\.send\('office:restartClaude', runningClaudePtys\(\)\); \} catch \{ \/\* window gone \*\/ \}\s*if \(stopNeedsOwner\(officeBreak\.view\(\)\)\) ownerRetryOffice\(\);\s*\}/);
+  // Every stop checks again, the plan limit included (issue 847).
+  assert.match(changed, /\{\s*try \{ liveWebContents\(\)\?\.send\('office:restartClaude', runningClaudePtys\(\)\); \} catch \{ \/\* window gone \*\/ \}\s*(?:\/\/[^\n]*\n\s*)*ownerRetryOffice\(\);\s*\}/);
   assert.doesNotMatch(changed, /if \(!stopNeedsOwner/, 'the restart never waits for a stop');
   const { stopNeedsOwner } = require('./load-ts.cjs')('src/shared/officeBreak.ts');
   const view = (reason) => ({ until: null, checking: false, reason, again: false });

@@ -50,6 +50,10 @@ SSRF_BLOCK.addSubnet('fc00::', 7, 'ipv6');         // ULA (fc00::/7)
 SSRF_BLOCK.addSubnet('fe80::', 10, 'ipv6');        // link-local (fe80::/10)
 SSRF_BLOCK.addSubnet('fec0::', 10, 'ipv6');        // deprecated site-local (fec0::/10)
 SSRF_BLOCK.addSubnet('ff00::', 8, 'ipv6');         // multicast (ff00::/8)
+SSRF_BLOCK.addSubnet('2001::', 32, 'ipv6');        // Teredo (2001::/32), carries an IPv4 address
+SSRF_BLOCK.addSubnet('64:ff9b:1::', 48, 'ipv6');   // local-use NAT64 (64:ff9b:1::/48), carries an IPv4 address
+SSRF_BLOCK.addSubnet('2001:db8::', 32, 'ipv6');    // documentation
+SSRF_BLOCK.addSubnet('100::', 64, 'ipv6');         // discard-only
 
 /** Expand an IPv6 literal into its eight 16-bit groups, handling `::` compression
  *  and a trailing embedded dotted-quad. Returns null if malformed (→ fail closed). */

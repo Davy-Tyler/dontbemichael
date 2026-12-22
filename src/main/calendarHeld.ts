@@ -7,7 +7,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import type { HeldCalendarChange } from '../shared/google';
+import { asksNewTime, type HeldCalendarChange } from '../shared/google';
 import { writeFileAtomic } from './atomicFile';
 
 export interface CalendarHeldDeps {
@@ -114,22 +114,26 @@ export class CalendarHeldStore {
   /**
    * The owner's decision. Approve makes the change at Google first; when that
    * fails the card stays, with the reason, and the member hears nothing yet.
+   * Retime (owner, 2026-12-15): the owner took that time themself after the
+   * card came up; nothing is made and the member finds another time.
    */
-  async decide(id: string, decision: 'approve' | 'decline'): Promise<{ ok: boolean; reason?: string }> {
+  async decide(id: string, decision: 'approve' | 'decline' | 'retime'): Promise<{ ok: boolean; reason?: string }> {
     this.load();
     // A change past its day is never made, even before the sweep reaches it.
     if (this.expire()) { try { this.save(); } catch { /* shown again next read */ } this.deps.changed(); }
     const h = this.list.find((x) => x.id === id);
     if (!h || h.state !== 'waiting') return { ok: false };
+    if (decision === 'retime' && !asksNewTime(h)) return { ok: false };
     const what = `your change to ${quoted(h.title)} on ${h.account}`;
-    if (decision === 'decline') {
+    if (decision === 'decline' || decision === 'retime') {
       const before = this.list;
       this.list = this.list.filter((x) => x !== h);
       try { this.save(); } catch {
         this.list = before;
         return { ok: false, reason: 'The decision could not be saved. Try again.' };
       }
-      this.deps.tell(h.agentId, 'Calendar change not approved', `The owner did not approve ${what}. Nothing was changed. Do not make it another way.`);
+      if (decision === 'retime') this.deps.tell(h.agentId, 'Calendar change needs another time', `The owner did not approve ${what}: that time no longer works for them. Nothing was changed. Check the calendar again for a time that is free now and ask for the change with that time.`);
+      else this.deps.tell(h.agentId, 'Calendar change not approved', `The owner did not approve ${what}. Nothing was changed. Do not make it another way.`);
       this.deps.changed();
       return { ok: true };
     }

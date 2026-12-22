@@ -106,8 +106,11 @@ test('only what is real: mail paths run to the person who watches the mailbox, a
   const src = read('src/renderer/src/scene/studio/StudioStage.tsx');
   // A mailbox's owner is whoever has it on their Capabilities (config.agentCapabilities).
   assert.match(src, /c\.email\?\.enabled && c\.email\.mailboxes\?\.\[0\] === mailboxId/);
-  // A broken mailbox is the config's own needs-attention status, with a Fix into Settings.
-  assert.match(src, /m\.status === 'needs-attention'/);
+  // A broken mailbox is the config's own status, read through the one rule
+  // that also follows a signed in mailbox's Google account (gmail-signin.md),
+  // with a Fix into Settings.
+  assert.match(src, /const status = mailboxNeedsAttention\(config, m\);/);
+  assert.match(src, /broken: status\.needs, reason: status\.reason/);
   assert.match(src, /section: 'Connections'/);
   // Counts come from the ledger and the hive log, never from sample numbers.
   assert.match(src, /e\.from !== 'god' \|\| e\.act !== 'request'/, 'delegated = Michael\'s requests today');

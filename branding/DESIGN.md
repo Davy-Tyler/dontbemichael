@@ -633,7 +633,8 @@ Michael's panel, and in Edit agent's header (`expand`, then `minimize`; tooltip 
 "Open wide" / "Back to the side"), moves the panel to the center of the window: 10% in
 from each side, 12 px under the top bar and above the bottom edge, at every window size.
 The choice is remembered on this computer and applies to every panel that can open wide;
-it is never set by the window's size. The Needs you board and Ask me cards never go wide.
+it is never set by the window's size. The Needs you board never goes wide; a long Needs you
+card can, one at a time and never remembered (§7.8, Wide card).
 The column keeps its slot, so the office does not reflow, and dims under the top bar
 (`--cth-backdrop`), so the coral pill stays bright and live; only one thing holds the center,
 whichever the owner opened last, this or the wide 1:1 (§7.19), the other back to the side for now
@@ -729,6 +730,28 @@ Owner, 2026-09-30: a plain card, and a board you can scan. No side rule, no "Fro
 person's memory and routed to whoever asked), no underlined titles. The cards sit straight
 on the stage, 12 px apart, each with a `line` ring and a soft two layer shadow so it
 stands on its own.
+
+**Wide card** (owner, 2026-12-20; `docs/designs/needs-you-card-wide.md`). Only the long kinds
+(an email or WhatsApp draft, a Work style update, a Report card) carry Open wide (`expand`)
+beside the chevron, folded or open, drawn as the chevron's twin: a borderless 24 px hit area,
+a 12 px glyph at the chevron's stroke weight, `ink-3` with the chevron's hover (owner,
+2026-12-21; `docs/designs/card-wide-icon.md`). The wide view's Back to the side keeps the panel
+header's boxed button. It moves that one card to the
+center beside the live Needs you column, in the wide 1:1's frame (24 px in, the column's width
+plus 28 px from the other side, 12 px from top and bottom), with the office dimmed. Where the card
+was, the column shows an indigo row (`indigo-soft`, a 1.5 px `indigo` ring): "Open wide:
+{title}" and Back to the side, one button. Wide, the card is one page that scrolls: its header
+(title, person and department, the time) pinned at the top, its own buttons pinned at the
+bottom, the text at `t-read` 14 / 22 in one column at most 720 px across, and no cap on the
+message box; a failed send shows right above the buttons. Back to the side, the row, Esc (a
+field with text first lets go of the field) or the column's strip bring it back open with focus
+on it; deciding it sends it back folded. With under 560 px beside the column, the column folds
+to its strip with the coral count while the card is wide. A card that leaves the board while
+wide (taken back, or answered in the 1:1) keeps the owner's edits on screen with a coral line
+saying why, its buttons off, and Copy text and Close; with nothing typed it closes and a polite
+live line says why. Never remembered: each card opens wide only when the owner asks. One thing
+in the center: a wide card yields to the wide 1:1, a wide panel or another view, and steps aside
+for a file the way the wide 1:1 does.
 
 Departments (owner, 2026-11-05; `docs/designs/ask-me-department-colors.md`): cards stay
 plain `card`. Coloring whole cards by department was built, seen in the app and set aside
@@ -859,6 +882,14 @@ the person chip's tooltip and spoken label ("Oscar, Finance"; on a foundations c
   Close office & reopen runs closing time; the card steps aside while the closing bar is up
   and comes back on a refused start or a cancel. It leaves once every agent is on the new
   version. No toast, no top bar chip.
+- **New model card** (NewModelCard, owner 2026-12-21; `docs/designs/opus-5-6.md`): when a model
+  follows the one a member is on, Michael's card on Needs you, framed like the team upgrade card:
+  "A newer model is here", Michael's chip, one ticked row for each member and one for New hires
+  (name in ink at 600, "Opus 5.5 → Opus 5.6" in `ink-2`), one `ink-3` line, Not now (secondary)
+  and Upgrade (primary, off while nothing is ticked). While the model is tested both buttons and
+  the ticks are off and the line reads "Checking Opus 5.6…"; a refusal or a test that could not
+  run is one `coral-text` line on the same card. One card, one in the Needs you number. A member
+  that could not restart brings it back with that line alone. No toast, no chip.
 - **Folding beyond questions** (owner, 2026-11-05): mail approval, schedule change and Work
   style update cards fold like questions and share the one open card rule; the first card
   on the board is open until the owner picks another, and focus inside a card keeps it open.
@@ -1241,11 +1272,17 @@ Centered overlay over the stage (never over the right column), 528 px wide, `r-2
 - Toasts (completion, update, Claude Code update): bottom right above the bottom bar,
   `card`, `line`, `r-xl`, `shadow-lg`, 360 px max, up to 4 stacked. Auto dismiss per today.
 - Closing time is not a dialog (owner, 2026-09-30): quitting with people at work starts it
-  at once, and a closing bar takes the bottom bar's place: `card`, `r-xl`, `shadow-lg`, the
-  moon mark, "Closing time" and the counter strip ("5 / 8 workers confirmed"), a progress
-  line, "3 still working" as a 24 px `indigo-soft` pill with a chevron (up to open, down while open)
-  inside a 28 px target, opening the rows (Remind, Close without them; one scroller, 300 px), "Cancel and go back
-  to work", and "Force quit now", which asks once because unsaved work is lost.
+  at once, and a closing bar takes the bottom bar's place: `card`, `r-xl`, `shadow-lg`, 720 px
+  max. Its progress is a 3 px line along the top edge, `indigo` on `indigo-soft` (`green` when
+  done, none on a failed start). Then the moon mark; "Closing time" 13.5/600 on its own line; under
+  it the counter strip ("5 / 8 workers confirmed", or "Switching to <B>") in 12.5 `ink-2`, which
+  gives way first, and "3 still working" as a 24 px `indigo-soft` pill with a chevron (up to open,
+  down while open) inside a 28 px target, opening the rows (Remind, Close without them; one
+  scroller, 300 px). On the right "Cancel and go back to work", the one outlined button, and
+  "Force quit now" as a `coral-text` text button, which asks once because unsaved work is lost.
+  With a calendar, a footer lists up to 3 of tomorrow's events: `card-2`, a `line` hairline, text
+  from the title's column, "Tomorrow" in the hint style (12 `ink-3`), times in mono 500 that never wrap with a
+  12 hour AM or PM in 10.5 `ink-3`, titles 12 `ink-2` capped at 210 px (design review 2026-12-16).
 - A person who has gone home at closing time (confirmed, or closed without) is gone from the
   floor (owner, 2026-10-03; `docs/designs/closing-floor.md`): their desk goes dark and they
   leave the pod's chip and card; a pod with nobody left loses its chip, fading out with the
@@ -1909,7 +1946,8 @@ one tag (§7.18).
   1.3 from one spot's last object to the next spot, the same after a shared spot as after a
   single one (owner, 2026-12-06), plus 0.5 after a spot whose tag has the broken line;
   shrinking evenly when it would pass the end (`channelSpots` in `scene/studio/layout.ts`).
-  A tag sits under its spot's first object.
+  A tag sits under its spot's first object. The first spot's holder sits in the pod by the
+  corner (§8.9).
 - Broken: that object alone is coral tinted (the stand's screen blank) with a blinking red
   "!" above it (there is no path to carry it, §8.6).
 - None in the compact grid (§8.9).
@@ -1967,6 +2005,13 @@ someone still clocking in.
   slot every day (front desk, marketing, support, sales, finance, IT, people, then
   operations front left and the team pod front, its card toward Michael; owner,
   2026-10-03). A second pod for a busy department takes any free slot.
+- The mail corner (owner, 2026-12-16, `docs/designs/mailbox-corner-seat.md`): whoever holds
+  the first spot in the channel row (§8.7) sits in the far left slot, where that row
+  starts. Their pod swaps spots with the pod that sat there; nobody else moves. Worked out
+  from Settings on every draw, never saved. No swap when nobody or Michael holds it, or in
+  the compact grid. When the corner changes while the floor shows, the two pods slide to
+  each other's spots over a second, cards and chips with them; reduced motion, a hidden
+  floor and the first draw show the new spots at once.
 - More pods than slots, or more than 28 people, switches the Office view to a compact grid
   of label cards grouped by department, with the same states and badges.
 - A department is read from the job card a person was hired with, then their character's
@@ -2269,6 +2314,10 @@ what an owner checks first (owner, 2026-10-12): Blocked and Waiting side by side
 both columns with its cards two across, then To do and Doing as count rows without cards;
 under 480 px everything stacks in that order. The board never scrolls sideways.
 
+Since 0.6.9 (owner, 2026-12-21, site design review D4): the board's task card (`tcard`) is drawn once outside the
+board, in `/calendar`'s Meetings section (§9.24), so the same app card looks the same wherever the site shows it.
+Every other board class stays on the board.
+
 ### 9.14 File tabs (web)
 
 A How it works section (§9.22) after the board and before Pulse: eyebrow "Files", heading "Read the file he means, beside his question.", a lead that
@@ -2394,7 +2443,12 @@ REST integration starts with nobody, the owner names each team member who may us
 change, and taking access away holds on its next call; the mail line ends with: attachments a member saves
 go to its own folder, marked as downloads (never "never run", which Windows does not hold); and the memory
 line ends with: files are handed over the same way, a teammate asks for one and the app copies it across
-(never "nobody opens another member's folder"). Where your data lives adds, after the no usage data
+(never "nobody opens another member's folder"). Where your data lives says, in place of the old no usage data
+sentence (owner, 2026-12-18), that Don't Be Michael is 100% free, that to justify the investment we
+need to see interest and impact, so the app tells us the business name, city, state, country and
+kind once a week, kept in our PostHog account and never sold, that the business may be listed by name,
+place, website and logo on dontbemichael.com (owner, 2026-12-21, replacing "never shared"), and that an owner can email
+hello@dontbemichael.com to be removed. It adds, after that
 sentence, that a case study from Pulse's Get featured is a submission the owner chooses to make, not usage
 data: it goes to us only when they press Send, from their own mailbox, and building one reads the logo from
 the website in the company profile, once (TELEMETRY.md, Case studies you send us). No publishing or take
@@ -2445,6 +2499,11 @@ second name (a hard link) are refused, and the answer says which." (since 0.5.4)
 the backup paragraph: "Keep mail in the inbox is a switch for each mailbox, off by default. With it on, the team
 still deals with every email, but marks it read, and labels it on Gmail, instead of moving it out of your inbox.
 Junk still goes to junk, and nothing is deleted." (since 0.4.7).
+Since 0.6.9 (owner, 2026-12-21, site CEO review E3, design review D7): Where your data lives adds, as its second
+paragraph, right after what is kept on your computer: "The app never listens. The microphone in Michael's box opens
+your computer's own dictation, which types into the box, and the app never uses the microphone itself." It says
+"never uses the microphone", not that the app asks for no microphone access, because the system owns the dictation
+permission.
 
 ### 9.17 Pulse (web)
 
@@ -2608,13 +2667,21 @@ in testing: join the testers.", the last three words a link to issue 35. The JSO
 line, the closing meta line and `softwareVersion`. The words a visitor sees when the page loads, counted after these
 edits and the job cards (§9.21) and with the hero link gone (§9.3), are the new cap: 1281 (it was 1246).
 
+Since 0.6.9 (owner, 2026-12-21, site CEO review E2): the FAQ adds "Can it take notes in my meetings?" right after the
+mailboxes question: "Not by joining the call. Zoom, Google Meet and Teams already write up a meeting and email it.
+Send that email to a mailbox your office reads, and the team does the next steps. See how meetings work.", the last
+four words a link to `/calendar#meetings` (§9.24). The JSON-LD copy matches word for word. The answer's first three
+sentences are the same words as `/calendar`'s meetings question. The question's 7 words raise the cap to 1513.
+
 ### 9.20 Trust cards (web)
 
 The home page's third question: one `card` panel (`r-2xl`, `shadow-md`, padding 40, 28 under 980 px)
 holding three columns at 980 px and up and one column below. Each column is a 40 px icon square, a
 `w-h3` title and one or two sentences in `ink-2`: Kept on your computer (lock on `indigo` soft: the
-team's work, memory and mailbox passwords are kept on your computer, the app sends no usage data,
-and the code is open); You approve what matters (check on `neutral-soft`, never coral: no one pays a bill, promises
+team's work, memory and mailbox passwords are kept on your computer, the app sends no usage data
+beyond which businesses run the office (owner, 2026-12-18: business name, city, state, country and
+kind, once a week, to our PostHog account, never sold, and may be listed on dontbemichael.com; TELEMETRY.md, Which businesses run
+the office), and the code is open); You approve what matters (check on `neutral-soft`, never coral: no one pays a bill, promises
 a refund or posts in public without you, and emails wait for your OK unless you say otherwise, since
 0.3.2); Built to stop agents going rogue
 (shield on `green` soft: Pete does the web research and the rest of the team is told to ask Pete,
@@ -2709,6 +2776,13 @@ The board lead adds how a card's description reads (0.5.9); the file tab notes a
 fallback version is v0.6.0 (§9.8). llms.txt says each owner facing line from 0.4.4 to 0.6.0 in the page's own words,
 each ending with its release in brackets, links `/email` and `/calendar`, says the Linux beta with issue 35 in place
 of "Linux will follow", and Status says "Latest version v0.6.0".
+
+Since 0.6.9 (owner, 2026-12-21, app issue 855, site CEO review, design review): the Ask Michael tile adds, right after
+its four state pills, "To speak instead of typing, press the microphone in the box: on a Mac it opens Dictation, and
+on Windows it shows the voice typing shortcut. The app itself never listens." It names Mac and Windows only: the app
+shows no button on Linux, which has no system dictation (`dictate.start`, `dictate.windowsHint`). "Microphone" appears
+on the site only where it says the app never listens: this tile, Where your data lives (§9.16) and llms.txt, whose
+Ask Michael line ends "Speak instead of typing (since v0.6.9)" with the same facts and the Windows key and H.
 
 ### 9.23 Customer band (web)
 
@@ -2853,6 +2927,52 @@ New parts on the feature pages: people chips (`wa-chips`, `wa-chip`; 12/16, `neu
 with an `amber` inset ring, `.off` on no ground with a `line-2` inset ring, struck through in `ink-4`), the filled in
 highlight (`wa-fill`, 600 on `neutral-soft`, 0 × 2 padding), the promise row (`wa-promise`) and the earlier times
 link (`wa-earlier`, 600 12/16 `indigo-text`).
+
+Since 0.6.9 (owner, 2026-12-21, app issue 855, site CEO review E1 and D2, eng review D1 and D2, design review D1 to
+D6, picked from three HTML prototypes: C, the three step flow): `/calendar` shows what happens before and after a
+meeting. The hero lead ends "On the day, join from Today, and after the call the team does the next steps." (D1); h1,
+title, description and share card stay. A Meetings section (`#meetings`) sits between the earliest times pair
+(`#times`) and Connect:
+
+- Head: eyebrow "Meetings", h2 "From the calendar to the work.", lead "No bot joins your call. Your meeting tool takes
+  the notes; the team does the next steps."
+- Three steps, side by side, 32 px apart, 40 px below the lead. Each is a picture (a `wa-pic`, one `role="img"` with an
+  `aria-label` saying all it shows, its parts `aria-hidden`), then an h3 (18/26, 20 px above) and one line (15/23,
+  `ink-2`). No step labels or numbers over the pictures (D2): the h3s carry the order.
+  1. "Join from Today.": the Today card on Needs you in the app's own words (`today.*`): "Today", rows of a mono time
+     column (64 px, 12/16 `ink-3`) and a title, 9:30 AM Weekly ops with "in 8 min" (`indigo-text` 11/15) and a 26 px
+     `indigo` Join button, 11:00 AM Call with Northwind Cafe, 2:00 PM Supplier check in, and "2 more" in `indigo-text`.
+     Under the 11:00 row, "2 waiting on you" in `ink-3` with an `ink-4` dot: the app draws it coral, the site does not,
+     so the page keeps one Needs you pill and coral one meaning (D3, §2). Line: "Needs you opens on the day's meetings.
+     The next one counts down, and Join opens its Zoom, Meet or Teams link ten minutes before."
+  2. "The summary reaches the office.": an email card, From "Zoom, to office@" (11/15 `ink-3`), Subject "Meeting
+     summary: Weekly ops", Next steps "Dwight sends Northwind the revised quote. Pam books the tasting room for
+     Thursday." Line: "Zoom, Google Meet and Teams can email a summary with next steps. Send it to a mailbox your office
+     reads; no Google connection needed."
+  3. "The next steps get done.": two task cards drawn with the board's card (`tcard`, §9.13; D4): #T160 "Send Northwind
+     the revised quote", Dwight, and #T161 "Book the tasting room for Thursday", Pam, each with "From Weekly ops summary"
+     (11/15 `ink-3`). Line: "The team member who reads it does what their job covers, and Michael makes the rest into
+     tasks for the right person."
+- Then an h3 "Send the summary to the office", styled as a mono label (12/16, uppercase, `ink-3`, 28 px above) but a
+  real heading so screen readers can jump to it (D6), over a list of three rows (a 120 px column for the tool name in
+  600, then the line; 1 px `line` rules; 14/21): Zoom, "AI Companion emails the summary to the host."; Google Meet,
+  "Take notes for me emails the organizer, on paid Google plans."; Teams, "The recap goes to the people invited, with
+  Teams Premium or Microsoft 365 Copilot. Invite the office mailbox, or forward it." Tools are named in words only, no
+  logos (as WhatsApp above). The Teams row names no mailbox limit (owner, eng review D2, an accepted risk: the office
+  cannot read Microsoft 365 mail yet).
+- Widths: three across above 900 px. From 641 to 900 px each step is a row, picture (5fr) beside its h3 and line
+  (7fr), 32 px apart, 40 px between steps, so the pictures keep their size (D5). At 640 px and under, picture then
+  text, 32 px between steps. Under 480 px the setup rows put the tool name above its line. Never sideways at 320 px.
+- The FAQ adds a sixth question after "Where does my Google data go?": "Can the team take notes in my meetings?",
+  "Not by joining the call. Zoom, Google Meet and Teams already write up a meeting and email it. Send that email to a
+  mailbox your office reads, and the team does the next steps." (the same words as the home FAQ's, §9.19), with
+  matching JSON-LD. llms.txt's Mailboxes line adds "Meeting notes into tasks" with the same facts, linking
+  `/calendar#meetings`.
+
+The meetings styles are their own block in site.css, after the feature pages ("/calendar #meetings" to "End of the
+meetings section"), every rule under `#meetings`, with no coral; the `td-` (Today) and `mt-` (meetings) classes appear
+on `/calendar` only. Whether the team turns a no reply meeting summary into tasks has not been tried with a real one
+(owner, CEO review D2: ship on the owner's word).
 
 ---
 
@@ -3125,6 +3245,8 @@ Needs you rework on `design/studio-v2`, through 2026-10-01). Each row is **Fix**
 | 2026-12-06 | Web: WhatsApp in words only (§9.24, §9.22). D21 closed after the owner read Meta's WhatsApp brand resources: no WhatsApp logo, no `wa-green`, the bubble on `card`, and no Meta trademark or not-endorsed line, since the app reaches WhatsApp through Bird. The site already shipped this way. |
 | 2026-12-07 | First launch (`docs/designs/first-launch-setup.md`): the opening card's setup mode, a checklist of what a new office really does, ending on "All set" (§7.24); the clock pill reads "Setting up" until it ends (§7.3); the first day tour bubble (§7.23); the opening card is opaque in both themes; Needs you keeps one waiting line during the launch lock; a Michael whose engine never started gets his own card, not "Your office is empty"; the view tabs give way first in a short top bar. |
 | 2026-12-12 | Web: app 0.4.4 to 0.6.0 on the site, for owners. Nav: Features (WhatsApp, Calendar, Email) replaces What it does, one shared `nav.js`, the full nav on /404 (§9.1); the hero link goes (§9.3). New `/email` and `/calendar` feature pages from the `/whatsapp` layout, §9.24 renamed Feature pages; their social cards from two new reference screens (§9.7, §20). Linux beta in testing with a testers link in place of Linux to follow (§9.6, §9.8). Home FAQ, job cards and Google link, cap 1281 (§9.19, §9.21); /security the Allowed list, Keep mail in the inbox and key files (§9.16); How it works eight tiles on a six column track, new lines and the app's current labels, /download Your first launch, fallback v0.6.0, llms.txt (§9.8, §9.22). Site CEO, design and eng reviews, owner D1 to D16 and DR1 to DR9. |
+| 2026-12-20 | Wide card: a long Needs you card (email or WhatsApp draft, Work style update, Report card) opens wide in the center beside the column, the indigo row where it was, header and buttons pinned, `t-read`; strip under 560 px; edits kept when it leaves; never remembered (§7.6, §7.8). |
+| 2026-12-21 | Web: speaking to Michael and meeting notes (app 0.6.9, issue 855) on the site, for owners. `/calendar` gains a Meetings section, "From the calendar to the work.", three pictured steps (the Today card with Join, the summary email, two board task cards) and a setup list for Zoom, Google Meet and Teams, plus a hero sentence and an FAQ question (§9.24); the board's `tcard` drawn there too (§9.13); the home FAQ asks "Can it take notes in my meetings?" (§9.19); the Ask Michael tile says how to speak instead of typing on Mac and Windows (§9.22); /security says the app never listens (§9.16). |
 
 ---
 
@@ -3168,7 +3290,7 @@ guide PDF, which use them. Re-shoot after any visible change to these screens.
 | `onboarding-ready.png` | Onboarding step 6, Get Michael ready (installed, not signed in) |
 | `kelly-memory.png` | A person selected, Memory tab |
 | `hire.png` | The hire wizard, step 1 (Who) |
-| `settings-autonomy.png` | Settings, Agents (the default model, autonomy and the circuit breaker) |
+| `settings-autonomy.png` | Settings, Agents (the Claude sign in, the default model and the plan) |
 
 The original mockups (HTML and generators) live with the design session in
 `~/.gstack/projects/agentvivekkumar-dontbemichael/designs/business-first-redesign-20260930/`.

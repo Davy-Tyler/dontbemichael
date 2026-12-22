@@ -16,7 +16,6 @@ import {
   providerPreset,
   type AgentProvider
 } from '../shared/agentProvider';
-import { MAX_AGENT_TOKEN_CAP } from '../shared/tokenCaps';
 import { expandTilde, normalizeHiveHome } from './fs';
 import { isHeldRename, RENAME_RETRY_MS, sleepSync, writeFileAtomic } from './atomicFile';
 import type { IntegrationRecord } from '../shared/integrations';
@@ -38,15 +37,24 @@ export const OPS_STANDUP_FOCUS =
   'First close your open requests from the owner: route each answer and reply done to it. ' +
   'Fix each blocked card with nothing asked: ask it on Needs you, ' +
   'move it to waiting naming who in waitingOn, or to done. ' +
-  'Check the floor in fleet.json: who does what, whether each member still runs, ' +
+  'Check the floor in fleet.json: who does what, ' +
   'whether in-flight cards are on track, and whether any card has nobody on it. ' +
   'A doing card held on someone outside the office or a teammate goes to waiting, naming who in waitingOn; ' +
   'a waiting card returns to doing when they answer; else work the gone quiet list. ' +
-  'Re-engage anyone stalled; keep the board right.';
+  'Message each member gone quiet, naming what they owe; keep the board right.';
 
 /** Standup focus texts the app shipped before. An office still carrying one
  *  word for word gets the current one at launch; the owner's own text stays. */
 export const OPS_STANDUP_BUILT_IN_FOCUSES: readonly string[] = [
+  // 2026-12-01 to 2026-12-15: no team members gone quiet list (memberQuiet.ts).
+  'First close your open requests from the owner: route each answer and reply done to it. ' +
+  'Fix each blocked card with nothing asked: ask it on Needs you, ' +
+  'move it to waiting naming who in waitingOn, or to done. ' +
+  'Check the floor in fleet.json: who does what, whether each member still runs, ' +
+  'whether in-flight cards are on track, and whether any card has nobody on it. ' +
+  'A doing card held on someone outside the office or a teammate goes to waiting, naming who in waitingOn; ' +
+  'a waiting card returns to doing when they answer; else work the gone quiet list. ' +
+  'Re-engage anyone stalled; keep the board right.',
   // 2026-10-17 to 2026-12-01: named the owner's panel Ask me, its old name.
   'First close your open requests from the owner: route each answer and reply done to it. ' +
   'Fix each blocked card with nothing asked: ask its question on Ask me, ' +
@@ -206,26 +214,6 @@ export function heartbeatMessage(body: string | undefined, digest: string): stri
   return own && own !== HEARTBEAT_MISSION.body.trim() ? `${own}\n\n${digest}` : digest;
 }
 
-/** Circuit-breaker thresholds (Lane A #6.6b). The breaker runs inside the
- *  heartbeat beat, so it only ticks when the heartbeat is enabled. Trip
- *  conditions are behavioral by default; `costCapUsd` is the only $-based one and
- *  is unset by default (a hardcoded dollar default would be arbitrary). Defaults
- *  are deliberately conservative and steer-first — `hardStop` is OFF unless the
- *  user opts in, so the breaker never auto-kills a healthy long-runner. */
-export interface CircuitBreakerConfig {
-  /** Master switch for breaker evaluation within the beat. Default true. */
-  enabled?: boolean;
-  /** Allow the top of the ladder (kill PTY + archive). Default false = the
-   *  breaker may steer/constrain but never hard-stops until the user opts in. */
-  hardStop?: boolean;
-  /** Consecutive identical tool calls (same name+input) before tripping. */
-  repeatedToolLimit?: number;
-  /** Consecutive api_error / retry events before tripping. */
-  errorStormLimit?: number;
-  /** Output-token velocity (tokens/min, diffed across beats) before tripping. */
-  tokenVelocityPerMin?: number;
-}
-
 /** Company knowledge (the Knowledge Graph store + agent access tool).
  *  The owner adds their own documents, sheets, PDFs and images; agents search
  *  them on demand via the `kg` CLI and MemPalace. Always on since 2026-10-19
@@ -304,8 +292,6 @@ export interface HarnessConfig {
   recentHives?: string[];
   /** Folders the user registered during onboarding (used as quick-picks). */
   registeredRepos: string[];
-  /** When true, new agents are spawned with --permission-mode bypassPermissions. */
-  autoMode: boolean;
   /** The command we run when spawning a new agent. */
   defaultCommand: string;
   /** Default model for newly spawned agents (e.g. 'claude-sonnet-4-6[1m]'); unset = CLI default. */
@@ -332,7 +318,7 @@ export interface HarnessConfig {
    *  Unset: the detected plan's list price. Pulse splits it by share of the work. */
   planPriceMonthly?: number;
   /** The model GOD runs on. Unset falls back to the provider preset's
-   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5-5'. */
+   *  `recommendedOrchestratorModel`, then MODEL_GOD. Default 'claude-opus-5-6'. */
   godModel?: string;
   /** Read only: the default MCP switches an older build saved. Nothing writes
    *  it now; the one-time Claude connectors carry-over reads its
@@ -367,6 +353,9 @@ export interface HarnessConfig {
   /** One-time guard: the old QuickBooks and "Your Claude account" choices were
    *  carried over to the connector list (owner, 2026-10-02, D9). */
   connectorsMigrated?: boolean;
+  /** The new model card's Not now: member (or new hires) to the model put off
+   *  (shared/newModels.ts). */
+  newModelsNotNow?: { [holder: string]: string };
   /** Embedding model for the palace: lightweight 'minilm' or multilingual 'embeddinggemma'. */
   embeddingModel: 'minilm' | 'embeddinggemma';
   /** Recurring auto-dispatch missions handled by the scheduler. */
@@ -403,37 +392,14 @@ export interface HarnessConfig {
   /** One-time guard for the built-in heartbeat mission (mirrors opsStandupSeeded
    *  so a user who deletes the heartbeat doesn't get it re-added every boot). */
   heartbeatSeeded?: boolean;
-  /** DEPRECATED (v0.3.4): config-file only, no UI anywhere. Hard dollar ceiling
-   *  across all active agents. Still enforced if present so legacy configs keep
-   *  their guard, but the token cap (costCapTokens) is the real budget —
-   *  scheduled for removal next release. */
-  costCapUsd?: number;
-  /** Hard TOKEN ceiling (total tokens across all active agents) before the
-   *  breaker trips. The user-facing budget — set in Settings. Opt-in like the
-   *  $-cap; total = input + output + cacheRead + cacheCreation, summed across the
-   *  floor (the biggest token spender is blamed). */
-  costCapTokens?: number;
-  /** Per-agent token ceiling, keyed by agent id. When an agent's own WORK tokens
-   *  (input + output + cacheCreation — cacheRead excluded, see breaker.ts #189)
-   *  exceed its cap the breaker trips that agent alone (independent of the floor
-   *  budget, which sums all kinds). Set from each agent's card in the Command
-   *  Center. */
-  agentTokenCaps?: Record<string, number>;
   /** Agent ids whose automatic inbox/queue delivery is paused. Pending messages
    *  stay durable until the operator explicitly resumes delivery. */
   autoDeliveryPausedAgents?: string[];
-  /** Tool calls an agent may make per run (since its last prompt) when set;
-   *  unset = no cap. Counted by the hook server (turnCap.ts), because Claude
-   *  Code's `--max-turns` works in print mode only. A coarse runaway guard
-   *  independent of the breaker. */
-  maxTurns?: number;
   /** Registered integrations (Phase 2) — labeled REST endpoints workers reach through
    *  the loopback secret broker. METADATA ONLY: each record carries a `secretRef`
    *  handle, never the secret value (secrets live encrypted in a separate file via
    *  Electron safeStorage — see src/main/integrations.ts). Default []. */
   integrations?: IntegrationRecord[];
-  /** Circuit-breaker thresholds (Lane A #6.6b). Unset = conservative defaults. */
-  circuitBreaker?: CircuitBreakerConfig;
   /** Company knowledge (the Knowledge Graph store). Default ON. */
   knowledgeGraph?: KnowledgeGraphConfig;
   /** Fire native desktop notifications on agent lifecycle events (idle finish / waiting for input). */
@@ -479,7 +445,6 @@ const DEFAULTS: HarnessConfig = {
   harnessHome: null,
   recentHives: [],
   registeredRepos: [],
-  autoMode: true,
   defaultCommand: providerPreset('codex').defaultCommand,
   godProvider: DEFAULT_OFFICE_ENGINE,
   godModel: providerPreset(DEFAULT_OFFICE_ENGINE).recommendedOrchestratorModel,
@@ -604,6 +569,16 @@ export function officeDataPath(name: string): string {
   const userData = app.getPath('userData');
   if (!stored.officesMigrated) return join(userData, name);
   return join(userData, 'offices', openOfficeId(stored) ?? 'none', name);
+}
+
+/** One of a given business's own files in the app's data folder, open or
+ *  closed (`userData/offices/<id>/<name>`): the closed business reminder reads
+ *  what it saved there for a closed business, never that business's folder.
+ *  Null for an id that is not a plain office id. */
+export function businessDataPath(id: string, name: string): string | null {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(id)) return null;
+  const userData = app.getPath('userData');
+  return join(userData, 'offices', id, name);
 }
 
 /** A business's own files in the app's data folder from before the move. */
@@ -849,34 +824,6 @@ function routedToOffice(current: HarnessConfig, merged: HarnessConfig, patch: Pa
   return out;
 }
 
-/** Set or clear one agent's token ceiling against the latest config on disk.
- *
- * Renderer config objects are snapshots. Replacing `agentTokenCaps` from one of
- * those snapshots loses caps written since the snapshot was read (most visibly
- * while reviewing a batch of imported hires). Keep the read-modify-write in the
- * synchronous main process so each call merges with the result of the previous
- * one before returning the updated config to the renderer. */
-export function setAgentTokenCap(agentId: unknown, tokenCap: unknown): HarnessConfig {
-  if (typeof agentId !== 'string' || agentId.trim().length === 0) {
-    throw new Error('invalid agent token cap');
-  }
-  if (
-    tokenCap !== undefined
-    && (
-      typeof tokenCap !== 'number'
-      || !Number.isInteger(tokenCap)
-      || tokenCap <= 0
-      || tokenCap > MAX_AGENT_TOKEN_CAP
-    )
-  ) throw new Error('invalid agent token cap');
-
-  const current = readConfig();
-  const agentTokenCaps = { ...(current.agentTokenCaps ?? {}) };
-  if (tokenCap === undefined) delete agentTokenCaps[agentId];
-  else agentTokenCaps[agentId] = tokenCap;
-  return writeConfig({ agentTokenCaps });
-}
-
 /** Wipe the persisted config back to first-run defaults so the app boots into
  *  onboarding again. Used by the "reset & start over" flow. */
 /** A factory reset of the open business once settings are per office: its
@@ -899,7 +846,7 @@ export function resetConfig(): HarnessConfig {
 /** Model ids by tier (Lane A #6.4). Kept in sync with the claude list in
  *  src/shared/modelCatalog.json, which `agentModels()` in
  *  src/renderer/src/store/config.ts reads. */
-const MODEL_GOD = 'claude-opus-5-5';                  // orchestration — highest capability
+const MODEL_GOD = 'claude-opus-5-6';                  // orchestration — highest capability
 const MODEL_WORKER = 'claude-sonnet-4-6';             // general execution
 const MODEL_HELPER = 'claude-haiku-4-5-20251001';     // narrow, cheap helpers
 

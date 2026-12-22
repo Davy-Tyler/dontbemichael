@@ -111,9 +111,9 @@ test('a resumed agent is told the house rules that changed, once; a fresh one is
   const inbox = (id) => fs.readdirSync(path.join(hive.root(), 'agents', id, 'inbox')).filter((f) => f.endsWith('.json'))
     .map((f) => JSON.parse(fs.readFileSync(path.join(hive.root(), 'agents', id, 'inbox', f), 'utf8')))
     .filter((m) => m.subject === N.HOUSE_RULES_CHANGED_SUBJECT);
-  // Every office's rules, rule 9 (owner, ship 2 D16) and rule 10 (CEO review D1 A, 2026-11-04) and rule 11 (connector lookup, owner 2026-11-22) and rule 12 (meeting times, owner 2026-12-11) included.
+  // Every office's rules, rule 9 (owner, ship 2 D16) and rule 10 (CEO review D1 A, 2026-11-04) and rule 11 (connector lookup, owner 2026-11-22) and rule 12 (meeting times, owner 2026-12-11) and rule 13 (conflicts stop, owner 2026-12-16) and rule 14 (every part, owner R3 2026-12-18) included.
   const all = N.houseRuleLines(hive.houseRules());
-  assert.equal(all.length, 12);
+  assert.equal(all.length, 14);
 
   assert.deepEqual(hive.tellHouseRules('oscar', false), [], 'a fresh conversation reads them in its instructions');
   assert.equal(inbox('oscar').length, 0);
@@ -285,7 +285,7 @@ test('what agents are told names the owner\'s panel Needs you, as the app labels
   assert.match(cfg.OPS_STANDUP_FOCUS, /on Needs you/);
   assert.match(cfg.FOUNDATIONS_CHECK_FOCUS, /top of Needs you/);
   // An office still on the Ask me wording gets the new one at launch.
-  assert.ok(cfg.OPS_STANDUP_BUILT_IN_FOCUSES.some((t) => t === cfg.OPS_STANDUP_FOCUS.replace('ask it on Needs you', 'ask its question on Ask me')));
+  assert.ok(cfg.OPS_STANDUP_BUILT_IN_FOCUSES.some((t) => /ask its question on Ask me/.test(t) && !/on Needs you/.test(t)));
   assert.ok(cfg.FOUNDATIONS_CHECK_BUILT_IN_FOCUSES.some((t) => t === cfg.FOUNDATIONS_CHECK_FOCUS.replace('top of Needs you', 'top of Ask me')));
 });
 

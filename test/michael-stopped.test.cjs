@@ -159,10 +159,82 @@ test('#814: a stopped Michael whose engine crashed is told in plain words, never
   assert.match(exitLine(bun), /^https:\/\/bun\.report\//, 'the raw last line is only the link, which is why the card must not show it');
   const card = read('src/renderer/src/components/MichaelStopped.tsx');
   assert.match(card, /const crashed = stopped\?\.cause === 'engine-crash';/);
-  assert.match(card, /line=\{crashed \? t\('office\.stopped\.engineCrash', \{ name: godName \}\) : line/);
+  assert.match(card, /line=\{crashed \? t\('office\.stopped\.engineCrash', \{ name \}\)/);
   const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
   assert.equal(en.office.stopped.engineCrash, "{{name}}'s engine crashed. Start again usually fixes it.");
   assert.doesNotMatch(en.office.stopped.engineCrash, /[–—]| - /);
+});
+
+test('#836: a missing command report says which command and how Claude was started, in fixed words', () => {
+  // Value: protects=a command-not-found report can be acted on; fails_when=the missing command or launch route is not read, a name or path leaks, the report drops either field, or the two word lists drift apart; why_new=#836 (code-1:command-not-found on Windows could not say Claude or node, nor the launch route); seam=pure functions plus source pins for main; no_claim=which launch a real Windows install takes
+  const { missingCommand, MISSING_COMMANDS, PTY_LAUNCHES } = loadTs('src/shared/agentExit.ts');
+  const F = loadTs('src/shared/failureReport.ts');
+  assert.equal(missingCommand("'node' is not recognized as an internal or external command,\r\noperable program or batch file.\r\n"), 'node');
+  assert.equal(missingCommand("'\"node\"' is not recognized as an internal or external command,\r\n"), 'node', "npm's launcher runs \"%_prog%\", and cmd echoes the quotes (#837)");
+  assert.equal(missingCommand("'\"C:\\Users\\Pat Smith\\AppData\\Roaming\\npm\\claude.cmd\"' is not recognized as an internal or external command,\r\n"), 'claude', 'a quoted path with a space');
+  assert.equal(missingCommand("'C:\\Users\\Pat\\AppData\\Roaming\\npm\\claude.cmd' is not recognized as an internal or external command,\r\n"), 'claude', 'a full path is reduced to its fixed word');
+  assert.equal(missingCommand('claude is not recognized as an internal or external command,\r\n'), 'claude', 'cmd.exe leaves a name without spaces unquoted');
+  assert.equal(missingCommand('bash: claude: command not found\r\n'), 'claude');
+  assert.equal(missingCommand('zsh: command not found: node\r\n'), 'node');
+  assert.equal(missingCommand("'C:\\Program' is not recognized as an internal or external command,\r\n"), 'other', 'anything else is other, never its name');
+  assert.equal(missingCommand('Error: ENOENT: no such file or directory\r\n'), null);
+  assert.equal(missingCommand(undefined), null);
+  assert.deepEqual([...F.EXIT_MISSING], [...MISSING_COMMANDS], 'the report and the reader use the same words');
+  assert.deepEqual([...F.EXIT_LAUNCH], [...PTY_LAUNCHES]);
+  assert.deepEqual(F.cleanContext('agent-exit', { term: 'under-1m', others: '0', closing: 'no', build: 'packaged', launch: 'shim', missing: 'node' }),
+    { build: 'packaged', closing: 'no', launch: 'shim', missing: 'node', others: '0', term: 'under-1m' });
+  assert.deepEqual(F.cleanContext('agent-exit', { launch: 'C:\\npm\\claude.cmd', missing: 'claude.cmd' }), {}, 'only the closed words');
+  const main = read('src/main/index.ts');
+  assert.match(main, /const cause = exitCause\(info\?\.tail\);\s*const missing = cause === 'command-not-found' \? missingCommand\(info\?\.tail\) : null;/, 'missing only for a missing command');
+  assert.match(main, /\.\.\.\(info\?\.launch \? \{ launch: info\.launch as string \} : \{\}\)/);
+  const pty = read('src/main/pty.ts');
+  assert.match(pty, /launch: typeof opts\.shellScript === 'string' \? 'script'\s*: lookup && !lookup\.found \? 'unresolved'\s*: !isWin \? 'direct'\s*: !needsCmd \? 'exe'\s*: shimSpawn \? 'shim' : 'cmd'/);
+  assert.match(pty, /startedAt: session\.startedAt,\s*launch: session\.launch/, 'the exit handler gets the launch');
+});
+
+test('#837: a failed background call reports how Claude was started and which command was missing', () => {
+  // Value: protects=a background call's command-not-found report can be acted on; fails_when=the runner drops the facts, reads the tail after clearing it, a call site does not log them, or a report drops or leaks them; why_new=#837 (6 background calls ended command-not-found on Windows with no way to say which command); seam=pure helper plus source pins; no_claim=a real Windows launch
+  const F = loadTs('src/shared/failureReport.ts');
+  assert.deepEqual(F.hiddenFailContext({ ok: false, exitContext: { launch: 'cmd', missing: 'node' } }), { launch: 'cmd', missing: 'node' });
+  assert.deepEqual(F.hiddenFailContext({ ok: false, exitContext: { launch: 'exe' } }), { launch: 'exe' });
+  assert.deepEqual(F.hiddenFailContext({ ok: true, exitContext: { launch: 'exe' } }), {}, 'an answer reports nothing');
+  assert.deepEqual(F.hiddenFailContext({ ok: false }), {});
+  assert.deepEqual(F.hiddenFailLog({ ok: false, exitContext: { launch: 'shim' } }), { context: { launch: 'shim' } });
+  assert.deepEqual(F.hiddenFailLog({ ok: false }), {}, 'no empty context on a log line');
+  assert.deepEqual(F.cleanContext('hidden-call-failed', { launch: 'cmd', missing: 'node', uptime: '1-4h' }), { launch: 'cmd', missing: 'node', uptime: '1-4h' });
+  assert.deepEqual(F.cleanContext('hidden-call-failed', { launch: 'C:\\npm\\claude.cmd', missing: 'claude.cmd' }), {}, 'only the closed words');
+  assert.deepEqual(F.cleanContext('trust-check-failed', { way: 'in', size: 'under-2k', launch: 'exe', missing: 'claude' }), { launch: 'exe', missing: 'claude', size: 'under-2k', way: 'in' });
+  const runner = read('src/main/hiddenClaude.ts');
+  assert.match(runner, /if \(!r\.ok\) \{\s*const missing = r\.exitCause === 'command-not-found' \? missingCommand\(tail\) : null;\s*r = \{ \.\.\.r, exitContext: \{ launch, \.\.\.\(missing \? \{ missing \} : \{\}\) \} \};\s*\}\s*tail = '';/, 'read before the tail is cleared');
+  const sites = {
+    'src/main/fileFitCheck.ts': 1, 'src/main/standingCheck.ts': 1, 'src/main/workStyleConvert.ts': 2
+  };
+  for (const [file, n] of Object.entries(sites)) {
+    assert.equal((read(file).match(/\.\.\.hiddenFailLog\(result\) \}\);/g) ?? []).length, n, file);
+  }
+  // The JSON checks carry it beside how the reply was laid out (issue 863).
+  for (const file of ['src/main/hireCheck.ts', 'src/main/runCompare.ts', 'src/main/replyCheck.ts']) {
+    assert.match(read(file), /const failed = hiddenFailLog\(result\);\s*const context = (result\.ok|read) \? \{ \.\.\.\(failed\.context \?\? \{\}\), reply: replyShape\(result\.text \?\? ''\) \} : failed\.context;/, file);
+  }
+  // The job rewrite's log carries it beside how the reply was laid out (2026-12-17).
+  assert.match(read('src/main/workStyleConvert.ts'), /const failed = hiddenFailLog\(result\);\s*const shape = result\.ok \? replyShape\(result\.text \?\? ''\) : null;\s*const context = shape \? \{ \.\.\.\(failed\.context \?\? \{\}\), reply: shape \} : failed\.context;/);
+  assert.match(read('src/main/index.ts'), /size: textSizeBucket\(prompt\.length\), \.\.\.hiddenFailContext\(r\) \}/, 'the trust check too');
+});
+
+test('#836: a member or Michael whose Claude Code could not start gets a card that offers the Claude Code check', () => {
+  // Value: protects=the owner can act when Claude Code is missing; fails_when=the card shows only Start again, a member's missing command shows nothing, the check is not offered, or the words carry a dash; why_new=#836; seam=source pins (no render harness for the card); no_claim=layout
+  const card = read('src/renderer/src/components/MichaelStopped.tsx');
+  assert.match(card, /const member = michael \? undefined : Object\.values\(all\)\.find\(\(m\) => !m\.isMichael && m\.cause === 'command-not-found'\);/, 'a member shows only for a missing command, and Michael comes first');
+  assert.match(card, /const missing = stopped\?\.cause === 'command-not-found';/);
+  assert.match(card, /missing \? t\('office\.stopped\.engineMissing', \{ name \}\)/);
+  assert.match(card, /\{missing && <PixelButton variant="primary" size="sm" onClick=\{\(\) => \{ setReady\(false\); setChecking\(true\); \}\}>\{t\('office\.stopped\.checkClaude'\)\}/);
+  assert.match(card, /<GetMichaelReady manage onReadyChange=\{setReady\} \/>/);
+  assert.match(card, /\{!member && <PixelButton/, 'Start again restarts Michael only');
+  const en = JSON.parse(read('src/renderer/src/i18n/locales/en.json'));
+  for (const k of ['engineMissing', 'checkClaude']) {
+    assert.ok(en.office.stopped[k], k);
+    assert.doesNotMatch(en.office.stopped[k], /[–—]| - /, k);
+  }
 });
 
 test('main keeps who stopped by itself, and forgets them on their next start or report', () => {
