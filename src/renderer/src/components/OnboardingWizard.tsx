@@ -1157,14 +1157,12 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                 <h3 style={groupName}>
                   {t('onboarding.permissions.reliabilityHead')}
                 </h3>
-                <p style={{ margin: 0, lineHeight: '20px', fontSize: 14, color: 'var(--cth-ink-700)' }}>
-                  {t('onboarding.permissions.reliabilityDesc')}
-                </p>
 
                 <ToggleRow
                   icon="clock"
                   label={t('onboarding.permissions.keepAwake')}
                   desc={t('onboarding.permissions.keepAwakeDesc')}
+                  tip={t('onboarding.permissions.keepAwakeTip')}
                   on={strongKeepalive}
                   tint="var(--cth-mint-light)"
                   edge="var(--cth-mint)"
@@ -1175,6 +1173,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                   icon="bell"
                   label={t('onboarding.permissions.notifications')}
                   desc={t('onboarding.permissions.notificationsDesc', { godName })}
+                  tip={t('onboarding.permissions.notificationsTip')}
                   on={notifications}
                   tint="var(--cth-peach-light)"
                   edge="var(--cth-peach)"
@@ -1213,7 +1212,7 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
                   <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <div>
                       <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 3 }}>
-                        {t('onboarding.permissions.stayAwake')}
+                        {t('onboarding.permissions.stayAwake')}{' '}<InfoTip text={t('onboarding.permissions.stayAwakeTip')} />
                       </div>
                       <div style={{ fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
                         {t(`onboarding.permissions.stayAwakeDesc${stayAwakeOs === 'mac' ? 'Mac' : stayAwakeOs === 'windows' ? 'Windows' : 'Linux'}`)}
@@ -1546,10 +1545,11 @@ const linkBtn: React.CSSProperties = {
   fontFamily: 'var(--cth-font-ui)', fontSize: 14, fontWeight: 600, color: 'var(--cth-indigo-text)'
 };
 
-function ToggleRow({ icon, label, desc, on, tint, edge, onChange }: {
+function ToggleRow({ icon, label, desc, tip, on, tint, edge, onChange }: {
   icon: IconName;
   label: string;
   desc: string;
+  tip?: string; // behind the info icon
   on: boolean;
   tint: string; // background token when on
   edge: string; // border token when on
@@ -1577,7 +1577,7 @@ function ToggleRow({ icon, label, desc, on, tint, edge, onChange }: {
       </span>
       <span style={{ minWidth: 0 }}>
         <span style={{ display: 'block', fontFamily: 'var(--cth-font-ui)', fontSize: 14, fontWeight: 600, lineHeight: '20px', marginBottom: 3 }}>
-          {label}
+          {label}{tip && <>{' '}<InfoTip text={tip} /></>}
         </span>
         <span style={{ display: 'block', fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
           {desc}

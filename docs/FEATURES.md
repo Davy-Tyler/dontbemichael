@@ -506,7 +506,8 @@ moving, and brings you only the decisions that need you.
   and stop at once (#866). A member saved that way is corrected at its next start.
 - The Autonomy setting is gone, from Settings and from setup: team members always act without
   asking. An office that had it on Ask first moves to this when its members next start. The setup
-  step it was on is now called Reliability.
+  step it was on is now called Reliability, with one plain line per option and the rest behind the
+  info icon.
 
 ### 0.7.0 (2026-12-21)
 - Don't send on an email or WhatsApp reply asks Why not? (optional). With a reason the team member
