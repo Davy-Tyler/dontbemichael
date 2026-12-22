@@ -17,6 +17,7 @@ const { NEW_HIRES, newModelOffers, newModelsShown, shortModelLabel } = loadTs('s
 const { withModelInCommand, tokenizeCommand } = loadTs('src/shared/commandLine.ts');
 const { readModelTest, testModel } = loadTs('src/main/modelTest.ts');
 const { lastAnsweredBy } = loadTs('src/main/transcriptText.ts');
+const { listsModel } = loadTs('src/shared/modelCatalogPayload.ts');
 const { modelMoveTick } = loadTs('src/renderer/src/hooks/modelMoves.ts');
 const { providers } = require('../src/shared/modelCatalog.json');
 
@@ -110,6 +111,18 @@ test('the transcript names who answered, or the refusal', () => {
   write({}, { model: 'claude-opus-5-6' });
   assert.deepEqual(lastAnsweredBy(file), { model: 'claude-opus-5-6' });
   assert.equal(lastAnsweredBy(`${file}.missing`), null);
+});
+
+// Value: protects=Upgrade works right after an update; fails_when=the check trusts only the saved online list, which can be older than the app (owner's office, 2026-12-21: always "Could not check"); why_new=found live; seam=none; no_claim=none beyond protects
+test('a model the app ships with can be tested while the saved online list is still older', () => {
+  const baked = require('../src/shared/modelCatalog.json');
+  const older = { version: 1, providers: { claude: rows.filter((r) => !/5-6$/.test(r.id)) } };
+  assert.equal(listsModel('claude', 'claude-opus-5-6', '0.7.0', [older, baked]), true);
+  assert.equal(listsModel('claude', 'claude-opus-5-6', '0.7.0', [older]), false);
+  assert.equal(listsModel('claude', 'claude-opus-5-6', '0.6.9', [null, baked]), false, 'not for an app too old for it');
+  assert.equal(listsModel('claude', '--evil', '0.7.0', [older, baked]), false, 'only a listed id becomes a --model value');
+  const main = fs.readFileSync(path.join(__dirname, '../src/main/index.ts'), 'utf8');
+  assert.match(main, /listsModel\('claude', model, app\.getVersion\(\), \[savedModelCatalog\(\), bakedModelCatalog/);
 });
 
 test('a double click runs one test, and a crash is not a pass', async () => {
