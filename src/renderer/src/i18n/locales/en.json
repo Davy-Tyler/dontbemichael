@@ -725,10 +725,10 @@
       "openAtLoginDesc": "Your office opens again after a restart.",
       "stayAwake": "Stay awake when plugged in",
       "stayAwakeTip": "Only you can change this setting. If your computer does sleep, your team catches up when it wakes.",
-      "stayAwakeDescMac": "In Battery, Options, turn on \"Prevent automatic sleeping on power adapter when the display is off\".",
+      "stayAwakeDescMac": "Turn on \"Prevent automatic sleeping\" in Battery, Options. On a Mac without a battery, it's in Energy.",
       "stayAwakeDescWindows": "In Power settings, set sleep to Never when plugged in.",
       "stayAwakeDescLinux": "In your power settings, turn off automatic sleep when plugged in.",
-      "openBatteryMac": "Open Battery settings",
+      "openBatteryMac": "Open Battery or Energy settings",
       "openBatteryWindows": "Open Power settings"
     },
     "errPickHome": "Pick a harness home folder first.",
