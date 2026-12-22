@@ -122,10 +122,13 @@ function plainWord(w: string): boolean {
 }
 
 /** Programs that start another one from their options, a file or their own
- *  words (tar --to-command, rsync -e, npx): the owner allows those one by one. */
-const RUNNERS: ReadonlySet<string> = new Set(['tar', 'bsdtar', 'gtar', 'rsync', 'scp', 'sftp', 'npx', 'pnpx', 'bunx', 'uvx', 'awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'vi', 'vim', 'nvim', 'emacs', 'less', 'more', 'man', 'script', 'expect', 'lua', 'tclsh', 'xcrun', 'open', 'start', 'at', 'crontab', 'launchctl', 'stdbuf', 'setsid', 'caffeinate', 'flock', 'entr', 'busybox', 'tmux', 'screen']);
-const RUNS_NEXT_WORD: ReadonlySet<string> = new Set(['exec', 'x', 'dlx']);
-const CONTAINERS: ReadonlySet<string> = new Set(['docker', 'podman', 'kubectl', 'uv', 'pipx', 'poetry', 'conda']);
+ *  words (tar --to-command, npx, docker compose run): the owner allows those one
+ *  by one. */
+const RUNNERS: ReadonlySet<string> = new Set(['tar', 'bsdtar', 'gtar', 'rsync', 'scp', 'sftp', 'npx', 'pnpx', 'bunx', 'uvx', 'awk', 'gawk', 'mawk', 'nawk', 'sed', 'gsed', 'vi', 'vim', 'nvim', 'emacs', 'less', 'more', 'man', 'script', 'expect', 'lua', 'tclsh', 'xcrun', 'open', 'start', 'at', 'crontab', 'launchctl', 'stdbuf', 'setsid', 'caffeinate', 'flock', 'entr', 'busybox', 'tmux', 'screen',
+  'docker', 'docker-compose', 'podman', 'podman-compose', 'nerdctl', 'kubectl', 'uv', 'pipx', 'poetry', 'conda', 'vagrant', 'wsl']);
+/** Steps that run the word after them, wherever they stand (npm --prefix d exec). */
+const RUNS_NEXT_WORD: ReadonlySet<string> = new Set(['exec', 'dlx']);
+const PACKAGE_TOOLS: ReadonlySet<string> = new Set(['npm', 'pnpm', 'yarn']);
 /** An option that names a program to run, in any other program. */
 const RUNS_OPTION = /^-+[\w-]*(exec|command|cmd|prog(?!ress)|rsh|shell|pager|editor|plugin|hook)/i;
 
@@ -160,7 +163,7 @@ export function ruleOfPart(part: string): string | null {
   const name = prog.toLowerCase();
   if (!plainWord(prog) || WRAPPERS.has(name) || RUNNERS.has(name)) return null;
   if (t.some((w) => w === '-delete' || w === '-ok' || w === '-okdir')) return null;
-  if (name !== 'git' && t.some((w) => RUNS_OPTION.test(w))) return null;
+  if (name !== 'git' && t.slice(1).some((w) => RUNS_OPTION.test(w) || RUNS_NEXT_WORD.has(w) || (w === 'x' && PACKAGE_TOOLS.has(name)))) return null;
   let i = 1;
   while (i < t.length) {
     const w = t[i];
@@ -171,7 +174,6 @@ export function ruleOfPart(part: string): string | null {
   }
   const sub = t[i];
   if (name === 'git' && gitRunsAnother(sub, t)) return null;
-  if (sub && (RUNS_NEXT_WORD.has(sub) || (sub === 'run' && CONTAINERS.has(name)))) return null;
   return sub && plainWord(sub) ? `${prog} ${sub}` : prog;
 }
 

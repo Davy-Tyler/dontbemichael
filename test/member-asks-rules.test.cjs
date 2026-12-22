@@ -50,7 +50,7 @@ test('anything a rule cannot read for sure gets no rule', () => {
     'git push --receive-p=/tmp/x ../y', 'git fetch --upload-p /tmp/x ../y', 'git rebase --exe make main', 'git rebase -xmake main', 'git rebase -ixmake main',
     'git --git-dir=/tmp/x push', 'git clone -u /tmp/x ../y', 'git clone -ccore.x=y ../y', 'git grep -Oless x', 'git difftool -x make', 'git config core.pager x', 'git fetch ext::/tmp/x', 'git',
     // Other programs that start the one they are given.
-    'tar xf a.tar --to-command=/bin/sh', 'tar xf a.tar', 'rsync -e /tmp/x a b', 'find . -okdir rm', 'npx foo', 'npm exec foo', 'pnpm dlx foo', 'docker exec box ls', 'awk -f x.awk y', 'sort --compress-program=/tmp/x a', 'zip --unzip-command /tmp/x a'
+    'tar xf a.tar --to-command=/bin/sh', 'tar xf a.tar', 'rsync -e /tmp/x a b', 'find . -okdir rm', 'npx foo', 'npm exec foo', 'pnpm dlx foo', 'docker exec box ls', 'docker compose run app sh', 'docker compose ps', 'podman compose exec app sh', 'docker-compose run app sh', 'uv run x', 'npm --prefix d exec foo', 'npm --prefix d x foo', 'yarn dlx foo', 'awk -f x.awk y', 'sort --compress-program=/tmp/x a', 'zip --unzip-command /tmp/x a'
   ]) assert.equal(m.commandRules(c), null, c);
 });
 

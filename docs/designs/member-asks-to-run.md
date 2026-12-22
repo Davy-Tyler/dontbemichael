@@ -125,7 +125,7 @@ words (D4, owner "On the face (recommended)"), with the full text under See deta
   `env`, `sudo`, `xargs`, `nohup`, `time`, `command`, `python`, `python3`, `node`, `perl`, `ruby`,
   `osascript`). (Ship review, 2026-12-21: anything that can name another program to run gets no
   rule either, or an always allowed `git push` would cover any program. That is: programs that start
-  others (`tar`, `rsync`, `npx`, `awk`, `sed` and the like), `exec`, `x` and `dlx` steps, `docker run`,
+  others (`tar`, `rsync`, `npx`, `docker`, `awk`, `sed` and the like), `exec`, `x` and `dlx` steps,
   options named for a command, shell, hook or pager, git steps outside a fixed list, and git's
   `-c`, `--exec`, `--upload-pack`, `--receive-pack`, `rebase -x` and `ext::` addresses, shortened or
   joined to their value too. `npm run` and `make` keep a rule: it says what it covers, inside the
