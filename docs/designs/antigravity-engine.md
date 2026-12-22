@@ -107,7 +107,7 @@ Why not `--mode auto`: the docs say auto mode still pauses on what it judges irr
 high risk, and nobody answers a member's terminal; business Google accounts do not have it
 either. `--dangerously-skip-permissions` is `toolPermission: always-proceed`, under which
 deny rules still hold (docs: settings, changelog 1.5.2 and 1.5.29). The spawn always adds
-`--sandbox` and the member's `--settings`, whatever the owner's auto mode.
+`--sandbox` and the member's `--settings`, always.
 
 `BUILD_ENGINES` is `['claude', 'antigravity']`. `antigravity` is off the retired list and
 `agy` reads as Antigravity again; a member moved off it in 0.6.x stays on Claude Code until the

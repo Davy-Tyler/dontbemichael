@@ -2,6 +2,10 @@
 
 Status: built (2026-12-21) after CEO review (Selective expansion) and eng review. Code: `src/shared/memberAsks.ts`, `src/main/memberAsks.ts`, `src/main/memberAskWords.ts`, `hooks.ts` `permissionRequest`, `MemberAskCards.tsx`, `AlwaysAllowedCard.tsx`.
 
+> **2026-12-21, later the same day:** the owner removed the Autonomy setting, so every office runs in
+> auto mode. Where this plan says "with auto mode off" (D2, D5, Michael's exception), read it as history:
+> Michael's asks are held on a card like any member's.
+
 ## Problem (owner, 2026-12-21)
 
 "I have seen this happening a few times and the reason is typically found when going to the

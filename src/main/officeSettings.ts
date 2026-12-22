@@ -246,7 +246,7 @@ export function removeMissingBusiness(id: string): boolean {
 /**
  * Add a business (DT3, D19): the setup wizard ran over the open business, and
  * its answers are filed under the new business's own entry, never the open
- * one's. The install settings it chose (engine, model, auto mode) are saved as
+ * one's. The install settings it chose (engine, model) are saved as
  * install settings. Then the renderer switches to it, through closing time.
  *
  * Refused for the open office's own folder, and for a folder whose office is

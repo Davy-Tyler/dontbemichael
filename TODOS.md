@@ -799,7 +799,7 @@ Deferred from plan: `docs/designs/business-mode-office-packs.md` (owner chose "s
 
 **What:** A screen per agent in the order job, limits, connect.
 
-**Why:** Autonomy is one global checkbox; owners cannot give Oscar less freedom than Pam.
+**Why:** Every member acts without asking (the Autonomy switch went on 2026-12-21); owners cannot give Oscar less freedom than Pam.
 
 **Context:** Pairs with the enforcement compiler.
 

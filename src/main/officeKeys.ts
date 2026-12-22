@@ -39,7 +39,7 @@ export const BUSINESS_KEYS = [
 /** How the app itself behaves, the same for every business. The engine and
  *  model choices stay here until a login per office lands (plan, T4). */
 export const INSTALL_KEYS = [
-  'harnessHome', 'recentHives', 'offices', 'officesMigrated', 'audience', 'autoMode', 'maxTurns', 'circuitBreaker', 'notifications',
+  'harnessHome', 'recentHives', 'offices', 'officesMigrated', 'audience', 'maxTurns', 'circuitBreaker', 'notifications',
   'strongKeepalive', 'autoUpdate', 'terminalTheme', 'tvShowOffices',
   'godProvider', 'godModel', 'defaultModel', 'defaultCommand', 'providerDefaultModels'
 ] as const satisfies readonly (keyof HarnessConfig)[];

@@ -88,10 +88,10 @@ test('a listener that throws neither fails the write nor starves the next listen
   const offGood = onConfigWritten((next) => reached.push(next));
 
   // The write itself must still return normally and still land on disk.
-  const returned = writeConfig({ autoMode: true });
+  const returned = writeConfig({ strongKeepalive: true });
 
-  assert.equal(returned.autoMode, true);
-  assert.equal(readConfig().autoMode, true);
+  assert.equal(returned.strongKeepalive, true);
+  assert.equal(readConfig().strongKeepalive, true);
   assert.ok(reached.length >= 1);
   offBad(); offGood();
 });

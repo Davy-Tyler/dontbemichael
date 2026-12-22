@@ -1669,7 +1669,7 @@ export class HiveManager {
               // agentProvider.ts). workspace-write only covers cwd, so the agent
               // folder (inbox/.done, memory.md, outbox) and the triage folder are
               // added as extra writable roots; Michael also gets the hive for the
-              // board (engineWritableDirs). Harmless outside auto mode.
+              // board (engineWritableDirs). Harmless without its sandbox.
               for (const d of this.engineWritableDirs(meta, dir, root, opts.extraWritableDirs)) preArgs.push('--add-dir', d);
             }
             else if (desc.shim === 'gemini') {

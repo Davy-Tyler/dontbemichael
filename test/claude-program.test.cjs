@@ -13,11 +13,11 @@ const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
 test('#866: a member on Claude starts Claude whatever engine setup made the office default', () => {
   // Value: protects=Research and any Claude member run in an office whose default is another engine; fails_when=buildSpawnCommand hands a Claude member the office default unchecked; why_new=#866 (Research ended with code 2 on an unknown option); seam=none
   for (const engine of ['claude', 'antigravity', 'codex', 'gemini']) {
-    const base = { defaultCommand: 'claude', autoMode: true };
+    const base = { defaultCommand: 'claude' };
     const config = { ...base, ...C.teamDefaultsFromMichael(base, engine, undefined) };
     assert.equal(C.buildSpawnCommand(config, 'claude-opus-5-5', 'claude'), 'claude --model claude-opus-5-5 --permission-mode bypassPermissions', engine);
   }
-  assert.equal(C.buildSpawnCommand({ defaultCommand: 'agy', autoMode: true }, undefined, 'antigravity'), 'agy --dangerously-skip-permissions', 'the office engine itself is unchanged');
+  assert.equal(C.buildSpawnCommand({ defaultCommand: 'agy' }, undefined, 'antigravity'), 'agy --dangerously-skip-permissions', 'the office engine itself is unchanged');
 });
 
 test('#866: only another engine is swapped for Claude; the owner\'s own Claude command is kept', () => {

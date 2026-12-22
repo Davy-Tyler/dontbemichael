@@ -34,7 +34,7 @@ function scene(t) {
   const bakeryId = file.ensureOfficeId(bakery);
   const bakerySettings = { businessName: 'Harbor & Pine Bakery', onboardingComplete: true, mailboxes: [{ id: 'mb1', address: 'orders@bakery.example' }] };
   fs.writeFileSync(path.join(userData, 'config.json'), JSON.stringify({
-    harnessHome: bakery, officesMigrated: 1, autoMode: true, offices: { [bakeryId]: { home: bakery, settings: bakerySettings } }
+    harnessHome: bakery, officesMigrated: 1, strongKeepalive: true, offices: { [bakeryId]: { home: bakery, settings: bakerySettings } }
   }));
   const stored = () => JSON.parse(fs.readFileSync(path.join(userData, 'config.json'), 'utf8'));
   return { userData, file, settings, bakery, bakeryId, bakerySettings, stored };
@@ -45,8 +45,8 @@ test('the new business gets its own entry; the open one keeps running on its own
   const realty = path.join(s.userData, 'HarnessAgents 2');
   const res = s.settings.addBusiness({
     home: realty,
-    settings: { businessName: 'Northgate Realty', businessType: 'services', claudeLogin: 'own', autoMode: false, onboardingComplete: false },
-    install: { autoMode: false, harnessHome: realty, businessName: 'never at the top' }
+    settings: { businessName: 'Northgate Realty', businessType: 'services', claudeLogin: 'own', strongKeepalive: false, onboardingComplete: false },
+    install: { strongKeepalive: false, harnessHome: realty, businessName: 'never at the top' }
   });
   assert.equal(res.ok, true);
   const cfg = s.stored();
@@ -55,8 +55,8 @@ test('the new business gets its own entry; the open one keeps running on its own
   assert.equal(mine.settings.businessName, 'Northgate Realty');
   assert.equal(mine.settings.onboardingComplete, true, 'its setup is done');
   assert.equal(mine.settings.claudeLogin, 'own', 'the Ready step\'s choice');
-  assert.equal('autoMode' in mine.settings, false, 'install settings never go in a business');
-  assert.equal(cfg.autoMode, false, 'they are install settings');
+  assert.equal('strongKeepalive' in mine.settings, false, 'install settings never go in a business');
+  assert.equal(cfg.strongKeepalive, false, 'they are install settings');
   assert.equal(cfg.harnessHome, s.bakery, 'the open office is still open: the switch comes after');
   assert.equal(cfg.businessName, undefined, 'nothing at the top');
   assert.deepEqual(cfg.offices[s.bakeryId].settings, s.bakerySettings, 'the open business untouched');

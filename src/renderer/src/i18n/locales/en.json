@@ -362,12 +362,6 @@
       "planSeatUnknown": "Which Team seat? Standard is $25 a month and Premium $125 (billed monthly)."
     },
     "autonomy": {
-      "autonomy": "Autonomy",
-      "autoOn": "Team members act without asking",
-      "autoOff": "Team members ask before using tools",
-      "autoDesc": "Applies to team members started from now on.",
-      "autonomous": "Autonomous",
-      "askFirst": "Ask first",
       "breaker": "Circuit breaker",
       "breakerDesc": "Watches for a team member stuck in a loop or spending too much: it steers them first, then holds them, then stops them.",
       "floorBudget": "Office usage budget",
@@ -720,11 +714,6 @@
       "installInstructions": "install instructions"
     },
     "permissions": {
-      "autonomyHead": "How much can agents do on their own?",
-      "autoLabel": "Let agents work on their own",
-      "autoOn": "On. Agents carry out tasks without stopping to ask, for the smoothest experience.",
-      "autoOff": "Off. Agents pause and ask you before changing files or running commands.",
-      "autoNote": "Best when agents work in their own projects. You can change this later, including for individual agents.",
       "reliabilityHead": "Keep things running while you're away",
       "reliabilityDesc": "Your agents keep working on a schedule and in live terminals, even when you step away. These settings keep you in the loop and keep things running.",
       "keepAwake": "Keep working while away",
@@ -800,7 +789,7 @@
       "team": "Your team",
       "home": "A home for the app",
       "orchestrator": "Your manager",
-      "permissions": "Permissions and reliability",
+      "permissions": "Reliability",
       "ready": "Get {{godName}} ready",
       "done": "All set"
     },
@@ -811,7 +800,7 @@
       "team": "Team",
       "home": "Home",
       "orchestrator": "Manager",
-      "permissions": "Permissions",
+      "permissions": "Reliability",
       "ready": "Ready"
     },
     "stepOf": "Step {{n}} of {{total}}",

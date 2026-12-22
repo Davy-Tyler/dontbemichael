@@ -54,7 +54,7 @@ test('every config field has one home: the business or the install', () => {
   // The build itself refuses an unplaced field (everyFieldPlacedOnce); this
   // checks the lists the runtime uses are the ones the type was built from.
   for (const k of ['businessName', 'mailboxes', 'missions', 'agentCapabilities', 'connectorsOn', 'integrations']) assert.ok(business.has(k), k);
-  for (const k of ['harnessHome', 'recentHives', 'offices', 'notifications', 'autoMode']) assert.ok(install.has(k), k);
+  for (const k of ['harnessHome', 'recentHives', 'offices', 'notifications', 'strongKeepalive']) assert.ok(install.has(k), k);
 });
 
 test('an office gets a lasting id, saved once and kept by every later save', () => {

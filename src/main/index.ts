@@ -4145,6 +4145,9 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
       opts.command = program;
     }
   }
+  // Claude's never-ask flag is added below, with its other flags; another
+  // engine's here, before anything else joins its command.
+  if (opts.hive && !claudeProvider) opts.args = argsWithAutoModeFlag(opts.args ?? [], provider);
   // Antigravity runs only where its shell sandbox does (owner, 2026-12-18, D4):
   // without it agy runs every command unsandboxed and says nothing.
   if (provider === 'antigravity') {
@@ -4515,17 +4518,16 @@ async function spawnAgentCore(opts: AgentSpawnOptions, owner: Electron.WebConten
   if (opts.hive && claudeProvider) {
     const cfg = readConfig();
     // Permission posture (D9): only a GUI hire (Add Agent) builds its command
-    // through buildSpawnCommand, which bakes autoMode's bypass flag into the
+    // through buildSpawnCommand, which bakes the bypass flag into the
     // command STRING before this function ever sees it. A spawn that skips that
     // step would reach here with neither the flag nor any equivalent.
     // argsWithAutoModeFlag is idempotent (a GUI spawn's args already has
-    // the flag, so this is a no-op for it) and is the SAME check spawnAgentCore
-    // already applies for the other engines through their auto flags. One
-    // global toggle, one posture, every spawn path.
+    // the flag, so this is a no-op for it) and is the SAME check made
+    // above for the other engines. One posture, every spawn path.
     // Confirmed live: a worker spawned without this flag deadlocked — a
     // cross-session message to it came back "held for the recipient user's
     // approval" with no surface for anyone to ever grant that approval.
-    const args = argsWithAutoModeFlag(opts.args ?? [], cfg.autoMode, provider);
+    const args = argsWithAutoModeFlag(opts.args ?? [], provider);
     // Model precedence: an explicit per-agent --model (from the renderer) wins;
     // else the user's global defaultModel; else the role-based default tier. The
     // GOD is special-cased: it has its own engine config (godProvider/godModel), so
@@ -7260,7 +7262,7 @@ const closingTime = new ClosingTimeController(
 closingTimeRef = closingTime;
 hookServer.onStuckChange = (agentId) => closingTime.refresh(agentId);
 // A member still stuck after the app's restart is almost always the app's
-// fault (auto mode should never stop on a prompt): one report per episode,
+// fault (a member should never stop on a prompt): one report per episode,
 // fixed fields only, never what the member was doing (eng review 2026-12-16, D3).
 hookServer.onAskFailed = (agentId) => failures.reportFailure('member-ask-failed', undefined, { agentId, detail: 'store-unsaved' });
 hookServer.onStuckReport = (agentId, facts) =>

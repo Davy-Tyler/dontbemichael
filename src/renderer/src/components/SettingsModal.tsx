@@ -61,7 +61,7 @@ const fieldInputStyle: CSSProperties = {
 export { clearLocalState, restoreLocalState, snapshotLocalState } from '@/store/localState';
 
 // v0.3.4 redesign: six tabs, one topic each. 'AI Engines' folded into
-// Agents (once Agents & Models, now also autonomy and budgets); connectors, mailboxes and REST live together in Connections;
+// Agents (once Agents & Models, now also budgets); connectors, mailboxes and REST live together in Connections;
 // Danger Zone became a red row at the bottom of General.
 /* Every Settings section is a group on the shared soft panel with its name at
    the top (app-style-rollout.md AS2, AS3); the panels' gap replaces the old
@@ -172,7 +172,7 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
 
   // ─── v0.3.4 redesign: settings that were onboarding-trapped or UI-less ────
   const cfgX = config as HarnessConfig & {
-    strongKeepalive?: boolean; audience?: string; autoMode?: boolean;
+    strongKeepalive?: boolean; audience?: string;
     defaultModel?: string; maxTurns?: number;
   };
   /**
@@ -222,12 +222,6 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
     const next = !simpleMode;
     setSimpleMode(next);
     stage({ audience: next ? 'non-technical' : 'technical' } as Partial<HarnessConfig>);
-  };
-  const [autoModeOn, setAutoModeOn] = useState<boolean>(cfgX.autoMode !== false);
-  const toggleAutoMode = async () => {
-    const next = !autoModeOn;
-    setAutoModeOn(next);
-    stage({ autoMode: next } as Partial<HarnessConfig>);
   };
   const [defaultModelSel, setDefaultModelSel] = useState<string>(cfgX.defaultModel ?? 'claude-fable-5');
   const saveDefaultModel = (id: string): void => {
@@ -869,7 +863,7 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                       something about the agent whose terminal you are reading. */}
                   {activeSection === 'Prerequisites' && <SetupPanel onDone={onClose} />}
 
-                  {/* AGENTS: the model, autonomy, and the limits that stop them. */}
+                  {/* AGENTS: the model and the limits that stop them. */}
                   {activeSection === 'Agents' && (
                     <>
                       <ClaudeSignInSettings />
@@ -929,22 +923,6 @@ export function SettingsModal({ config, onClose, initialSection, place }: Settin
                         </>
                       )}
 
-
-                      {/* Autonomy and budgets (was its own tab until 2026-10-01). */}
-                      <div style={group}>
-                        <h3 style={groupName}>
-                          {t('settings.autonomy.autonomy')}
-                        </h3>
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                          <span style={{ ...fieldLabel, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            {autoModeOn ? t('settings.autonomy.autoOn') : t('settings.autonomy.autoOff')}
-                            <InfoTip text={t('settings.autonomy.autoDesc')} />
-                          </span>
-                          <PixelButton variant={autoModeOn ? 'primary' : 'secondary'} size="sm" onClick={toggleAutoMode}>
-                            {autoModeOn ? t('settings.autonomy.autonomous') : t('settings.autonomy.askFirst')}
-                          </PixelButton>
-                        </div>
-                      </div>
 
                       {/* Circuit breaker — the FULL unit (v0.3.4: all fields have UI) */}
                       <div style={group}>

@@ -62,7 +62,7 @@ test('rules cover a command only when every part matches', () => {
 const posixFolders = { agentDir: '/O/hive/agents/pam', triageDir: '/O/hive/triage', home: '/Users/me' };
 
 test('a member\'s own message files pass without a card (D5)', () => {
-  // Value: protects=auto mode off does not card each message a member sends; fails_when=own inbox, outbox, memory or a new filing is carded; why_new=new rule; seam=none; no_claim=Windows checked by path.win32 rows below
+  // Value: protects=a member's own messages never become cards; fails_when=own inbox, outbox, memory or a new filing is carded; why_new=new rule; seam=none; no_claim=Windows checked by path.win32 rows below
   const own = (tool, input, cwd = '/desk') => m.isOwnPlumbing(tool, input, cwd, posixFolders, path.posix);
   assert.equal(own('Write', { file_path: '/O/hive/agents/pam/outbox/a.json' }), true);
   assert.equal(own('Edit', { file_path: '/O/hive/agents/pam/memory/inbox.md' }), true);

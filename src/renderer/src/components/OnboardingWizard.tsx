@@ -270,7 +270,6 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
   /** The folder the app suggested (Add a business), so it can be renamed for
    *  the business; anything else in `home` was picked by the owner. */
   const autoHome = useRef('');
-  const [autoMode, setAutoMode] = useState<boolean>(true);
   const [godProvider, setGodProvider] = useState<AgentProvider>('claude');
   // Antigravity is offered only where its shell sandbox runs (#782, owner D4):
   // elsewhere its row is greyed with the reason. null = offered.
@@ -530,7 +529,6 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
         // 2026-10-30: a first time owner got "Claude connectors are now off").
         connectorsMigrated: true,
         registeredRepos: finishPlan.folders,
-        autoMode,
         godProvider,
         godModel,
         ...teamDefaultsFromMichael(config, godProvider, godModel)
@@ -1155,41 +1153,6 @@ export function OnboardingWizard({ onComplete, preview, add }: OnboardingWizardP
 
             {step === 'permissions' && (
               <>
-                {/* AUTONOMY — one choice that maps to each engine's flag: autoMode →
-                    claude bypassPermissions / codex -a never -s workspace-write
-                    (sandbox kept), etc.; off → each engine's ask-first default. */}
-                <h3 style={groupName}>
-                  {t('onboarding.permissions.autonomyHead')}
-                </h3>
-                <label style={{
-                  borderRadius: 'var(--cth-r-md)',
-                  display: 'flex', alignItems: 'center', gap: 10,
-                  padding: 12,
-                  background: autoMode ? 'var(--cth-mint-light)' : 'var(--cth-cream-200)',
-                  boxShadow: `inset 0 0 0 2px ${autoMode ? 'var(--cth-mint)' : 'var(--cth-ink-500)'}`,
-                  cursor: 'pointer'
-                }}>
-                  <input
-                    type="checkbox"
-                    checked={autoMode}
-                    onChange={(e) => setAutoMode(e.target.checked)}
-                    style={{ width: 18, height: 18, flexShrink: 0 }}
-                  />
-                  <div>
-                    <div style={{ fontFamily: 'var(--cth-font-ui)', fontSize: 14, fontWeight: 600, lineHeight: '20px' }}>
-                      {t('onboarding.permissions.autoLabel')}
-                    </div>
-                    <div style={{ fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-700)' }}>
-                      {autoMode ? t('onboarding.permissions.autoOn') : t('onboarding.permissions.autoOff')}
-                    </div>
-                  </div>
-                </label>
-                <div style={{ fontSize: 14, lineHeight: '20px', color: 'var(--cth-ink-500)' }}>
-                  {t('onboarding.permissions.autoNote')}
-                </div>
-
-                <div style={{ height: 1, background: 'var(--cth-ink-300)', margin: '2px 0' }} />
-
                 {/* RELIABILITY — keeping work firing while you're away. */}
                 <h3 style={groupName}>
                   {t('onboarding.permissions.reliabilityHead')}

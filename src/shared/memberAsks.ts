@@ -1,7 +1,7 @@
 /**
  * A member's "may I run this?" comes to Needs you (docs/designs/member-asks-to-run.md,
- * owner 2026-12-21). Claude Code asks before some calls even in auto mode (the
- * owner's own hooks, a rule that asks) and before most calls with auto mode off.
+ * owner 2026-12-21). Claude Code asks before some calls even when told not to (the
+ * owner's own hooks, a rule that asks).
  * The app answers that question itself through a PermissionRequest hook: a call
  * the owner allowed runs, the app's own plumbing runs, and anything else is held
  * for the owner on a card. Pure, so it tests as a module; the store and the

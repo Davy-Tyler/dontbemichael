@@ -57,7 +57,7 @@ test('a risky command is held on a card and the member is told to carry on', asy
 });
 
 test('the member\'s own messages and the app\'s own tools pass without a card', async (t) => {
-  // Value: protects=D5 and app tools: auto mode off does not card each message; fails_when=an outbox write or an md-mail call makes a card; why_new=new hook; seam=none; no_claim=none beyond protects
+  // Value: protects=D5 and app tools: a member's own messages never become cards; fails_when=an outbox write or an md-mail call makes a card; why_new=new hook; seam=none; no_claim=none beyond protects
   const { store, ask } = await setup(t);
   const outbox = path.join(home, 'hive', 'agents', 'nick', 'outbox', 'a.json');
   assert.equal(decision(ask('Write', { file_path: outbox, content: '{}' })).behavior, 'allow');
@@ -67,7 +67,7 @@ test('the member\'s own messages and the app\'s own tools pass without a card', 
 });
 
 test('no answer where the terminal should still ask', async (t) => {
-  // Value: protects=1:1, question tools, Michael with auto mode off and odd frames keep today's prompt; fails_when=the app answers for a session the owner is driving; why_new=new hook; seam=none; no_claim=none beyond protects
+  // Value: protects=1:1, question tools and odd frames keep today's prompt; fails_when=the app answers for a session the owner is driving; why_new=new hook; seam=none; no_claim=none beyond protects
   const { hive, store, ask } = await setup(t);
   assert.deepEqual(ask('AskUserQuestion', { questions: [] }), {});
   assert.deepEqual(ask('ExitPlanMode', {}), {});
@@ -79,8 +79,8 @@ test('no answer where the terminal should still ask', async (t) => {
   assert.equal(store.waiting().length, 0);
 });
 
-test('Michael is held only while auto mode is on', async (t) => {
-  // Value: protects=with auto mode off the owner drives Michael in his terminal; fails_when=Michael's asks become cards with auto mode off; why_new=new hook; seam=none; no_claim=none beyond protects
+test('Michael is held as any member is, even where an older version left auto mode off', async (t) => {
+  // Value: protects=Michael never stops in his terminal on a question; fails_when=a stored autoMode: false is read again and his asks go unanswered; why_new=owner 2026-12-21, the Autonomy setting is gone; seam=none; no_claim=none beyond protects
   const hive = new HiveManager(() => home);
   await hive.ensureAgent({ id: 'god', name: 'Michael', cwd: home, isGod: true });
   const server = new HookServer(hive, () => null, () => cfg);
@@ -88,7 +88,7 @@ test('Michael is held only while auto mode is on', async (t) => {
   server.memberAsks = new MemberAskStore({ path: path.join(home, 'asks-god.json'), tell: () => {}, changed: () => {} });
   const ask = () => server.handle({ hook_event_name: 'PermissionRequest', agent_id: 'god', tool_name: 'Bash', tool_input: { command: 'git reset' }, cwd: home });
   cfg = { harnessHome: home, autoMode: false };
-  assert.deepEqual(ask(), {});
+  assert.equal(decision(ask()).behavior, 'deny');
   cfg = { harnessHome: home };
   assert.equal(decision(ask()).behavior, 'deny');
 });

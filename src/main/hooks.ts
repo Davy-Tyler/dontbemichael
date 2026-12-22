@@ -1356,9 +1356,7 @@ export class HookServer {
     // real prompt. Michael too (2026-11-09: his command sat ten hours and the
     // office with him, and the app never looked): restarted the same way, and
     // the owner hears if it comes back, as he can't be told about himself.
-    // With auto mode off the owner chose to answer Michael's prompts, so his
-    // are left for the owner, as before.
-    if (event === 'Notification' && agentId && isTerminalPrompt(p) && !this.onHold(agentId) && !(this.isGod(agentId) && !this.autoModeOn())) {
+    if (event === 'Notification' && agentId && isTerminalPrompt(p) && !this.onHold(agentId)) {
       this.stuckOnPrompt(agentId, (p.message ?? '').trim(), stuckCause(p));
     }
 
@@ -1392,9 +1390,8 @@ export class HookServer {
 
   /**
    * The answer to one PermissionRequest. No answer ({}) lets the terminal ask
-   * as before: the owner is in 1:1 with the member, Michael with auto mode off
-   * (the owner is driving him), the question tools, or no store yet. The app's
-   * own tools and plumbing run. Anything else runs if the owner allowed it, or
+   * as before: the owner is in 1:1 with the member, the question tools, or no
+   * store yet. The app's own tools and plumbing run. Anything else runs if the owner allowed it, or
    * is held on a Needs you card and the member told to carry on.
    */
   private permissionRequest(agentId: string | undefined, p: HookPayload): unknown {
@@ -1402,7 +1399,6 @@ export class HookServer {
     const store = this.memberAsks;
     if (!agentId || !tool || !store || NEVER_HELD_TOOLS.has(tool)) return {};
     if (this.onHold(agentId)) return {};
-    if (this.isGod(agentId) && !this.autoModeOn()) return {};
     const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : '';
     // A cut down frame can't be matched to what the owner saw: ask as before.
     if (!cwd || p.tool_input_trimmed) return {};
@@ -1431,11 +1427,6 @@ export class HookServer {
   }
 
   /** Is the owner in 1:1 with this agent (registry `onHold`)? */
-  /** Whether auto mode is on (the default); an unreadable config counts as on. */
-  private autoModeOn(): boolean {
-    try { return this.getConfig().autoMode !== false; } catch { return true; }
-  }
-
   private onHold(agentId: string): boolean {
     try { return !!this.hive.registry().agents[agentId]?.onHold; } catch { return false; }
   }

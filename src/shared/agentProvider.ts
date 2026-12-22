@@ -53,7 +53,7 @@ export interface AgentProviderPreset {
   commandGroups: CmdGroup[];
   /** Environment variable to set for non-interactive / first-run suppression. */
   nonInteractiveEnv?: Record<string, string>;
-  /** Flag(s) appended to the command string when auto mode is active.
+  /** Flag(s) appended to every command string, so a member never stops to ask.
    *  Kept alongside `autoFlag` (same value) for the HEAD consumers that read
    *  `autoModeFlag` via `autoModeFlagForProvider`. */
   autoModeFlag: string;
@@ -414,16 +414,13 @@ export function autoModeFlagForProvider(provider: AgentProvider): string {
   return providerPreset(provider).autoModeFlag ?? '';
 }
 
-/** Idempotently append a provider's auto-mode flag to an args array, honoring the
- *  user's global autoMode toggle. The renderer's Add Agent flow bakes this same
- *  flag into the command STRING before a GUI hire ever reaches the shared spawn
- *  core (buildSpawnCommand → tokenizeCommand), so `args` for a GUI spawn already
- *  contains it by the time it gets here — this is a no-op for that path. A
- *  main-only spawn (an ephemeral worker) never passes through that
- *  renderer step, so without this it got neither the flag nor any equivalent,
- *  leaving it in an ask-first posture no one could ever answer. */
-export function argsWithAutoModeFlag(args: string[], autoMode: boolean, provider: AgentProvider): string[] {
-  if (!autoMode) return args;
+/** Append a provider's never-ask flag to an args array unless it already states
+ *  a permission stance. Every member acts without asking (owner, 2026-12-21:
+ *  the Autonomy switch is gone). The renderer bakes the same flag into the
+ *  command it builds (buildSpawnCommand), so this is a no-op there; it covers a
+ *  start that skips that step, and a command saved while the switch was off,
+ *  which would otherwise sit in an ask-first posture no one can answer. */
+export function argsWithAutoModeFlag(args: string[], provider: AgentProvider): string[] {
   const flag = autoModeFlagForProvider(provider);
   if (!flag) return args;
   if (hasAutoModeStance(args, provider)) return args;

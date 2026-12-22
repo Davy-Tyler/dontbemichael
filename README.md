@@ -210,7 +210,7 @@ quotes.
 
 </td>
 <td width="50%">
-  <img src="./branding/reference/studio/settings-autonomy.png" alt="Settings, Agents: the default model, approvals and the circuit breaker" width="100%">
+  <img src="./branding/reference/studio/settings-autonomy.png" alt="Settings, Agents: the default model and the circuit breaker" width="100%">
 </td>
 </tr>
 <tr>

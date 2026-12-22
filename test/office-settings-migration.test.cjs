@@ -76,7 +76,7 @@ function bakery(root, home, extra = {}) {
     missions: [{ id: 'm1', name: 'Morning orders', prompt: 'Check orders', target: 'pam', everyMinutes: 60, enabled: true }],
     connectorsOn: { gmail: true },
     notifications: false,
-    autoMode: true,
+    strongKeepalive: true,
     ...extra
   };
 }
@@ -105,7 +105,7 @@ test('one office: the same business, the same settings, after the move', () => {
   for (const k of settings.BUSINESS_KEYS) assert.equal(k in stored, false, `${k} left the top level`);
   assert.equal(stored.officesMigrated, 1);
   assert.equal(stored.notifications, false, 'install settings stay');
-  assert.equal(stored.autoMode, true);
+  assert.equal(stored.strongKeepalive, true);
   assert.equal(stored.harnessHome, home);
   assert.equal(fs.readFileSync(frozenFile, 'utf8'), original, 'the old config is kept as it was');
 
