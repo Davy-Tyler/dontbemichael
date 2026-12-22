@@ -11,7 +11,7 @@
 - **Don't send can say why,** so the team member learns your reason, keeps it in memory and acts on it, for example by not following up with someone who is not a fit.
 - **Background checks wait for Claude's whole answer,** so a reply is no longer held for Michael when Claude writes a sentence before its answer.
 - **Fewer settings.** Autonomy, Circuit breaker, Max turns and token budgets are gone. Team members always act, and a guard that only sends notes is always on.
-- **Fixes:** a member on Claude always starts Claude, a signed out Claude always asks you to sign in, and a message stopped by the loop guard reaches Michael with its text.
+- **Three faults are fixed.** A member on Claude always starts Claude, a signed out Claude always asks you to sign in, and a message stopped by the loop guard reaches Michael with its text.
 - **The business count says we may list your business on our site,** never sell it, and take it off when you email us.
 
 Every feature, release by release: [docs/FEATURES.md](https://github.com/agentvivekkumar/dontbemichael/blob/main/docs/FEATURES.md)
